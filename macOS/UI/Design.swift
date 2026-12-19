@@ -41,6 +41,7 @@ struct InterfaceTone {
 
     static let whisper = InterfaceTone(normal: (0x2356A3, 0x92BFFF), increased: (0x123D81, 0xBEDAFF))
     static let whisperAction = InterfaceTone(normal: (0x275BB1, 0x315FAF), increased: (0x153F86, 0x1D488E))
+    static let supportingText = InterfaceTone(normal: (0x4F5762, 0xB9C0CB), increased: (0x343C46, 0xE4E7ED))
     static let page = InterfaceTone(normal: (0xF6F7F9, 0x1B1C20), increased: (0xF9FAFB, 0x121316))
     static let navigation = InterfaceTone(normal: (0xEBEEF3, 0x22252A), increased: (0xEFF2F7, 0x1B1D20))
     static let surface = InterfaceTone(normal: (0xFFFFFF, 0x27292E), increased: (0xFFFFFF, 0x202226))
@@ -50,6 +51,7 @@ struct InterfaceTone {
 extension Color {
     static let whisper = InterfaceTone.whisper.dynamic
     static let whisperAction = InterfaceTone.whisperAction.dynamic
+    static let supportingText = InterfaceTone.supportingText.dynamic
     static let page = InterfaceTone.page.dynamic
     static let navigation = InterfaceTone.navigation.dynamic
     static let surface = InterfaceTone.surface.dynamic
@@ -157,7 +159,7 @@ struct PageTitle: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title).font(.system(size: 26, weight: .bold)).tracking(-0.75).accessibilityAddTraits(.isHeader)
             if !subtitle.isEmpty {
-                Text(subtitle).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(subtitle).foregroundStyle(Color.supportingText).fixedSize(horizontal: false, vertical: true)
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -220,7 +222,7 @@ struct PreferenceRow<Accessory: View>: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.system(size: 13, weight: .medium))
                 if !subtitle.isEmpty {
-                    Text(subtitle).font(.system(size: 12)).foregroundStyle(.secondary).lineSpacing(1.5)
+                    Text(subtitle).font(.system(size: 12)).foregroundStyle(Color.supportingText).lineSpacing(1.5)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
@@ -300,7 +302,7 @@ struct HelpLine: View {
         HStack(alignment: .firstTextBaseline, spacing: 7) {
             Image(systemName: icon).accessibilityHidden(true)
             Text(message).fixedSize(horizontal: false, vertical: true).lineSpacing(2)
-        }.font(.system(size: 12)).foregroundStyle(.secondary)
+        }.font(.system(size: 12)).foregroundStyle(Color.supportingText)
     }
 }
 

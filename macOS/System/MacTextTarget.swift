@@ -19,9 +19,26 @@ final class MacTextTarget {
     let requiresConfirmation: Bool
     private let focus: TargetFocus
     private let original: DraftStamp
-    private var attempted = false
+    private(set) var attempted = false
     private var inserted: String?
     private var observation: Timer?
+
+    // Asked once on multi-display setups. Never used to select or authorise the recipient.
+    private(set) lazy var windowBounds: CGRect? = {
+        let keys = [kAXPositionAttribute, kAXSizeAttribute] as CFArray
+        var values: CFArray?
+        var origin = CGPoint.zero
+        var size = CGSize.zero
+        guard AXUIElementCopyMultipleAttributeValues(focus.window, keys, .stopOnError, &values) == .success,
+            let pair = values as? [AnyObject], pair.count == 2,
+            pair.allSatisfy({ CFGetTypeID($0) == AXValueGetTypeID() }),
+            AXValueGetValue(pair[0] as! AXValue, .cgPoint, &origin),
+            AXValueGetValue(pair[1] as! AXValue, .cgSize, &size),
+            origin.x.isFinite, origin.y.isFinite, size.width.isFinite, size.height.isFinite,
+            size.width > 0, size.height > 0
+        else { return nil }
+        return CGRect(origin: origin, size: size)
+    }()
 
     var frontmostApp: NSRunningApplication? {
         guard let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier == focus.pid else {
@@ -32,12 +49,13 @@ final class MacTextTarget {
 
     static func capture(
         contextLimit: Int = 0, excludedApps: Set<String> = [],
-        expectedPID: pid_t? = nil, emptyOnly: Bool = false
+        expectedPID: pid_t? = nil, emptyOnly: Bool = false, avoidingDuplicate: String? = nil
     ) -> MacTextTarget? {
         guard let focus = TargetFocus.read(expectedPID: expectedPID),
             !emptyOnly || focus.field.attribute(kAXValueAttribute) as? String == "",
             let draft = focus.field.draft(chatComposer: focus.chatComposer),
             !emptyOnly || draft.text.isEmpty,
+            avoidingDuplicate.map({ !draft.text.contains($0) }) ?? true,
             draft.replacesAll || focus.field.canWrite(kAXSelectedTextAttribute)
         else { return nil }
         let limit = emptyOnly ? 0 : TargetPolicy.limit(contextLimit, bundle: focus.bundleID, excluded: excludedApps)
@@ -534,6 +552,12 @@ extension AXUIElement {
     fileprivate func optionalMarker<T>(_ key: String, textAreaLabel: Bool = false) throws -> T? {
         var value: CFTypeRef?
         let status = AXUIElementCopyAttributeValue(self, key as CFString, &value)
+        return try marker(key, status, value, textAreaLabel)
+    }
+
+    private func marker<T>(
+        _ key: String, _ status: AXError, _ value: CFTypeRef?, _ textAreaLabel: Bool
+    ) throws -> T? {
         if status == .attributeUnsupported || status == .noValue { return nil }
         // AppKit advertises both of these optional labels on NSTextView even when
         // unset, then reports kAXErrorFailure. Never relax protection or range checks.
@@ -544,6 +568,29 @@ extension AXUIElement {
         }
         guard status == .success, let marker = value as? T else { throw UnreadableAttribute() }
         return marker
+    }
+
+    // Group independent reads within a single check. Never reuse an answer across
+    // focus changes, and don't interpret an unreadable protection flag as false.
+    private func markers<T>(_ keys: [String], textAreaLabel: Bool = false) throws -> [T?] {
+        var raw: CFArray?
+        let status = AXUIElementCopyMultipleAttributeValues(self, keys as CFArray, [], &raw)
+        if status == .notImplemented {
+            return try keys.map { try optionalMarker($0, textAreaLabel: textAreaLabel) }
+        }
+        guard status == .success, let values = raw as? [AnyObject], values.count == keys.count else {
+            throw UnreadableAttribute()
+        }
+        return try zip(keys, values).map { key, value in
+            // A CFNull has no detailed error. Ask for this attribute individually.
+            if value is NSNull { return try optionalMarker(key, textAreaLabel: textAreaLabel) }
+            if CFGetTypeID(value) == AXValueGetTypeID() {
+                var error = AXError.success
+                guard AXValueGetValue(value as! AXValue, .axError, &error) else { throw UnreadableAttribute() }
+                return try marker(key, error, nil, textAreaLabel)
+            }
+            return try marker(key, .success, value, textAreaLabel)
+        }
     }
 
     fileprivate func permitsAbsence() throws -> Bool {
@@ -558,10 +605,8 @@ extension AXUIElement {
     }
 
     fileprivate func editorStamp(role supplied: String? = nil) throws -> SHA256.Digest? {
-        let enabled: Bool? = try optionalMarker(kAXEnabledAttribute)
-        let editable: Bool? = try optionalMarker(kAXIsEditableAttribute)
-        let protected: Bool? = try optionalMarker("AXProtectedContent")
-        guard enabled != false, editable != false, protected != true,
+        let flags: [Bool?] = try markers([kAXEnabledAttribute, kAXIsEditableAttribute, "AXProtectedContent"])
+        guard flags[0] != false, flags[1] != false, flags[2] != true,
             let role = supplied ?? attribute(kAXRoleAttribute) as? String
         else { return nil }
         let subrole: String? = try optionalMarker(kAXSubroleAttribute)
@@ -570,8 +615,8 @@ extension AXUIElement {
             kAXRoleDescriptionAttribute, kAXIdentifierAttribute, "AXDOMIdentifier",
             kAXPlaceholderValueAttribute, kAXDescriptionAttribute, kAXTitleAttribute,
         ]
-        let hints = try keys.map { try optionalMarker($0, textAreaLabel: role == kAXTextAreaRole) ?? "" }
-        return TargetPolicy.editorStamp(role: role, subrole: subrole, hints: hints)
+        let hints: [String?] = try markers(keys, textAreaLabel: role == kAXTextAreaRole)
+        return TargetPolicy.editorStamp(role: role, subrole: subrole, hints: hints.map { $0 ?? "" })
     }
 
     fileprivate func belongs(to process: pid_t) -> Bool {
@@ -613,19 +658,25 @@ extension AXUIElement {
     fileprivate func editorText(limit: Int) -> String? {
         let count = attribute(kAXNumberOfCharactersAttribute) as? Int
         if let count, !(0...limit).contains(count) { return nil }
-        var position = CFRange(location: 0, length: count ?? 0)
-        var result: CFTypeRef?
-        if position.length > 0, let param = AXValueCreate(.cfRange, &position),
-            AXUIElementCopyParameterizedAttributeValue(
-                self, kAXStringForRangeParameterizedAttribute as CFString,
-                param, &result) == .success, let text = result as? String,
-            text.utf16.count == position.length
-        {
-            return text
+        // A stale count can turn a range read into a matching prefix.
+        let full = attribute(kAXValueAttribute) as? String
+        if let full {
+            let length = full.utf16.count
+            guard length <= limit, count == nil || count == length else { return nil }
         }
-        // AXValue is the whole field. Slicing it by a stale character count could discard its suffix.
-        guard let text = attribute(kAXValueAttribute) as? String else { return count == 0 ? "" : nil }
-        guard text.utf16.count <= limit, count == nil || text.utf16.count == count else { return nil }
+        // A reported zero on its own is not evidence of an empty field. For
+        // non-empty drafts a same-length edit can leave only AXValue stale.
+        guard let length = count ?? full?.utf16.count, length > 0 else { return full }
+        var position = CFRange(location: 0, length: length)
+        var result: CFTypeRef?
+        guard let param = AXValueCreate(.cfRange, &position) else { return nil }
+        let status = AXUIElementCopyParameterizedAttributeValue(
+            self, kAXStringForRangeParameterizedAttribute as CFString, param, &result)
+        if result == nil, [.attributeUnsupported, .noValue, .notImplemented, .failure].contains(status) {
+            return full
+        }
+        guard status == .success, let text = result as? String, text.utf16.count == length else { return nil }
+        if let full, !text.utf8.elementsEqual(full.utf8) { return nil }
         return text
     }
 

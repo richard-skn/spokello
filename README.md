@@ -1,4 +1,4 @@
-# Whisperless 0.1.0-alpha.3
+# Whisperless 0.1.0-alpha.4
 
 This source snapshot contains the Mac app and the shared Rust components for this release.
 
@@ -6,5 +6,5 @@ This source snapshot contains the Mac app and the shared Rust components for thi
 
 ## Changes in this release
 
-- Improved field detection for multiline Mac editors that omit accessibility labels.
-- Made insertion checks available during setup.
+- Compared the editor’s field value with the reported text range before insertion.
+- Kept an unconfirmed draft visible and reduced duplicate insertions.

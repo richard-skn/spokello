@@ -12,6 +12,16 @@ struct Draft: Identifiable {
     // A fresh (possibly private) dictation also has a record ID, even without history.
     var historyDate: Date?
     var sample = false
+    var unconfirmed = false
+
+    var retryHint: String? {
+        unconfirmed ? "Einfügen nicht bestätigt. Prüfe, ob der Text schon im Feld steht." : nil
+    }
+
+    func candidate(expectedPID: pid_t? = nil) -> MacTextTarget? {
+        MacTextTarget.capture(
+            expectedPID: expectedPID, emptyOnly: sample, avoidingDuplicate: unconfirmed ? text : nil)
+    }
 
     func expiry(keepingDays days: Int) -> Date {
         guard let historyDate, days >= 0 else { return expires }
@@ -42,13 +52,13 @@ extension AppModel {
     func queueDraft(
         _ text: String, raw: String = "", message: String = "", allowsNote: Bool = true,
         sourceID: String? = nil, project: String? = nil, historyDate: Date? = nil, destinationHint: String? = nil,
-        sample: Bool = false
+        sample: Bool = false, unconfirmed: Bool = false
     ) {
         guard !text.isEmpty, !isLocked else { return }
         var draft = Draft(
             text: text, raw: raw, message: message, allowsNote: allowsNote, recordID: sourceID,
             project: project, expires: Date().addingTimeInterval(TimeInterval(prefs.timeout)),
-            historyDate: historyDate, sample: sample)
+            historyDate: historyDate, sample: sample, unconfirmed: unconfirmed)
         draft.expires = draft.expiry(keepingDays: settings.int("historyDays"))
         guard draft.expires > Date() else { return }
         pending.insert(draft, at: 0)
@@ -117,37 +127,43 @@ extension AppModel {
         let draftID = draft.id
         stopCandidate()
         if !isolated {
-            currentCandidate = MacTextTarget.capture(emptyOnly: draft.sample)
+            currentCandidate = draft.candidate()
             // Only while the small picker is open. Do not read application context.
             candidateMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { [weak self] _ in
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
                     guard let self, self.candidateMonitor != nil, !self.busy,
                         let current = self.pending.first, current.id == draftID
                     else { return }
-                    self.currentCandidate = MacTextTarget.capture(emptyOnly: current.sample)
+                    self.currentCandidate = current.candidate()
                     self.offerDestination(current)
                 }
             }
         }
         offerDestination(draft, hint: destinationHint)
-        let timer = DispatchWorkItem { [weak self] in
-            guard let self, self.pending.first?.id == draftID, !self.busy else { return }
-            self.stopCandidate()
-            self.overlay.hide()
-        }
-        collapse = timer
-        DispatchQueue.main.asyncAfter(deadline: .now() + 14, execute: timer)
+        scheduleCollapse(draftID)
     }
 
     private func offerDestination(_ draft: Draft, hint: String? = nil) {
         let needsAccess = !isolated && currentCandidate == nil && draft.message.isEmpty && !MacTextTarget.trusted
         let missing =
             draft.sample
-            ? "Aktiviere die Bedienungshilfen unter „Berechtigungen“ und starte den Test erneut."
-            : "Kopiere den Text oder aktiviere die Bedienungshilfen unter „Berechtigungen“."
+            ? "Erlaube „Text einfügen“ unter „Berechtigungen“ und starte den Test erneut."
+            : "Kopiere den Text oder erlaube „Text einfügen“ unter „Berechtigungen“."
         overlay.prompt(
             draft, app: currentCandidate?.appName,
             hint: needsAccess ? missing : hint)
+    }
+
+    // A late write failure may arrive after the previous timer fired while busy.
+    private func scheduleCollapse(_ id: UUID) {
+        collapse?.cancel()
+        let timer = DispatchWorkItem { [weak self] in
+            guard let self, self.pending.first?.id == id, !self.busy else { return }
+            self.stopCandidate()
+            self.overlay.hide()
+        }
+        collapse = timer
+        DispatchQueue.main.asyncAfter(deadline: .now() + 14, execute: timer)
     }
 
     func replaceDraft(_ id: UUID, with text: String, chooseTarget: Bool = true) {
@@ -249,7 +265,7 @@ extension AppModel {
                 return
             }
             guard let target = currentCandidate, target.isCurrent() else {
-                currentCandidate = isolated ? nil : MacTextTarget.capture(emptyOnly: draft.sample)
+                currentCandidate = isolated ? nil : draft.candidate()
                 offerDestination(draft, hint: draft.sample ? nil : "Das Ziel hat sich geändert.")
                 return
             }
@@ -257,7 +273,9 @@ extension AppModel {
                 guard let self, self.pending.first?.id == draft.id else { return }
                 if let error {
                     self.currentCandidate = nil
-                    self.overlay.prompt(draft, app: nil, hint: error)
+                    if target.attempted { self.pending[0].unconfirmed = true }
+                    self.offerDestination(self.pending[0], hint: error)
+                    self.scheduleCollapse(draft.id)
                 } else {
                     // An explicitly reselected field may belong to a different project.
                     self.forgetDraft(draft.id)

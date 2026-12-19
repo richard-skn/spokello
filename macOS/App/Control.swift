@@ -246,9 +246,14 @@ extension AppModel {
 
     @discardableResult
     func openPrivacy(_ pane: String) -> Bool {
-        guard !isolated, !closing, !isLocked, ["Accessibility", "Microphone"].contains(pane),
-            let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_\(pane)")
-        else { return false }
+        guard !isolated, !closing, !isLocked, ["Accessibility", "Microphone"].contains(pane) else { return false }
+        // On 27.3, Accessibility is a separate list for assistive technology.
+        // Open Privacy & Security and let the card identify the app-specific list.
+        let overview = pane == "Accessibility" && InsertionGuide.current == .selectedApps
+        let section = overview ? "" : "?Privacy_\(pane)"
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security" + section) else {
+            return false
+        }
         guard NSWorkspace.shared.open(url) else {
             report("Öffne in den Systemeinstellungen „Datenschutz & Sicherheit“.", error: true)
             return false

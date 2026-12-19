@@ -1,5 +1,10 @@
 # Release notes
 
+## 0.1.0-alpha.4 · 16 December 2026
+
+- Compared the editor’s field value with the reported text range before insertion.
+- Kept an unconfirmed draft visible and reduced duplicate insertions.
+
 ## 0.1.0-alpha.3 · 16 December 2026
 
 - Improved field detection for multiline Mac editors that omit accessibility labels.

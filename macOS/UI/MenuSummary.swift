@@ -66,7 +66,7 @@ struct MenuSummary: View {
             return ("Kein Mikrofon", "mic.slash.fill", .orange, "Mikrofon verbinden oder wechseln.")
         }
         if !model.granted {
-            return ("Einfügen fehlt", "lock.fill", .orange, "Bedienungshilfen in macOS erlauben.")
+            return ("Einfügen fehlt", "lock.fill", .orange, "Unter „Berechtigungen“ freigeben.")
         }
         if !model.shortcutsReady {
             let detail =

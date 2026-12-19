@@ -42,7 +42,7 @@ struct GeneralPage: View {
                     "Berechtigungen",
                     model.permissionsReady
                         ? "Mikrofon und Einfügen sind freigegeben."
-                        : "Prüfe den Mikrofonzugriff und die Bedienungshilfen.",
+                        : "Prüfe den Mikrofonzugriff und die Freigabe zum Einfügen.",
                     icon: model.permissionsReady ? "checkmark.shield" : "shield"
                 ) {
                     Button("Verwalten …") { model.navigate(.permissions) }

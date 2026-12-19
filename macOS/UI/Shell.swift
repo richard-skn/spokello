@@ -102,7 +102,7 @@ private struct Sidebar: View {
                     ForEach(SectionID.allCases) { item in
                         if item == .practice {
                             Text("Einstellungen").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(
-                                .secondary
+                                Color.supportingText
                             )
                             .padding(.leading, 11).padding(.top, 23).padding(.bottom, 4)
                         }
@@ -135,7 +135,7 @@ private struct Sidebar: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(model.status).font(.system(size: 12.5, weight: .medium))
                         Text(model.prefs.live ? "Live-Transkription" : "Nach dem Diktat")
-                            .font(.system(size: 11)).foregroundStyle(.secondary)
+                            .font(.system(size: 11)).foregroundStyle(Color.supportingText)
                     }
                     Spacer()
                     Image(systemName: "chevron.right").foregroundStyle(.secondary).font(

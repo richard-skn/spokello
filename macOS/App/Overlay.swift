@@ -11,8 +11,26 @@ private final class FirstClick<Content: View>: NSHostingView<Content> {
 }
 
 enum OverlayDestination {
-    case application(icon: NSImage, name: String)
+    case application(icon: NSImage, name: String, window: CGRect? = nil)
     case note, undetermined, probe
+
+    // AX measures down from the top of the primary screen, AppKit up from its bottom.
+    func preferredDisplay(in screens: [CGRect]) -> Int? {
+        guard case .application(_, _, let window?) = self, let primary = screens.first else { return nil }
+        var frame = window
+        frame.origin.y = primary.maxY - window.maxY
+        var largest: CGFloat = 0
+        var selected: Int?
+        for (index, screen) in screens.enumerated() {
+            let overlap = screen.intersection(frame)
+            let area = overlap.width * overlap.height
+            if area > largest {
+                largest = area
+                selected = index
+            }
+        }
+        return selected
+    }
 
     @MainActor fileprivate var display: (icon: NSImage?, label: String) {
         func symbol(_ name: String) -> NSImage {
@@ -27,7 +45,7 @@ enum OverlayDestination {
             }
         }
         switch self {
-        case .application(let icon, let name): return (icon, "Ziel \(name)")
+        case .application(let icon, let name, _): return (icon, "Ziel \(name)")
         case .note: return (symbol("note.text"), "Ziel Notiz")
         case .undetermined: return (symbol("questionmark.circle.fill"), "Ziel offen")
         case .probe: return (NSApp.applicationIconImage, "Probediktat in Whisperless")
@@ -180,7 +198,10 @@ final class OverlayController {
         panel.animationBehavior = .none
     }
 
-    private func show(_ view: NSView, size: NSSize, interactive: Bool, y: CGFloat = 24) {
+    private func show(
+        _ view: NSView, size: NSSize, interactive: Bool, y: CGFloat = 24,
+        destination: OverlayDestination = .undetermined
+    ) {
         if !interactive { promptID = nil }
         dismissal?.cancel()
         demo?.cancel()
@@ -188,7 +209,11 @@ final class OverlayController {
         if panel.contentView !== view { panel.contentView = view }
         panel.hasShadow = interactive
         panel.ignoresMouseEvents = !interactive
-        let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+        let screens = NSScreen.screens
+        let preferred = destination.preferredDisplay(in: screens.map(\.frame))
+        let screen =
+            preferred.map { screens[$0] } ?? screens.first { $0.frame.contains(NSEvent.mouseLocation) }
+            ?? NSScreen.main
         guard let visible = screen?.visibleFrame else { return }
         let frame = NSRect(
             x: round(visible.midX - size.width / 2), y: visible.minY + y, width: size.width, height: size.height)
@@ -199,13 +224,13 @@ final class OverlayController {
     func listen(destination: OverlayDestination = .undetermined) {
         guard enabled else { return }
         bars.listen(destination: destination)
-        show(bars, size: VoiceBars.size, interactive: false)
+        show(bars, size: VoiceBars.size, interactive: false, destination: destination)
     }
     func level(_ value: Float) { bars.amplitude(value) }
     func process(destination: OverlayDestination = .undetermined) {
         guard enabled else { return }
         bars.process(destination: destination)
-        show(bars, size: VoiceBars.size, interactive: false)
+        show(bars, size: VoiceBars.size, interactive: false, destination: destination)
     }
     func hide() {
         promptID = nil
@@ -270,7 +295,7 @@ final class OverlayController {
         let item = FirstClick(
             rootView: PromptPanel(
                 expires: draft.expires, allowsNote: draft.allowsNote,
-                needsReview: !draft.message.isEmpty, app: app, hint: hint ?? draft.message,
+                needsReview: !draft.message.isEmpty, app: app, hint: hint ?? draft.retryHint ?? draft.message,
                 sample: draft.sample,
                 action: promptAction(for: draft.id)))
         show(item, size: item.fittingSize, interactive: true)
@@ -303,10 +328,15 @@ struct PromptPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
             HStack {
-                Image(systemName: "waveform").foregroundStyle(Color.accentColor)
+                Image(systemName: "waveform").foregroundStyle(Color.whisper)
                 Text("Whisperless").font(.system(size: 12, weight: .semibold))
                 Spacer()
-                Text(expires, style: .timer).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                HStack(spacing: 4) {
+                    Text("In der Menüleiste noch")
+                    Text(expires, style: .timer).monospacedDigit()
+                }
+                .font(.caption).foregroundStyle(Color.supportingText)
+                .accessibilityElement(children: .combine)
                 Button {
                     action(.collapse)
                 } label: {
@@ -319,9 +349,9 @@ struct PromptPanel: View {
             )
             .font(.system(size: 17, weight: .semibold))
             Text(instructions)
-                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .foregroundStyle(Color.supportingText).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 9) {
-                Button("Verwerfen") { action(.discard) }.buttonStyle(.plain).foregroundStyle(.secondary)
+                Button("Verwerfen") { action(.discard) }.buttonStyle(.plain).foregroundStyle(Color.supportingText)
                 Spacer(minLength: 0)
                 if sample {
                     Button("Testtext einfügen") { action(.insert) }.buttonStyle(.borderedProminent).disabled(

@@ -79,7 +79,7 @@ struct SetupView: View {
                     .help("Du kannst die Einrichtung später unter „Allgemein“ erneut öffnen.")
             }
             .disabled(navigationBlocked).buttonStyle(.plain)
-            .font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
+            .font(.system(size: 13, weight: .medium)).foregroundStyle(Color.supportingText)
             .frame(height: 36).padding(.top, 36).padding(.horizontal, 32)
             GeometryReader { proxy in
                 let compact = proxy.size.height < 570
@@ -114,7 +114,7 @@ struct SetupView: View {
         VStack(spacing: 9) {
             Text(heading).font(.system(size: 30, weight: .bold)).tracking(-0.7)
                 .accessibilityAddTraits(.isHeader)
-            Text(detail).font(.system(size: 15)).foregroundStyle(.secondary).lineSpacing(3)
+            Text(detail).font(.system(size: 15)).foregroundStyle(Color.supportingText).lineSpacing(3)
         }.multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
     }
 

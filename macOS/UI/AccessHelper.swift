@@ -1,6 +1,31 @@
 import AppKit
 import SwiftUI
 
+/// Only describes the system UI. Effective access always comes from macOS.
+enum InsertionGuide: String {
+    case accessibility = "Bedienungshilfen"
+    case deviceControl = "Gerätesteuerung und Datenzugriff"
+    case selectedApps = "Umgehen von Schutzfunktionen für System und Apps"
+
+    static let current = InsertionGuide(ProcessInfo.processInfo.operatingSystemVersion)
+
+    var recovery: String {
+        if self == .selectedApps {
+            return "Schon eingerichtet? Prüfe über die Infotaste, ob die Ziel-App ausgewählt ist."
+        }
+        return "Auch nach dem Neustart kein Zugriff? Entferne nur Whisperless aus der Liste (−) "
+            + "und füge diese Kopie neu hinzu (+)."
+    }
+
+    init(_ version: OperatingSystemVersion) {
+        switch (version.majorVersion, version.minorVersion) {
+        case (27, 2): self = .deviceControl
+        case (27, 3...), (28..., _): self = .selectedApps
+        default: self = .accessibility
+        }
+    }
+}
+
 /// Offers only the running application. No general pasteboard or permission prompt.
 @MainActor
 final class AccessHelper {
@@ -75,13 +100,13 @@ final class AccessHelper {
         panel = nil
     }
 
-    static func makePanel(icon: NSImage, dismiss: @escaping () -> Void) -> NSPanel {
-        let view = AccessCard(icon: icon, dismiss: dismiss)
+    static func makePanel(icon: NSImage, guide: InsertionGuide = .current, dismiss: @escaping () -> Void) -> NSPanel {
+        let view = AccessCard(icon: icon, guide: guide, dismiss: dismiss)
         let host = AccessHost(rootView: view)
         let panel = NSPanel(
             contentRect: NSRect(origin: .zero, size: host.fittingSize),
             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        panel.title = "Whisperless · Bedienungshilfen"
+        panel.title = "Whisperless · \(guide.rawValue)"
         panel.isReleasedWhenClosed = false
         panel.isRestorable = false
         panel.isExcludedFromWindowsMenu = true
@@ -105,13 +130,16 @@ private final class AccessHost: NSHostingView<AccessCard> {
 
 private struct AccessCard: View {
     let icon: NSImage
+    let guide: InsertionGuide
     let dismiss: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 6) {
                 Image(systemName: "lock.shield").foregroundStyle(Color.whisper)
-                Text("Bedienungshilfen").font(.headline)
+                Text(guide == .deviceControl ? "Gerätesteuerung und\nDatenzugriff" : guide.rawValue)
+                    .font(.headline).accessibilityLabel(guide.rawValue)
+                    .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button(action: dismiss) {
                     Image(systemName: "xmark").font(.system(size: 11, weight: .semibold))
@@ -119,23 +147,31 @@ private struct AccessCard: View {
                 }.buttonStyle(.plain).accessibilityLabel("Hilfe schließen").help("Schließen")
             }
             HStack(spacing: 14) {
-                DraggableIcon(icon: icon)
-                    .frame(width: 76, height: 76)
-                    .background(Color.whisper.opacity(0.06), in: RoundedRectangle(cornerRadius: 17))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 17)
-                            .stroke(Color.whisper.opacity(0.54), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-                            .allowsHitTesting(false))
+                if guide == .selectedApps {
+                    Image(nsImage: icon).resizable().scaledToFit().frame(width: 60, height: 60)
+                        .accessibilityHidden(true)
+                } else {
+                    DraggableIcon(icon: icon)
+                        .frame(width: 76, height: 76)
+                        .background(Color.whisper.opacity(0.06), in: RoundedRectangle(cornerRadius: 17))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 17)
+                                .stroke(Color.whisper.opacity(0.54), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                                .allowsHitTesting(false))
+                }
                 VStack(alignment: .leading, spacing: 5) {
                     Text("Whisperless").font(.system(size: 16, weight: .semibold))
-                    Text("Zieh das Symbol in die Liste und aktiviere dort den Zugriff.")
-                        .fixedSize(horizontal: false, vertical: true).lineSpacing(2)
+                    Text(
+                        guide == .selectedApps
+                            ? "Klicke auf „Apps auswählen“. Markiere nur Apps, in die du diktierst."
+                            : "Aktiviere den Schalter. Fehlt die App, zieh das Symbol in die Liste oder nutze „+“."
+                    ).fixedSize(horizontal: false, vertical: true).lineSpacing(2)
                 }
             }
             Divider()
             VStack(alignment: .leading, spacing: 7) {
-                Text("Fehlt die App? Nutze „+“ unter der Liste.")
-                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(guide.recovery)
+                    .foregroundStyle(Color.supportingText).fixedSize(horizontal: false, vertical: true)
                 Button {
                     guard let url = AccessHelper.runningApp else { return }
                     NSWorkspace.shared.activateFileViewerSelecting([url])
@@ -156,7 +192,7 @@ private struct DraggableIcon: NSViewRepresentable {
         let view = DragSource()
         view.image = icon
         view.imageScaling = .scaleProportionallyUpOrDown
-        view.setAccessibilityLabel("Whisperless in die Liste der Bedienungshilfen ziehen")
+        view.setAccessibilityLabel("Whisperless in die Liste ziehen")
         view.toolTip = "Whisperless in die Liste ziehen"
         return view
     }

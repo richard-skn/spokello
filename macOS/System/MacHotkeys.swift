@@ -46,7 +46,7 @@ final class MacHotkeys {
         for (chord, id) in requested where chord.isModifier { singles[chord.code] = id }
         if !singles.isEmpty && !AXIsProcessTrusted() && !CGPreflightListenEventAccess() {
             throw ShortcutError(
-                "Einzelne Sondertasten benötigen die Freigabe für Bedienungshilfen oder Eingabeüberwachung.")
+                "Einzelne Sondertasten brauchen die Freigabe zum Einfügen oder die Eingabeüberwachung.")
         }
         if handler == nil { try registerHandler() }
         let next = try Self.updated(

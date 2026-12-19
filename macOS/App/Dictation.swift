@@ -28,7 +28,8 @@ final class Taking {
         guard let target, !target.requiresConfirmation, let icon = target.frontmostApp?.icon else {
             return .undetermined
         }
-        return .application(icon: icon, name: target.appName)
+        let bounds = NSScreen.screens.count > 1 ? target.windowBounds : nil
+        return .application(icon: icon, name: target.appName, window: bounds)
     }
 
     init(
@@ -270,8 +271,7 @@ extension AppModel {
         }
         levels.value = 0
         phase = .processing
-        if prefs.showLevels { overlay.process(destination: take.indication) }
-        refreshMenu()
+        // The last PCM packet is in Rust. Start work before looking up the app icon or redrawing the menu.
         let job = take.job
         take.queue.async { [weak self] in
             let result = Result { try Core.object("finish", ["id": job]) }
@@ -295,6 +295,8 @@ extension AppModel {
                 if !current.probe { self.refreshAfterDelivery() }
             }
         }
+        if prefs.showLevels { overlay.process(destination: take.indication) }
+        refreshMenu()
     }
 
     // Don't block the first read-back with a synchronous history and statistics reload.
@@ -382,7 +384,7 @@ extension AppModel {
             queueDraft(
                 text, raw: reply.string("rawText"), message: review, allowsNote: take.destination != .field,
                 sourceID: reply.string("id"), project: take.project,
-                destinationHint: details.isEmpty ? nil : details)
+                destinationHint: details.isEmpty ? nil : details, unconfirmed: take.target?.attempted == true)
         }
         // insert() checks window, editor identity, contents and selection immediately
         // before writing. Avoid another round of cross-process reads here.
