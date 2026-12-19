@@ -1,5 +1,11 @@
 # Release notes
 
+## 0.1.0-alpha.6 · 16 December 2026
+
+- Added a single default Mac dictation shortcut and a draft for cases where the insertion target is uncertain.
+- Introduced local Whisper model downloads, six speech API providers and Mac meeting recording with optional app audio.
+- Added Linux command-line packages and the Android client for Android 12 and later.
+
 ## 0.1.0-alpha.5 · 16 December 2026
 
 - The Mac recording indicator follows the active app during recording and processing.

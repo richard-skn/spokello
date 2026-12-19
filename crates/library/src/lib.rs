@@ -12,6 +12,7 @@ use std::os::unix::fs::{DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt, Per
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use unicode_normalization::UnicodeNormalization;
+use whisperless_credentials::sensitive;
 
 /// All SQL and validation errors cross the application boundary as fixed text.
 #[derive(Debug)]
@@ -54,18 +55,6 @@ fn now() -> i64 {
 
 fn normalized(s: &str) -> String {
     s.trim().nfc().collect::<String>().to_lowercase()
-}
-
-// Secondary safeguard for common credential formats, including accidental pastes.
-fn sensitive(s: &str) -> bool {
-    s.contains("PRIVATE KEY-----")
-        || s.split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_')))
-            .any(|part| {
-                (part.starts_with("sk-")
-                    || part.starts_with("ghp_")
-                    || part.starts_with("github_pat_"))
-                    && part.len() >= 20
-            })
 }
 
 fn checked(s: &str, max: usize) -> DbResult<&str> {

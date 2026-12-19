@@ -509,13 +509,13 @@ private struct NoteProposal: View {
                 .frame(height: 200)
                 .background(Color.surface, in: RoundedRectangle(cornerRadius: 8))
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.edge))
-                if model.keyPresent && !model.isolated {
+                if model.canEditText && !model.isolated {
                     HelpLine(
                         "Nur der angezeigte Text geht an OpenAI (\(model.prefs.textModel)). Dafür können API-Kosten entstehen."
                     )
                 } else {
                     HelpLine(
-                        "Für die Textbearbeitung brauchst du einen OpenAI-Schlüssel. Du kannst ihn unter „OpenAI“ hinterlegen."
+                        "Für die Textbearbeitung brauchst du einen OpenAI-Schlüssel. Wähle OpenAI unter „Anbieter“ oder aktiviere dort die Textbearbeitung mit OpenAI."
                     )
                 }
             }
@@ -548,7 +548,7 @@ private struct NoteProposal: View {
     }
 
     private var canSubmit: Bool {
-        model.keyPresent && !model.isolated && !model.keyBusy && !model.transformBusy && !model.isLocked
+        model.canEditText && !model.isolated && !model.keyBusy && !model.transformBusy && !model.isLocked
             && !model.closing && !model.busy
     }
 

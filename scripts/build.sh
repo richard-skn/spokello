@@ -92,6 +92,7 @@ xcrun swiftc -parse-as-library -swift-version 5 -module-name Whisperless \
     xcrun swiftc --version 2>&1
 } > "$bundle/Resources/Build.txt"
 
+./scripts/build-local-whisper.sh "$bundle"
 codesign --force --sign - --timestamp=none "$work/Whisperless.app"
 codesign --verify --strict "$work/Whisperless.app"
 if [[ $mode == release ]]; then

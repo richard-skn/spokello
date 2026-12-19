@@ -93,6 +93,7 @@ fn draw(level: u16, peak: &mut u16, tty: &mut dyn Write) -> Result<()> {
 /// Only 100 ms of PCM in memory. This path takes neither a database nor an API client.
 pub fn meter(input: Option<&str>, control: &Control, tty: &mut impl Write) -> Result<()> {
     const SAMPLES: usize = 5 * 24_000;
+    let recorder = system::prepare_recorder(input)?;
     let mut session = Session::new(control, None)?;
     writeln!(
         tty,
@@ -101,10 +102,11 @@ pub fn meter(input: Option<&str>, control: &Control, tty: &mut impl Write) -> Re
     )
     .map_err(|_| DISPLAY)?;
     if session.event(false)? == Event::Cancel {
-        return Ok(());
+        return writeln!(tty, "Mikrofontest abgebrochen.").map_err(|_| DISPLAY.into());
     }
     let start = Instant::now();
-    let mut child = system::recorder(input, Some(SAMPLES))?;
+    // Bound the stream here. Older pw-record versions have no --sample-count.
+    let mut child = system::recorder(recorder)?;
     let mut frame = Zeroizing::new([0u8; 4800]);
     let mut total = 0;
     let mut peak = 0u16;
@@ -153,10 +155,9 @@ pub fn meter(input: Option<&str>, control: &Control, tty: &mut impl Write) -> Re
     writeln!(tty, "{result}").map_err(|_| DISPLAY.into())
 }
 
-fn worker(engine: &Arc<impl Backend>, op: &'static str, job: &str) -> JoinHandle<Result<Value>> {
+fn worker(engine: &Arc<impl Backend>, op: &'static str, data: Value) -> JoinHandle<Result<Value>> {
     let engine = engine.clone();
-    let id = json!({"id":job});
-    thread::spawn(move || engine.call(op, id))
+    thread::spawn(move || engine.call(op, data))
 }
 
 fn wait(
@@ -183,13 +184,14 @@ fn wait(
 fn capture(
     engine: &Arc<impl Backend>,
     job: &str,
-    request: &Request,
+    recorder: std::process::Command,
+    live_mode: bool,
     session: &mut Session,
 ) -> Result<Option<Value>> {
     if session.event(false)? != Event::Continue {
         return Ok(None);
     }
-    let mut child = system::recorder(request.input.as_deref(), None)?;
+    let mut child = system::recorder(recorder)?;
     let mut live = None;
     let start = Instant::now();
     let mut last = start;
@@ -265,8 +267,8 @@ fn capture(
             } else if io::stderr().is_terminal() {
                 terminal::status("Aufnahme läuft.");
             }
-            if request.live() {
-                live = Some(worker(engine, "connect", job));
+            if live_mode {
+                live = Some(worker(engine, "connect", json!({"id":job})));
             }
             thread::spawn(|| system::notify("Aufnahme läuft."));
         }
@@ -318,7 +320,7 @@ fn capture(
         writeln!(tty, "\nDiktat wird verarbeitet.").map_err(|_| terminal::TTY)?;
     }
     thread::spawn(|| system::notify("Diktat wird verarbeitet."));
-    wait(worker(engine, "finish", job), session, false)
+    wait(worker(engine, "finish", json!({"id":job})), session, false)
 }
 
 fn output(engine: &impl Backend, note: bool, value: Value) -> Result<&'static str> {
@@ -335,11 +337,13 @@ fn output(engine: &impl Backend, note: bool, value: Value) -> Result<&'static st
     } else {
         system::copy(text)?;
     }
-    Ok(match (note, warning) {
-        (true, true) => "Hinweis zur Verarbeitung. Nur der Rohtext wurde als Notiz gespeichert.",
-        (false, true) => "Hinweis zur Verarbeitung. Nur der Rohtext wurde kopiert.",
-        (true, false) => "Notiz lokal gespeichert.",
-        (false, false) => "Diktat kopiert.",
+    Ok(match (note, warning, value["usedOriginal"] == true) {
+        (true, true, _) => "Hinweis zur Verarbeitung. Nur der Rohtext wurde als Notiz gespeichert.",
+        (false, true, _) => "Hinweis zur Verarbeitung. Nur der Rohtext wurde kopiert.",
+        (true, _, true) => "Überarbeitung verworfen. Ursprüngliches Diktat als Notiz gespeichert.",
+        (false, _, true) => "Überarbeitung verworfen. Ursprüngliches Diktat kopiert.",
+        (true, _, _) => "Notiz lokal gespeichert.",
+        (false, _, _) => "Diktat kopiert.",
     })
 }
 
@@ -360,20 +364,41 @@ pub fn dictate(
         .map_err(|_| terminal::TTY)?;
     }
     let mut session = Session::new(control, tty)?;
-    let key = if session.event(false)? == Event::Continue {
-        wait(worker(&engine, "hasKey", ""), &mut session, true)?
-    } else {
-        None
-    };
-    let Some(key) = key else {
-        if let Some(tty) = &mut session.tty {
-            writeln!(tty, "Diktat vor der Aufnahme abgebrochen.").map_err(|_| terminal::TTY)?;
+    // An explicitly requested second provider needs its own key before we open the microphone.
+    let secondary = (request.model.contains('/') && !request.text_model.is_empty())
+        .then_some(request.text_model);
+    for model in std::iter::once(request.model).chain(secondary) {
+        let key = if session.event(false)? == Event::Continue {
+            wait(
+                worker(
+                    &engine,
+                    if model.starts_with("local/") {
+                        "localReady"
+                    } else {
+                        "hasKey"
+                    },
+                    json!({"model":model}),
+                ),
+                &mut session,
+                true,
+            )?
+        } else {
+            None
+        };
+        let Some(key) = key else {
+            if let Some(tty) = &mut session.tty {
+                writeln!(tty, "Diktat vor der Aufnahme abgebrochen.").map_err(|_| terminal::TTY)?;
+            }
+            return Ok(());
+        };
+        if key != true {
+            return Err(format!(
+                "Entsperre deinen Schlüsselbund oder nutze whisperless key set {model}."
+            ));
         }
-        return Ok(());
-    };
-    if key != true {
-        return Err("Entsperre deinen Schlüsselbund oder nutze whisperless key set.".into());
     }
+    // Check PipeWire before starting a live API job. A stop during the probe still vetoes capture.
+    let recorder = system::prepare_recorder(request.input.as_deref())?;
     if session.event(false)? != Event::Continue {
         return Ok(());
     }
@@ -388,16 +413,18 @@ pub fn dictate(
         json!({
             "id":job, "job":job, "mode":request.mode, "live":request.live(),
             "model":request.model, "textModel":request.text_model,
+            "allowOpenAIText": !request.text_model.is_empty(), "originalOnWarning": request.mode == "standard",
             "languages":request.languages, "privateMode":request.private
         }),
     )?;
-    let result = capture(&engine, &job, request, &mut session).and_then(|result| {
-        if result.is_some() && session.event(true)? == Event::Cancel {
-            Ok(None)
-        } else {
-            Ok(result)
-        }
-    });
+    let result =
+        capture(&engine, &job, recorder, request.live(), &mut session).and_then(|result| {
+            if result.is_some() && session.event(true)? == Event::Cancel {
+                Ok(None)
+            } else {
+                Ok(result)
+            }
+        });
     // From now on the note or clipboard operation is committed. Late clients
     // must never receive an acknowledgement for an impossible cancellation.
     let interactive = session.tty.is_some();

@@ -20,9 +20,35 @@ final class AppModel: NSObject, ObservableObject {
         didSet {
             if !isolated { prefs.store() }
             if oldValue.appearance != prefs.appearance { applyAppearance() }
-            if oldValue.model != prefs.model || oldValue.textModel != prefs.textModel { keyResult = "" }
+            if oldValue.model != prefs.model || oldValue.textModel != prefs.textModel
+                || oldValue.allowOpenAIText != prefs.allowOpenAIText
+            {
+                keyResult = ""
+                clearProbe()
+            }
+            if oldValue.microphone != prefs.microphone || oldValue.languages != prefs.languages
+                || oldValue.advancedModes != prefs.advancedModes || oldValue.liveTempo != prefs.liveTempo
+            {
+                clearProbe()
+            }
+            let providerChanged = oldValue.provider != prefs.provider
+            if providerChanged {
+                keyPresent = false
+                keyFieldID = UUID()
+                keyProblem = false
+            }
+            if providerChanged || oldValue.allowOpenAIText != prefs.allowOpenAIText
+                || (prefs.isLocal && oldValue.model != prefs.model)
+            {
+                extraKeyPresent = false
+                local.verified = nil
+                if prefs.batchModel == local.awaitingActivation { local.awaitingActivation = nil }
+                refreshKeyStatus()
+                refreshMenu()
+            }
             if oldValue.microphone != prefs.microphone
-                || oldValue.shortcuts.contains(where: \.enabled) != prefs.shortcuts.contains(where: \.enabled)
+                || oldValue.visibleShortcuts.contains(where: \.enabled)
+                    != prefs.visibleShortcuts.contains(where: \.enabled)
             {
                 refreshMenu()
             }
@@ -35,8 +61,14 @@ final class AppModel: NSObject, ObservableObject {
     @Published var startupError = ""
     @Published var notice: Notice?
     @Published var keyPresent = false
+    @Published var extraKeyPresent = false
+    var textProcessingEnabled: Bool { prefs.supportsLive || (prefs.allowOpenAIText && extraKeyPresent) }
+    var canEditText: Bool { prefs.supportsLive ? keyPresent : textProcessingEnabled }
+    @Published var local = LocalModelState()
+    var speechReady: Bool { prefs.isLocal ? local.verified == prefs.batchModel : keyPresent }
+    let meeting = MeetingSession()
     @Published var keyBusy = false
-    private var keyLookupID = UUID()
+    var keyLookupID = UUID()
     @Published var keyResult = ""
     @Published var keyProblem = false
     @Published var keyFieldID = UUID()
@@ -119,26 +151,27 @@ final class AppModel: NSObject, ObservableObject {
     var projectLinks: [String: String] = [:]
     var lastContext: (identity: String, app: String)?
     private var expirationWatcher: Timer?
-    var busy: Bool { phase != .idle || insertionCheck != nil }
+    var busy: Bool { phase != .idle || insertionCheck != nil || meeting.active }
     var privateMode: Bool { settings.flag("privateMode") }
     var hasMic: Bool { micPermission == .authorized }
     var microphoneAvailable: Bool {
         prefs.microphone.isEmpty ? !devices.isEmpty : devices.contains { $0.uid == prefs.microphone }
     }
-    var shortcutsReady: Bool { shortcutError.isEmpty && prefs.shortcuts.contains(where: \.enabled) }
+    var shortcutsReady: Bool { shortcutError.isEmpty && prefs.visibleShortcuts.contains(where: \.enabled) }
     var permissionsReady: Bool { hasMic && granted }
     var setupPending: Bool { setup || !prefs.complete }
     var ready: Bool {
-        !isLocked && !setupPending && keyPresent && permissionsReady && microphoneAvailable && shortcutsReady
+        !isLocked && !setupPending && speechReady && permissionsReady && microphoneAvailable && shortcutsReady
     }
     var status: String {
         if isLocked { return "Gesperrt" }
+        if meeting.active { return meeting.recording ? "Meeting läuft" : "Meeting" }
         if phase == .listening { return "Hört zu" }
         if phase == .processing { return "Verarbeitet" }
         if !pending.isEmpty { return "Diktat bereit" }
         if setupPending { return "Einrichtung" }
         if !shortcutsReady { return "Kürzel prüfen" }
-        if !keyPresent { return "Schlüssel fehlt" }
+        if !speechReady { return prefs.isLocal ? "Modell prüfen" : "Schlüssel fehlt" }
         if !hasMic || !microphoneAvailable { return "Mikrofon prüfen" }
         if !granted { return "Einfügen fehlt" }
         return privateMode ? "Privatmodus" : "Bereit"
@@ -158,6 +191,10 @@ final class AppModel: NSObject, ObservableObject {
         } catch {
             startupError = error.localizedDescription
             return
+        }
+        meeting.onStateChange = { [weak self] in
+            self?.objectWillChange.send()
+            self?.refreshMenu()
         }
         microphone.onLevel = { [weak self] level in self?.received(level) }
         microphone.onPCM = { [weak self] data in self?.received(data) }
@@ -228,6 +265,7 @@ final class AppModel: NSObject, ObservableObject {
         micPermission = permission
         if !hasMic {
             stopMeter()
+            meeting.microphoneRevoked()
             if let take = active, !take.retry, phase == .listening {
                 cancel(silent: true)
                 report("Der Mikrofonzugriff fehlt. Die Aufnahme wurde verworfen.", error: true)
@@ -491,7 +529,11 @@ final class AppModel: NSObject, ObservableObject {
                 settings = updated
                 if fields["historyDays"] != nil { limitHistoryDrafts(keepingDays: settings.int("historyDays")) }
             }
-            if op == "clearText" || op == "clearHistory" { limitHistoryDrafts(keepingDays: 0) }
+            if op == "clearText" || op == "clearHistory" {
+                observing?.stopObserving()
+                observing = nil
+                limitHistoryDrafts(keepingDays: 0)
+            }
         } catch {
             showError(error)
             return false
@@ -500,21 +542,32 @@ final class AppModel: NSObject, ObservableObject {
         return true
     }
 
-    func storage(_ name: String, _ value: Any) {
+    func storage(_ name: String, _ value: Any, discardMeeting: UUID? = nil) {
         guard !isLocked, !closing else { return }
         guard !busy else {
             report("Beende zuerst dein Diktat.", error: true)
             return
         }
+        if name == "privateMode", value as? Bool == true, meeting.hasUnsavedContent, discardMeeting != meeting.draftID
+        {
+            navigate(.meetings)
+            report("Sichere oder verwirf zuerst dein Meeting. Der Privatmodus ist noch aus.", error: true)
+            return
+        }
         stopPlayback()
-        if name == "privateMode" || name == "learning" {
+        if name == "privateMode" || name == "learning" || (name == "historyDays" && (value as? Int) == 0) {
             observing?.stopObserving()
             observing = nil
+        }
+        if name == "privateMode" || name == "learning" {
             projectLinks.removeAll()
             lastContext = nil
             nextProject = nil
         }
-        if change("setSettings", [name: value]) { refreshMenu() }
+        if change("setSettings", [name: value]) {
+            if name == "privateMode", privateMode { meeting.discard() }
+            refreshMenu()
+        }
     }
 
     func project(_ id: String?) -> String {
@@ -564,76 +617,14 @@ final class AppModel: NSObject, ObservableObject {
         autostart = SMAppService.mainApp.status
     }
 
-    func refreshKeyStatus() {
-        guard !keyBusy, !isolated, !closing, !isLocked else { return }
-        let lookup = UUID()
-        keyLookupID = lookup
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let result = Result { try Core.call("hasKey") as? Bool == true }
-            DispatchQueue.main.async {
-                guard let self, self.keyLookupID == lookup, !self.keyBusy, !self.closing else { return }
-                switch result {
-                case .success(let found): self.keyPresent = found
-                case .failure(let error):
-                    self.keyPresent = false
-                    self.showError(error)
-                }
-                self.refreshMenu()
-            }
-        }
-    }
-
-    func checkKey(_ candidate: String? = nil, textModel: Bool = false) {
-        guard !keyBusy, !busy, !transformBusy, !isLocked, !closing, !isolated else { return }
-        keyLookupID = UUID()
-        let model = textModel ? prefs.textModel : prefs.model
-        keyBusy = true
-        keyResult = ""
-        let start = ProcessInfo.processInfo.systemUptime
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let result = Result {
-                if let candidate {
-                    try Core.validateAndSave(candidate, model: model)
-                } else {
-                    try Core.call("checkKey", ["model": model])
-                }
-            }
-            let ms = Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.keyBusy = false
-                switch result {
-                case .success:
-                    self.keyPresent = true
-                    self.keyProblem = false
-                    self.keyResult =
-                        "\(model) erreichbar · \(ms) ms" + (candidate != nil ? " · Schlüssel gesichert" : "")
-                case .failure(let error):
-                    self.keyProblem = true
-                    if candidate == nil && self.keyPresent { self.refreshKeyStatus() }
-                    self.keyResult =
-                        error.localizedDescription
-                        + (candidate != nil && self.keyPresent ? " Dein bisheriger Schlüssel bleibt erhalten." : "")
-                }
-                self.refreshMenu()
-            }
-        }
-    }
-
-    func removeKey() {
-        guard !busy, !keyBusy, !transformBusy, !isLocked, !closing, !isolated else { return }
-        do {
-            keyLookupID = UUID()
-            try Core.call("removeKey")
-            keyPresent = false
-            keyResult = ""
-            keyProblem = false
-            refreshMenu()
-            report("Der lokale Schlüssel wurde entfernt.")
-        } catch { showError(error) }
+    func clearProbe() {
+        probeResults = []
+        probeError = ""
     }
 
     func suspend() {
+        meeting.discard()
+        if closing { stopDownload() }
         if !isolated { MacMenuPaste.finishPending() }
         insertionCheck?.cancel()
         insertionCheck = nil

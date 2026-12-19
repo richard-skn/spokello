@@ -4,6 +4,8 @@
 mod engine;
 mod gestures;
 mod layout;
+mod models;
+pub use models::LOCAL_MODELS;
 mod safety;
 mod vault;
 #[cfg(target_os = "linux")]
@@ -19,7 +21,11 @@ use std::{
     ptr, slice,
     sync::OnceLock,
 };
-pub use vault::{exists as has_key, remove as remove_key};
+pub use vault::{
+    exists as has_key, exists_for as has_model_key, remove as remove_key,
+    remove_for as remove_model_key,
+};
+pub use whisperless_speech::{BATCH_MODELS, TEXT_MODELS};
 use zeroize::Zeroize;
 
 static APP: OnceLock<Engine> = OnceLock::new();
@@ -77,12 +83,14 @@ pub unsafe extern "C" fn wl_call(operation: *const c_char, args: *const c_char) 
 
 /// Validate the chosen model before replacing the OS credential. Call on a worker thread.
 pub fn validate_and_save_key(token: &str, model: &str) -> Result<(), String> {
-    vault::replace(token, |key| whisperless_speech::check_key(key, model))
+    vault::replace_for(model, token, |key| {
+        whisperless_speech::check_key(key, model)
+    })
 }
 
 /// Check the OS credential without opening the local dictation library.
 pub fn check_saved_key(model: &str) -> Result<(), String> {
-    vault::with_key(|key| whisperless_speech::check_key(key, model))
+    vault::with_model_key(model, |key| whisperless_speech::check_key(key, model))
 }
 
 /// # Safety

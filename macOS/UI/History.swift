@@ -84,16 +84,23 @@ struct HistoryView: View {
             )
         }
         .alert(
-            "Ton erneut an OpenAI senden?",
+            model.prefs.isLocal
+                ? "Ton auf diesem Mac erneut erkennen?" : "Ton erneut an \(model.prefs.providerName) senden?",
             isPresented: Binding(get: { resending != nil }, set: { if !$0 { resending = nil } }),
             presenting: resending
         ) { item in
             Button("Abbrechen", role: .cancel) {}
             Button("Erneut transkribieren") { model.retryAudio(item) }
         } message: { item in
-            Text(
-                "Die erneute Verarbeitung mit \(model.prefs.batchModel) kann Kosten verursachen. Sie verwendet keinen Chatkontext. Du entscheidest anschließend, wohin der Text kommt."
-            )
+            let extra = !model.prefs.supportsLive && model.textProcessingEnabled && item.value.string("mode") != "raw"
+            if model.prefs.isLocal {
+                Text("Die Verarbeitung läuft ohne API auf diesem Mac. Du entscheidest danach über das Ziel.")
+            } else {
+                Text(
+                    "Die erneute Verarbeitung mit \(SpeechCatalog.title(model.prefs.batchModel)) kann Kosten verursachen. "
+                        + (extra ? "Das Transkript geht zur kostenpflichtigen Textbearbeitung an OpenAI. " : "")
+                        + "Es wird kein Chatkontext verwendet. Du entscheidest danach über das Ziel.")
+            }
         }
     }
 
@@ -122,7 +129,7 @@ struct HistoryView: View {
         let value = item.value
         let details = expanded.contains(item.id)
         let app = value.string("sourceApp")
-        let mode = model.prefs.shortcuts.first { $0.mode == value.string("mode") }
+        let mode = model.prefs.key(for: value.string("mode"))
         let seconds = Int((Double(value.int("durationMs")) / 1000).rounded())
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 9) {

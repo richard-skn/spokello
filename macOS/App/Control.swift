@@ -6,19 +6,46 @@ extension AppModel {
     func installKeys() {
         guard !isolated else { return }
         do {
-            try shortcuts.install(prefs.shortcuts.filter(\.enabled).map(\.binding))
+            try shortcuts.install(prefs.visibleShortcuts.filter(\.enabled).map(\.binding))
             shortcutError = ""
         } catch { shortcutError = error.localizedDescription }
     }
 
     @discardableResult
     func applyKeys(_ proposed: [Shortcut]) -> Bool {
-        guard !busy else { return false }
-        let bindings = proposed.filter(\.enabled).map(\.binding)
+        var next = prefs
+        next.shortcuts = proposed
+        return applyKeyboard(next)
+    }
+
+    func setAdvanced(_ enabled: Bool) {
+        guard enabled != prefs.advancedModes else { return }
+        var next = prefs
+        if enabled { next.standardKey = prefs.standardKey }
+        next.advancedModes = enabled
+        if applyKeyboard(next) { endEditingKey() }
+    }
+
+    @discardableResult
+    func updateKey(_ key: Shortcut) -> Bool {
+        var next = prefs
+        if key.unified == true {
+            next.standardKey = key
+        } else {
+            guard next.shortcuts.indices.contains(key.id) else { return false }
+            next.shortcuts[key.id] = key
+        }
+        return applyKeyboard(next)
+    }
+
+    private func applyKeyboard(_ proposed: Preferences) -> Bool {
+        guard !busy, proposed.shortcuts.map(\.id) == [0, 1, 2, 3] else { return false }
+        let bindings = proposed.visibleShortcuts.filter(\.enabled).map(\.binding)
         do {
             _ = try MacHotkeys.validated(bindings)
             if !isolated { try shortcuts.install(bindings) }
-            prefs.shortcuts = proposed
+            prefs = proposed
+            refreshMenu()
             shortcutError = ""
             clearPractice()
             return true
@@ -64,13 +91,12 @@ extension AppModel {
     }
 
     func chooseKey(_ id: Int, code: UInt16, label: String, flags: NSEvent.ModifierFlags = []) {
-        guard !label.isEmpty, prefs.shortcuts.indices.contains(id) else { return }
-        var changes = prefs.shortcuts
-        changes[id].key = label
-        changes[id].code = code
-        changes[id].modifiers = flags.rawValue
-        changes[id].enabled = true
-        _ = applyKeys(changes)
+        guard !label.isEmpty, var key = prefs.visibleShortcuts.first(where: { $0.id == id }) else { return }
+        key.key = label
+        key.code = code
+        key.modifiers = flags.rawValue
+        key.enabled = true
+        updateKey(key)
         endEditingKey()
     }
 
@@ -161,10 +187,9 @@ extension AppModel {
     }
 
     func handle(id: Int, down: Bool) {
-        guard !closing, !isLocked, insertionCheck == nil, editingKey == nil, prefs.shortcuts.indices.contains(id)
+        guard !closing, !isLocked, !meeting.active, insertionCheck == nil, editingKey == nil,
+            let key = prefs.visibleShortcuts.first(where: { $0.id == id && $0.enabled })
         else { return }
-        let key = prefs.shortcuts[id]
-        guard key.enabled else { return }
         if setup && !busy && !mainVisible {
             if down { showApp() }
             return

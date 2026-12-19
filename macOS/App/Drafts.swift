@@ -13,9 +13,29 @@ struct Draft: Identifiable {
     var historyDate: Date?
     var sample = false
     var unconfirmed = false
+    var menuOnly = false
+    var destinationHint: String?
+    var needsTerminalReview = false
 
     var retryHint: String? {
         unconfirmed ? "Einfügen nicht bestätigt. Prüfe, ob der Text schon im Feld steht." : nil
+    }
+
+    // Moving the same draft back to an editor must not change its text or add a warning there.
+    var terminalProposal: Draft {
+        guard needsTerminalReview, message.isEmpty else { return self }
+        var proposal = self
+        proposal.message = "Prüfe den bearbeiteten Text vor dem Einfügen ins Terminal."
+        return proposal
+    }
+
+    var canOfferTerminal: Bool {
+        guard !sample, !unconfirmed, message.isEmpty else { return false }
+        return TerminalTarget.allows(text) || (needsTerminalReview && TerminalTarget.allows(raw))
+    }
+
+    var terminalText: String? {
+        !needsTerminalReview && canOfferTerminal ? text : nil
     }
 
     func candidate(expectedPID: pid_t? = nil, chatMenuPaste: Bool = false) -> MacTextTarget? {
@@ -52,25 +72,33 @@ extension AppModel {
     }
 
     func queueHistoryDraft(_ item: LocalItem) {
-        queueDraft(item.text, sourceID: item.id, project: item.projectID, historyDate: item.time)
+        queueDraft(
+            item.text, raw: item.value.string("rawText"), sourceID: item.id, project: item.projectID,
+            historyDate: item.time, standard: item.value.string("mode") == "standard")
     }
 
     func queueDraft(
         _ text: String, raw: String = "", message: String = "", allowsNote: Bool = true,
         sourceID: String? = nil, project: String? = nil, historyDate: Date? = nil, destinationHint: String? = nil,
-        sample: Bool = false, unconfirmed: Bool = false
+        sample: Bool = false, unconfirmed: Bool = false, menuOnly: Bool = false, standard: Bool = false
     ) {
         guard !text.isEmpty, !isLocked else { return }
         var draft = Draft(
             text: text, raw: raw, message: message, allowsNote: allowsNote, recordID: sourceID,
             project: project, expires: Date().addingTimeInterval(TimeInterval(prefs.timeout)),
-            historyDate: historyDate, sample: sample, unconfirmed: unconfirmed)
+            historyDate: historyDate, sample: sample, unconfirmed: unconfirmed,
+            menuOnly: menuOnly, destinationHint: destinationHint,
+            needsTerminalReview: standard && !raw.utf8.elementsEqual(text.utf8))
         draft.expires = draft.expiry(keepingDays: settings.int("historyDays"))
         guard draft.expires > Date() else { return }
         pending.insert(draft, at: 0)
+        // Silent recoveries must never displace a draft the user explicitly opened.
+        if menuOnly, pending.lazy.filter(\.menuOnly).count > 5, let oldest = pending.lastIndex(where: \.menuOnly) {
+            pending.remove(at: oldest)
+        }
         scheduleExpiry(draft.id, at: draft.expires)
         refreshMenu()
-        presentDraft(destinationHint: destinationHint)
+        if !menuOnly { presentDraft() }
     }
 
     private func scheduleExpiry(_ id: UUID, at date: Date) {
@@ -130,13 +158,12 @@ extension AppModel {
         if !prefs.excludes(bundle) { MacTextTarget.prepareEditor(in: app) }
         currentCandidate = draft.candidate(expectedPID: pid, chatMenuPaste: allowsChatPaste(in: bundle))
         guard currentCandidate == nil, prefs.chatMenuPaste, TerminalTarget.supports(bundle), !privateMode,
-            !prefs.excludes(bundle),
-            !draft.sample, !draft.unconfirmed, TerminalTarget.allows(draft.text)
+            !prefs.excludes(bundle), draft.canOfferTerminal
         else { return }
         terminalCandidate = TerminalTarget.capture(expectedPID: pid)
     }
 
-    func presentDraft(_ id: UUID? = nil, destinationHint: String? = nil) {
+    func presentDraft(_ id: UUID? = nil) {
         // A sheet owns its edits until the user returns, confirms, or the draft expires.
         guard !busy, !isLocked, !closing, reviewDraft == nil else { return }
         if let id {
@@ -150,6 +177,8 @@ extension AppModel {
             return
         }
         let draftID = draft.id
+        if draft.menuOnly { pending[0].menuOnly = false }
+        if draft.destinationHint != nil { pending[0].destinationHint = nil }
         stopCandidate()
         if !isolated {
             selectCandidate(draft)
@@ -157,7 +186,7 @@ extension AppModel {
                 self?.refreshOpenDestination()
             }
         }
-        offerDestination(draft, hint: destinationHint)
+        offerDestination(draft, hint: draft.destinationHint)
         scheduleCollapse(draftID)
     }
 
@@ -183,10 +212,13 @@ extension AppModel {
 
     private func offerDestination(_ draft: Draft, hint: String? = nil) {
         if let terminalCandidate {
+            let proposal = draft.terminalProposal
             overlay.prompt(
-                draft, app: terminalCandidate.appName,
+                proposal, app: terminalCandidate.appName,
                 hint:
-                    "Eine Zeile über die Zwischenablage einsetzen. Prüfe den Text vor dem Ausführen. Whisperless drückt keine Eingabetaste."
+                    proposal.message.isEmpty
+                    ? "Eine Zeile über die Zwischenablage einsetzen. Prüfe den Text vor dem Ausführen. Whisperless drückt keine Eingabetaste."
+                    : proposal.message
             )
             return
         }
@@ -243,6 +275,7 @@ extension AppModel {
         // Going back keeps edits, without acknowledging a warning or extending the deadline.
         guard chooseTarget else { return }
         pending[i].message = ""
+        pending[i].needsTerminalReview = false
         presentDraft(id)
     }
 
@@ -286,7 +319,8 @@ extension AppModel {
     }
 
     func draftAction(_ action: DraftAction) {
-        guard !isLocked, !closing, !busy, reviewDraft == nil, let draft = pending.first else { return }
+        guard !isLocked, !closing, !busy, reviewDraft == nil, let pendingDraft = pending.first else { return }
+        let draft = terminalCandidate == nil ? pendingDraft : pendingDraft.terminalProposal
         if draft.expires <= Date() {
             forgetDraft(draft.id)
             return
@@ -332,15 +366,15 @@ extension AppModel {
             }
             if let terminal = terminalCandidate {
                 terminalCandidate = nil
-                guard !isolated, !draft.sample, !draft.unconfirmed, !privateMode, prefs.chatMenuPaste,
+                guard !isolated, let text = draft.terminalText, !privateMode, prefs.chatMenuPaste,
                     let bundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
-                    !prefs.excludes(bundle), TerminalTarget.allows(draft.text), terminal.isCurrent()
+                    !prefs.excludes(bundle), terminal.isCurrent()
                 else {
                     offerDestination(draft, hint: "Das Ziel hat sich geändert.")
                     return
                 }
                 do {
-                    try terminal.insert(draft.text)
+                    try terminal.insert(text)
                     forgetDraft(draft.id)
                 } catch {
                     if terminal.attempted { pending[0].unconfirmed = true }

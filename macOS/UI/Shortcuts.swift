@@ -5,10 +5,10 @@ struct ModeChooser: View {
     var body: some View {
         HStack(spacing: 4) {
             ForEach(GestureStyle.allCases) { style in
-                let active = model.prefs.style == style
+                let active = model.prefs.activeStyle == style
                 Button {
                     model.clearPractice()
-                    model.prefs.style = style
+                    model.prefs.activeStyle = style
                 } label: {
                     HStack(spacing: 7) {
                         Image(systemName: style.icon).accessibilityHidden(true)
@@ -82,8 +82,8 @@ struct PracticeStrip: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduce
     private var example: Shortcut {
-        var key = model.prefs.shortcuts[1]
-        key.customStyle = nil
+        var key = model.prefs.exerciseKey
+        key.customStyle = model.prefs.activeStyle
         return key
     }
     var body: some View {
@@ -116,7 +116,7 @@ struct PracticeStrip: View {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(model.practiceLabel.isEmpty ? "Probiere es hier aus" : model.practiceLabel)
                         .font(.system(size: 14, weight: .semibold))
-                    Text(model.prefs.style.hint).foregroundStyle(.secondary).fixedSize(
+                    Text(model.prefs.activeStyle.hint).foregroundStyle(.secondary).fixedSize(
                         horizontal: false, vertical: true)
                     Text("Hier kannst du deine Kürzel testen. Das Mikrofon bleibt aus.").font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
@@ -164,7 +164,7 @@ struct KeyEditor: View {
                 Button("Fn / Globus") { model.chooseKey(item.id, code: 63, label: "fn") }
                 Divider()
                 Button("Standard wiederherstellen") {
-                    let original = Shortcut.defaults[item.id]
+                    let original = Shortcut.defaults[item.unified == true ? 1 : item.id]
                     model.chooseKey(item.id, code: original.code, label: original.key, flags: original.flags)
                 }
             } label: {
@@ -179,9 +179,20 @@ struct KeyEditor: View {
 struct KeyboardList: View {
     @EnvironmentObject private var model: AppModel
     var compact = false
+
+    private func field<T>(_ key: Shortcut, _ path: WritableKeyPath<Shortcut, T>) -> Binding<T> {
+        Binding(
+            get: { key[keyPath: path] },
+            set: { value in
+                var edited = key
+                edited[keyPath: path] = value
+                if model.updateKey(edited) { model.endEditingKey() }
+            })
+    }
+
     var body: some View {
         PanelGroup {
-            ForEach(model.prefs.shortcuts.filter { !compact || $0.id < 3 }) { key in
+            ForEach(model.prefs.visibleShortcuts.filter { !compact || $0.id < 3 }) { key in
                 if key.id > 0 { FineLine() }
                 VStack(alignment: .leading, spacing: 13) {
                     HStack(spacing: 12) {
@@ -201,24 +212,20 @@ struct KeyboardList: View {
                         if !compact {
                             Toggle(
                                 "Aktiv",
-                                isOn: Binding(
-                                    get: { key.enabled },
-                                    set: { on in
-                                        var edited = model.prefs.shortcuts
-                                        edited[key.id].enabled = on
-                                        if model.applyKeys(edited) { model.endEditingKey() }
-                                    })
+                                isOn: field(key, \.enabled)
                             ).labelsHidden().toggleStyle(.switch).controlSize(.small).disabled(model.busy)
                         }
                     }
                     if !compact && key.enabled {
                         HStack(spacing: 14) {
-                            Picker("Bedienung", selection: $model.prefs.shortcuts[key.id].customStyle) {
-                                Text("Standard · \(model.prefs.style.name)").tag(GestureStyle?.none)
-                                ForEach(GestureStyle.allCases) { type in Text(type.name).tag(Optional(type)) }
-                            }.frame(maxWidth: .infinity)
+                            if key.unified != true {
+                                Picker("Bedienung", selection: field(key, \.customStyle)) {
+                                    Text("Standard · \(model.prefs.style.name)").tag(GestureStyle?.none)
+                                    ForEach(GestureStyle.allCases) { type in Text(type.name).tag(Optional(type)) }
+                                }.frame(maxWidth: .infinity)
+                            }
                             if key.id < 3 {
-                                Picker("Ziel", selection: $model.prefs.shortcuts[key.id].destination) {
+                                Picker("Ziel", selection: field(key, \.destination)) {
                                     ForEach(Destination.allCases) { value in Text(value.name).tag(value) }
                                 }.frame(maxWidth: .infinity)
                             }
@@ -234,7 +241,11 @@ struct ShortcutSettings: View {
     @EnvironmentObject private var model: AppModel
     var body: some View {
         PageColumn {
-            PageTitle("Tastenkürzel", "Lege für jeden Modus eine Taste und ein Ziel fest.")
+            PageTitle(
+                "Tastenkürzel",
+                model.prefs.advancedModes
+                    ? "Wähle für jeden Modus eine Taste und ein Ziel."
+                    : "Ein Kürzel für persönliche Nachrichten, längere Texte und KI-Anfragen.")
             if !model.shortcutError.isEmpty {
                 HStack {
                     Text(model.shortcutError).foregroundStyle(Color.red)
@@ -248,13 +259,23 @@ struct ShortcutSettings: View {
                 PracticeStrip()
             }
             VStack(alignment: .leading, spacing: 9) {
-                Text("Modi und Ziele").font(.headline)
+                Text(model.prefs.advancedModes ? "Modi und Ziele" : "Dein Kürzel").font(.headline)
                 KeyboardList()
                 HelpLine(
                     "Klicke zum Ändern auf die Tasten. Esc bricht eine laufende Aufnahme ab. Einzelne Sondertasten können eine zusätzliche Freigabe benötigen."
                 )
             }
             PanelGroup {
+                PreferenceRow(
+                    "Erweitert", "Originalgetreu, Intelligent korrigiert und KI-Prompt getrennt belegen.",
+                    icon: "slider.horizontal.3"
+                ) {
+                    Toggle(
+                        "Getrennte Modi", isOn: Binding(get: { model.prefs.advancedModes }, set: model.setAdvanced)
+                    )
+                    .labelsHidden().toggleStyle(.switch).controlSize(.small).disabled(model.busy)
+                }
+                FineLine()
                 PreferenceRow(
                     "Diktat bereithalten",
                     "Wenn ein Feld fehlt, bleibt der Text so lange in der Menüleiste verfügbar."
@@ -268,7 +289,7 @@ struct ShortcutSettings: View {
                 }
             }
             HelpLine(
-                "Whisperless sendet nie selbst ab. Wenn du den Chat wechselst, bestätige das neue Feld vor dem Einfügen.",
+                "Whisperless folgt dem aktiven Textfeld und sendet nie selbst ab. Bei unklarem Ziel findest du den Text in der Menüleiste.",
                 icon: "checkmark.shield")
         }
     }

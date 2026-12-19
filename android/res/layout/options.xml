@@ -1,0 +1,22 @@
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:importantForAutofill="noExcludeDescendants" android:importantForContentCapture="noExcludeDescendants">
+    <LinearLayout android:orientation="vertical" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:paddingHorizontal="22dp" android:paddingBottom="8dp">
+        <TextView style="@style/Note" android:text="Spracherkennung" android:labelFor="@+id/source_choice" />
+        <Button android:id="@id/source_choice" style="@style/Choice" />
+        <TextView android:id="@+id/model_label" style="@style/Note" android:text="Modell" android:labelFor="@+id/model_choice" />
+        <Button android:id="@id/model_choice" style="@style/Choice" />
+        <TextView android:id="@+id/notice" style="@style/Note" />
+        <EditText android:id="@+id/key" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="52dp" android:inputType="textPassword" android:singleLine="true"
+            android:imeOptions="flagNoPersonalizedLearning|flagNoExtractUi|actionDone" android:saveEnabled="false"
+            android:filterTouchesWhenObscured="true" android:textColor="@color/ink" />
+        <Button android:id="@+id/remove" style="@style/Link" android:text="Schlüssel löschen" />
+        <TextView style="@style/Note" android:layout_marginTop="18dp" android:text="Sprechtaste" android:accessibilityHeading="true" />
+        <RadioGroup android:id="@+id/gestures" android:layout_width="match_parent" android:layout_height="wrap_content">
+            <RadioButton android:id="@+id/toggle" style="@style/Option" android:text="Tippen zum Starten und Stoppen" />
+            <RadioButton android:id="@+id/hold" style="@style/Option" android:text="Beim Sprechen halten" />
+        </RadioGroup>
+    </LinearLayout>
+</ScrollView>

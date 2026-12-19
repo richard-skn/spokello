@@ -5,10 +5,11 @@ enum SectionID: String, CaseIterable, Identifiable {
     case home = "Übersicht"
     case history = "Verlauf"
     case notes = "Notizen"
+    case meetings = "Meetings"
     case knowledge = "Wörterbuch"
     case shortcuts = "Tastenkürzel"
     case audio = "Audio & Sprache"
-    case account = "OpenAI"
+    case account = "Anbieter"
     case permissions = "Berechtigungen"
     case privacy = "Datenschutz"
     case general = "Allgemein"
@@ -18,6 +19,7 @@ enum SectionID: String, CaseIterable, Identifiable {
         case .home: "house"
         case .history: "clock.arrow.circlepath"
         case .notes: "note.text"
+        case .meetings: "person.2"
         case .knowledge: "book.closed"
         case .shortcuts: "keyboard"
         case .audio: "mic"
@@ -60,7 +62,7 @@ enum Destination: String, Codable, CaseIterable, Identifiable {
     var id: Self { self }
     var name: String {
         switch self {
-        case .ask: "Einfügen, sonst fragen"
+        case .ask: "Automatisch einfügen"
         case .field: "Nur in Textfelder"
         case .fallbackNote: "Ohne Textfeld als Notiz"
         case .note: "Immer als Notiz"
@@ -76,9 +78,11 @@ struct Shortcut: Codable, Identifiable {
     var customStyle: GestureStyle?
     var destination: Destination = .ask
     var enabled = true
+    var unified: Bool?
 
     var name: String {
-        switch id {
+        if unified == true { return "Diktieren" }
+        return switch id {
         case 0: "Originalgetreu"
         case 1: "Intelligent korrigiert"
         case 2: "KI-Prompt"
@@ -86,7 +90,8 @@ struct Shortcut: Codable, Identifiable {
         }
     }
     var detail: String {
-        switch id {
+        if unified == true { return "Dein Wortlaut, passend zur App gegliedert." }
+        return switch id {
         case 0: "Dein Wortlaut ohne zweite KI-Anfrage."
         case 1: "Entfernt Füllwörter, setzt Absätze und Listen."
         case 2: "Formuliert den Auftrag und ordnet die Anforderungen."
@@ -94,7 +99,8 @@ struct Shortcut: Codable, Identifiable {
         }
     }
     var icon: String {
-        switch id {
+        if unified == true { return "waveform" }
+        return switch id {
         case 0: "waveform"
         case 1: "wand.and.stars"
         case 2: "text.bubble"
@@ -102,7 +108,8 @@ struct Shortcut: Codable, Identifiable {
         }
     }
     var mode: String {
-        switch id {
+        if unified == true { return "standard" }
+        return switch id {
         case 0: "raw"
         case 2: "prompt"
         default: "corrected"
@@ -134,6 +141,51 @@ struct Shortcut: Codable, Identifiable {
     }
 }
 
+enum SpeechCatalog {
+    static func name(_ provider: String) -> String {
+        switch provider {
+        case "openai": "OpenAI"
+        case "local": "Lokal"
+        case "groq": "Groq"
+        case "mistral": "Mistral"
+        case "deepgram": "Deepgram"
+        case "elevenlabs": "ElevenLabs"
+        case "xai": "xAI"
+        default: "Unbekannter Anbieter"
+        }
+    }
+
+    static func provider(_ id: String) -> String {
+        guard let split = id.firstIndex(of: "/") else { return "openai" }
+        return String(id[..<split])
+    }
+
+    static func verifiesModel(_ provider: String) -> Bool {
+        ["openai", "groq", "mistral"].contains(provider)
+    }
+
+    static func title(_ id: String) -> String {
+        guard let split = id.firstIndex(of: "/") else { return id }
+        return String(id[id.index(after: split)...])
+    }
+
+    // Model discovery never uses a key. Rust owns the closed list of network destinations.
+    static let models: [String] = (try? Core.call("batchModels") as? [String]) ?? ["gpt-transcribe"]
+    static let localLanguages = Set((try? Core.call("localLanguages") as? [String]) ?? [])
+    static let textModels: [String] = (try? Core.call("textModels") as? [String]) ?? ["gpt-6-luna"]
+
+    static func validate(_ id: String, text: Bool) throws {
+        guard (1...160).contains(id.utf8.count), !id.utf8.contains(0) else {
+            throw AppError("Bitte prüfe die Modell-ID.")
+        }
+        try Core.call("checkModelChoice", ["model": id, "text": text])
+    }
+
+    static let providers: [String] = models.map(provider).reduce(into: []) {
+        if !$0.contains($1) { $0.append($1) }
+    }
+}
+
 enum LiveTempo: String, CaseIterable {
     case low, medium, high
     var name: String {
@@ -157,7 +209,64 @@ struct Preferences: Codable {
     static let lastSetupStep = 4
     var step = 0
     var style: GestureStyle = .hold
+    var activeStyle: GestureStyle {
+        get { advancedModes ? style : (standardKey.customStyle ?? style) }
+        set {
+            if advancedModes { style = newValue } else { standardKey.customStyle = newValue }
+        }
+    }
     var shortcuts = Shortcut.defaults
+    // Optional storage keeps every Alpha 5 shortcut decodable and available under Advanced.
+    private var multipleModes: Bool?
+    private var insertionPanel: Bool?
+    private var personalKey: Shortcut?
+    var advancedModes: Bool {
+        get { multipleModes ?? false }
+        set { multipleModes = newValue }
+    }
+    var showInsertionPanel: Bool {
+        get { insertionPanel ?? false }
+        set { insertionPanel = newValue }
+    }
+    var standardKey: Shortcut {
+        get {
+            let defaults = Shortcut.defaults
+            let active = shortcuts.prefix(3).filter(\.enabled)
+            let custom = active.first { $0.binding != defaults[$0.id].binding }
+            var key = personalKey ?? custom ?? (shortcuts[1].enabled ? shortcuts[1] : active.first ?? shortcuts[1])
+            key.id = 0
+            key.unified = true
+            return key
+        }
+        set { personalKey = newValue }
+    }
+    var visibleShortcuts: [Shortcut] {
+        if advancedModes { return shortcuts }
+        return shortcuts[3].enabled ? [standardKey, shortcuts[3]] : [standardKey]
+    }
+    var exerciseKey: Shortcut {
+        if !advancedModes { return standardKey }
+        return shortcuts[1].enabled ? shortcuts[1] : shortcuts.first(where: \.enabled) ?? shortcuts[1]
+    }
+    func key(for mode: String) -> Shortcut? {
+        if mode == "standard" { return standardKey }
+        return shortcuts.first(where: { $0.mode == mode })
+    }
+
+    // Classify locally. No app ID, title or chat name becomes a model instruction.
+    func writingProfile(in bundle: String?, privateMode: Bool) -> String {
+        guard let id = bundle?.lowercased() else { return "standard" }
+        if TerminalTarget.supports(id) { return "terminal" }
+        guard !privateMode, !excludes(bundle) else { return "standard" }
+        if TargetPolicy.chatApp(id) { return "structured" }
+        switch id {
+        case "net.whatsapp.whatsapp", "net.whatsapp.whatsappdesktop", "ru.keepcoder.telegram",
+            "org.telegram.desktop", "com.apple.ichat", "com.apple.messages", "com.tinyspeck.slackmacgap",
+            "com.hnc.discord", "org.whispersystems.signal-desktop":
+            return "message"
+        default: return "standard"
+        }
+    }
     var microphone = ""
     var languages = ["de", "en"]
     var live = false
@@ -167,6 +276,71 @@ struct Preferences: Codable {
         set { liveDelay = newValue.rawValue }
     }
     var batchModel = "gpt-transcribe"
+    private var extraTextProcessing: Bool?
+    private var lastAPIModel: String?
+    private var selectedModels: [String: String]?
+    private var lastLocalModel: String?
+    var isLocal: Bool { provider == "local" }
+    mutating func setLocal(_ enabled: Bool) {
+        guard enabled != isLocal else { return }
+        selectModel(enabled ? (lastLocalModel ?? "local/small") : (lastAPIModel ?? "gpt-transcribe"))
+    }
+    var provider: String { SpeechCatalog.provider(batchModel) }
+    var providerName: String { SpeechCatalog.name(provider) }
+    var supportsLive: Bool { provider == "openai" }
+    var liveEnabled: Bool { supportsLive && live }
+    // Retain the user's selection for other providers. Whisper accepts one supported language.
+    var recognitionLanguages: [String] {
+        guard isLocal else { return languages }
+        guard languages.count == 1, let code = languages.first?.lowercased(),
+            SpeechCatalog.localLanguages.contains(code)
+        else { return [] }
+        return [code]
+    }
+    var usesAutomaticLanguage: Bool {
+        if isLocal { return recognitionLanguages.isEmpty }
+        guard let language = languages.first else { return true }
+        if liveEnabled || batchModel.hasPrefix("gpt-transcribe") || batchModel == "elevenlabs/scribe_v3"
+            || provider == "deepgram"
+        {
+            return false
+        }
+        guard languages.count == 1 else { return true }
+        if ["groq", "mistral", "xai"].contains(provider) && language.count == 3 {
+            return !(provider == "xai" && ["yue", "fil"].contains(language))
+        }
+        return false
+    }
+    var allowOpenAIText: Bool {
+        get { !isLocal && (supportsLive || extraTextProcessing == true) }
+        set { extraTextProcessing = newValue }
+    }
+    mutating func selectProvider(_ next: String) {
+        guard provider != next, let first = SpeechCatalog.models.first(where: { SpeechCatalog.provider($0) == next })
+        else { return }
+        if let saved = selectedModels?[next], SpeechCatalog.provider(saved) == next,
+            SpeechCatalog.models.contains(saved)
+                || (next == "openai" && (try? SpeechCatalog.validate(saved, text: false)) != nil)
+        {
+            selectModel(saved)
+        } else {
+            selectModel(first)
+        }
+    }
+
+    mutating func selectModel(_ id: String) {
+        let previous = provider
+        if isLocal {
+            lastLocalModel = batchModel
+        } else {
+            lastAPIModel = batchModel
+            if selectedModels == nil { selectedModels = [:] }
+            selectedModels?[previous] = batchModel
+        }
+        batchModel = id
+        if previous != provider { extraTextProcessing = false }
+        if !supportsLive { live = false }
+    }
     var textModel = "gpt-6-luna"
     // Optional backing value keeps existing preferences decodable on update.
     private var menuPasteEnabled: Bool?
@@ -176,6 +350,11 @@ struct Preferences: Codable {
     }
     var useContext = false
     var useDictionary = true
+    private var personalCorrectionsEnabled: Bool?
+    var learnPersonalCorrections: Bool {
+        get { personalCorrectionsEnabled ?? false }
+        set { personalCorrectionsEnabled = newValue }
+    }
     var excluded: [String] = []
     var disableLearning: [String] = []
     var timeout = 90
@@ -186,7 +365,7 @@ struct Preferences: Codable {
         get { reviewCorrectionsEnabled ?? false }
         set { reviewCorrectionsEnabled = newValue }
     }
-    var model: String { live ? "gpt-live-transcribe" : batchModel }
+    var model: String { liveEnabled ? "gpt-live-transcribe" : batchModel }
     func excludes(_ bundle: String?) -> Bool {
         guard let bundle else { return false }
         return excluded.contains { $0.caseInsensitiveCompare(bundle) == .orderedSame }

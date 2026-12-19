@@ -1,4 +1,4 @@
-use crate::{gestures::Gestures, layout, safety, vault, wording};
+use crate::{gestures::Gestures, layout, models, safety, vault, wording};
 use serde::Deserialize;
 use serde_json::{Value, from_value, json};
 use std::{
@@ -6,13 +6,14 @@ use std::{
     sync::{Mutex, MutexGuard},
     time::Instant,
 };
+use whisperless_credentials::sensitive;
 use whisperless_library::Library;
 use whisperless_speech::{self as speech, Config};
 use zeroize::{Zeroize, Zeroizing};
 
 use {
-    crate::vault::with_key as with_dictation_key,
-    whisperless_speech::{Cancellation, Live},
+    crate::vault::with_model_key as with_dictation_key,
+    whisperless_speech::{Cancellation, Live, Session},
 };
 
 type Reply = Result<Value, String>;
@@ -31,14 +32,36 @@ fn field<'a>(data: &'a Value, name: &str) -> Result<&'a str, String> {
         .ok_or_else(|| INVALID.into())
 }
 
+fn credential_model(data: &Value) -> Result<&str, String> {
+    if data.get("model").is_some() {
+        field(data, "model")
+    } else {
+        Ok("gpt-transcribe")
+    }
+}
+
+// Only these editing styles can cross the bridge. App names and bundle identifiers stay local.
+fn style(profile: &str) -> Result<&'static str, String> {
+    match profile {
+        "" | "standard" => Ok("standard"),
+        "message" => Ok("message"),
+        "structured" => Ok("structured"),
+        "terminal" => Ok("terminal"),
+        _ => Err(INVALID.into()),
+    }
+}
+
 #[derive(Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 struct Request {
     id: String,
     job: String,
     mode: String,
+    profile: String,
     model: String,
     text_model: String,
+    #[serde(rename = "allowOpenAIText")]
+    allow_openai_text: bool,
     languages: Vec<String>,
     project_id: Option<String>,
     source_app: Option<String>,
@@ -51,8 +74,64 @@ struct Request {
     note: bool,
     automatic: bool,
     test: bool,
+    meeting: bool,
     retry: bool,
     original_on_warning: bool,
+}
+
+impl Request {
+    fn parse(input: Value) -> Result<(Self, Option<&'static str>), String> {
+        let mut q: Self = from_value(input).map_err(|_| INVALID)?;
+        if q.id.is_empty()
+            || q.job.is_empty()
+            || q.job.len() > 96
+            || q.id.len() > 96
+            || !matches!(
+                q.mode.as_str(),
+                "raw" | "corrected" | "prompt" | "original" | "standard"
+            )
+            || q.model.is_empty()
+            || (q.live && q.retry)
+        {
+            return Err(INVALID.into());
+        }
+        if q.meeting {
+            if q.mode != "raw" || q.live || q.retry || q.note {
+                return Err(INVALID.into());
+            }
+            // Meeting parts are transient even if a caller omitted the privacy flags.
+            q.test = true;
+            q.private_mode = true;
+            q.text_model.clear();
+        }
+        let adaptive = (q.mode == "standard")
+            .then(|| style(&q.profile))
+            .transpose()?;
+        let provider = if q.model.starts_with("local/") {
+            models::find(&q.model)?;
+            "local"
+        } else {
+            speech::provider_for_model(&q.model)?
+        };
+        if q.live != (q.model == "gpt-live-transcribe") || (q.live && provider != "openai") {
+            return Err(INVALID.into());
+        }
+        if provider == "openai" && !q.live {
+            speech::check_openai_choice(&q.model, false)?;
+        }
+        // Secondary transmission is off for every non-OpenAI provider until explicitly enabled.
+        q.allow_openai_text = match provider {
+            "local" => false,
+            "openai" => true,
+            _ => q.allow_openai_text,
+        };
+        if !q.allow_openai_text {
+            q.text_model.clear();
+        } else if !q.text_model.is_empty() {
+            speech::check_openai_choice(&q.text_model, true)?;
+        }
+        Ok((q, adaptive))
+    }
 }
 
 struct Recording {
@@ -68,7 +147,7 @@ impl Recording {
     // Only already finished acknowledgements. Length alone is never a reason to skip correction.
     fn finished_reply(&self, text: &str) -> bool {
         let q = &self.request;
-        q.mode == "corrected"
+        matches!(q.mode.as_str(), "corrected" | "standard")
             && !q.test
             && !q.retry
             && !q.note
@@ -184,6 +263,7 @@ struct Slot {
     target_changed: bool,
     scoped_hints: bool,
     scoped_sent: bool,
+    style: Option<&'static str>,
 }
 
 impl Slot {
@@ -235,6 +315,7 @@ impl Slot {
 
 pub struct Engine {
     library: Mutex<Library>,
+    models: models::Models,
     slot: Mutex<Slot>,
     keys: Mutex<Gestures>,
     exercise: Mutex<Gestures>,
@@ -244,6 +325,7 @@ impl Engine {
     pub fn open(path: &Path) -> Result<Self, String> {
         Ok(Self {
             library: Mutex::new(Library::open(path)?),
+            models: models::Models::new(path)?,
             slot: Mutex::default(),
             keys: Mutex::default(),
             exercise: Mutex::default(),
@@ -266,17 +348,7 @@ impl Engine {
     }
 
     fn begin(&self, input: Value) -> Reply {
-        let mut q: Request = from_value(input).map_err(|_| INVALID)?;
-        if q.id.is_empty()
-            || q.job.is_empty()
-            || q.job.len() > 96
-            || q.id.len() > 96
-            || !matches!(q.mode.as_str(), "raw" | "corrected" | "prompt" | "original")
-            || q.model.is_empty()
-            || (q.live && q.retry)
-        {
-            return Err(INVALID.into());
-        }
+        let (mut q, adaptive) = Request::parse(input)?;
         // Serialize the privacy snapshot with settings updates and record creation.
         // No keychain or network operation runs under either of these locks.
         let mut slot = lock(&self.slot)?;
@@ -321,6 +393,7 @@ impl Engine {
         };
         slot.active = Some((q.job.clone(), Cancellation::default()));
         slot.target_changed = false;
+        slot.style = adaptive;
         slot.scoped_sent = false;
         slot.scoped_hints = !excerpt.is_empty()
             || (q.project_id.is_some()
@@ -351,7 +424,7 @@ impl Engine {
             }
             (rec.config.clone(), cancel)
         };
-        let stream = with_dictation_key(|key| {
+        let stream = with_dictation_key("gpt-live-transcribe", |key| {
             lock(&self.slot)?.dispatch(&cancel, &mut config)?;
             Live::start_with_cancel(key, &config, &cancel)
         });
@@ -375,10 +448,64 @@ impl Engine {
         self.process(&mut rec, &cancel)
     }
 
+    fn recognize(
+        &self,
+        rec: &mut Recording,
+        cancel: &Cancellation,
+        session: &Session<'_>,
+    ) -> Result<String, String> {
+        let q = &rec.request;
+        if let Some(reason) = rec.fault.take() {
+            Err(reason)
+        } else if q.model.starts_with("local/") {
+            // A missing, corrupt or cancelled local model must never fall back to any cloud.
+            let signal = cancel;
+            models::find(&q.model)
+                .and_then(|m| self.models.checked(m))
+                .and_then(|path| {
+                    lock(&self.slot)?.current(cancel)?;
+                    speech::transcribe_local(signal, &path, &q.languages, &rec.pcm)
+                })
+        } else if q.live {
+            rec.stream
+                .take()
+                .ok_or_else(|| "Die Live-Verbindung war nicht bereit.".to_string())
+                .and_then(Live::finish)
+        } else {
+            with_dictation_key(&q.model, |key| {
+                lock(&self.slot)?.dispatch(cancel, &mut rec.config)?;
+                session.transcribe(key, &rec.config, &rec.pcm)
+            })
+        }
+    }
+
+    // A settled slot keeps cancellation and any recovery write indivisible.
+    fn recognition_failure(&self, rec: &mut Recording, slot: &Slot, reason: String) -> Reply {
+        let q = &rec.request;
+        if q.meeting && reason == speech::EMPTY {
+            // Background noise can exceed the local volume floor without containing words.
+            return Ok(json!({"id": q.id, "text": "", "noSpeech": true}));
+        }
+        if q.test || q.retry || q.private_mode {
+            return Err(reason);
+        }
+        if slot.target_changed {
+            rec.forget_target();
+        }
+        let info = lock(&self.library)?.record(rec.metadata("", "", true), &rec.pcm);
+        let tail = match info {
+            Ok(v) if v["hasAudio"] == true => {
+                " Du kannst die Aufnahme im Verlauf erneut verarbeiten."
+            }
+            Err(_) => " Die Aufnahme konnte nicht gesichert werden.",
+            _ => "",
+        };
+        Err(format!("{reason}{tail}"))
+    }
+
     fn process(&self, rec: &mut Recording, cancel: &Cancellation) -> Reply {
         let timer = Instant::now();
-        let q = &rec.request;
-        let job = q.job.clone();
+        let job = rec.request.job.clone();
         // Release this job under the same lock that protects the write. An Esc
         // arriving after the write must never report a successful cancellation.
         let settle = || -> Result<MutexGuard<'_, Slot>, String> {
@@ -398,62 +525,50 @@ impl Engine {
         }
         lock(&self.slot)?.current(cancel)?;
         let session = cancel.session();
-        let transcript = if let Some(reason) = rec.fault.take() {
-            Err(reason)
-        } else if q.live {
-            rec.stream
-                .take()
-                .ok_or_else(|| "Die Live-Verbindung war nicht bereit.".to_string())
-                .and_then(Live::finish)
-        } else {
-            with_dictation_key(|key| {
-                lock(&self.slot)?.dispatch(cancel, &mut rec.config)?;
-                session.transcribe(key, &rec.config, &rec.pcm)
-            })
-        };
-        let raw = match transcript {
+        let raw = match self.recognize(rec, cancel, &session) {
             Ok(text) => text,
             Err(reason) => {
                 let slot = settle()?;
-                if q.test || q.retry || q.private_mode {
-                    return Err(reason);
-                }
-                if slot.target_changed {
-                    rec.forget_target();
-                }
-                let info = lock(&self.library)?.record(rec.metadata("", "", true), &rec.pcm);
-                let tail = match info {
-                    Ok(v) if v["hasAudio"] == true => {
-                        " Du kannst die Aufnahme im Verlauf erneut verarbeiten."
-                    }
-                    Err(_) => " Die Aufnahme konnte nicht gesichert werden.",
-                    _ => "",
-                };
-                return Err(format!("{reason}{tail}"));
+                return self.recognition_failure(rec, &slot, reason);
             }
         };
         let transcription_ms = timer.elapsed().as_millis();
+        let q = &rec.request;
         let mut dictated = wording::replace(&raw, &rec.aliases);
         let finished = rec.finished_reply(&dictated);
-        let polish = !finished && matches!(q.mode.as_str(), "prompt" | "corrected");
+        let polish = !finished && matches!(q.mode.as_str(), "prompt" | "corrected" | "standard");
+        let mut profile = lock(&self.slot)?.style;
         let mut rewrite_ms = None;
         let mut warning = None;
         let mut rewrite = None;
-        if polish {
+        if polish
+            && q.allow_openai_text
+            && profile != Some("terminal")
+            && !sensitive(&raw)
+            && (dictated == raw || !sensitive(&dictated))
+        {
             let started = Instant::now();
             lock(&self.slot)?.current(cancel)?;
-            match with_dictation_key(|key| {
+            match with_dictation_key("gpt-transcribe", |key| {
                 {
                     let mut slot = lock(&self.slot)?;
+                    slot.current(cancel)?;
+                    profile = slot.style;
+                    if profile == Some("terminal") {
+                        return Ok(None);
+                    }
                     slot.dispatch(cancel, &mut rec.config)?;
                     if slot.target_changed {
                         dictated = raw.as_str().into();
                         rec.aliases.clear();
                     }
                 }
-                session.rewrite(key, &rec.config, &q.mode, &dictated)
+                session
+                    .rewrite(key, &rec.config, profile.unwrap_or(&q.mode), &dictated)
+                    .map(Some)
             }) {
-                Ok(processed) => {
+                Ok(None) => (),
+                Ok(Some(processed)) => {
                     let mut terms = rec.config.keywords.clone();
                     if dictated != raw {
                         terms.extend(
@@ -463,8 +578,13 @@ impl Engine {
                                 .map(|(_, term)| term.clone()),
                         );
                     }
-                    warning = safety::review_reason(&dictated, &processed, &q.mode, &terms)
-                        .map(str::to_owned);
+                    warning = safety::review_reason(
+                        &dictated,
+                        &processed,
+                        profile.unwrap_or(&q.mode),
+                        &terms,
+                    )
+                    .map(str::to_owned);
                     if !processed.trim().is_empty() {
                         rewrite = Some(processed);
                     }
@@ -473,7 +593,17 @@ impl Engine {
             }
             rewrite_ms = Some(started.elapsed().as_millis());
         }
-        let mut used_original = q.original_on_warning && !q.test && !q.retry && warning.is_some();
+        let slot = settle()?;
+        // If the app changed during the model call, reflow locally for the new destination.
+        // In particular never carry prose rewritten for a chat into a shell.
+        let profile_changed = profile != slot.style;
+        if profile_changed {
+            warning = None;
+            rewrite = None;
+        }
+        let mut used_original = q.original_on_warning
+            && ((!q.test && !q.retry) || q.mode == "standard")
+            && warning.is_some();
         let mut rewrite_warning = if used_original {
             warning = None;
             // Never forward the suggestion or an upstream error in the fallback notice.
@@ -485,17 +615,20 @@ impl Engine {
         } else {
             None
         };
-        let original = rewrite.as_deref().unwrap_or(&dictated);
+        let original = if slot.style == Some("terminal") {
+            raw.as_str()
+        } else {
+            rewrite.as_deref().unwrap_or(&dictated)
+        };
         let styled = if polish && warning.is_none() {
             layout::format(
                 original,
-                &q.mode,
-                (!used_original).then_some(dictated.as_ref()),
+                slot.style.unwrap_or(&q.mode),
+                rewrite.is_some().then_some(dictated.as_ref()),
             )
         } else {
             original.into()
         };
-        let slot = settle()?;
         // A project-specific rewrite can finish after focus has moved. Do not archive its
         // spellings or recipient-specific wording as a global result.
         let drop_scoped =
@@ -534,15 +667,28 @@ impl Engine {
                 Value::Null
             }
         };
-        Ok(
-            json!({"id":q.id,"rawText":raw,"text":text,"model":q.model,"textModel":q.text_model,
-            "mode":q.mode,"durationMs":rec.duration(),"latencyMs":timer.elapsed().as_millis() as u64,
-            "transcriptionMs":transcription_ms,"rewriteMs":rewrite_ms,"finishedReply":finished,
-            "locallyFormatted":styled != original && text == styled.as_ref(), "dictionaryApplied":dictated != raw && !slot.target_changed,
-            "liveDelay":q.live.then(|| q.live_delay.as_deref().unwrap_or("medium")),
-            "warning":warning,"needsReview":needs_review,"usedOriginal":used_original,"rewriteWarning":rewrite_warning,
-            "saved":saved,"projectId":q.project_id}),
-        )
+        Ok(json!({
+            "id": q.id,
+            "rawText": raw,
+            "text": text,
+            "model": q.model,
+            "textModel": if rewrite_ms.is_some() { q.text_model.as_str() } else { "" },
+            "mode": q.mode,
+            "durationMs": rec.duration(),
+            "latencyMs": timer.elapsed().as_millis() as u64,
+            "transcriptionMs": transcription_ms,
+            "rewriteMs": rewrite_ms,
+            "finishedReply": finished,
+            "locallyFormatted": styled != original && text == styled.as_ref(),
+            "dictionaryApplied": dictated != raw && !slot.target_changed && slot.style != Some("terminal"),
+            "liveDelay": q.live.then(|| q.live_delay.as_deref().unwrap_or("medium")),
+            "warning": warning,
+            "needsReview": needs_review,
+            "usedOriginal": used_original,
+            "rewriteWarning": rewrite_warning,
+            "saved": saved,
+            "projectId": q.project_id,
+        }))
     }
 
     pub fn call(&self, op: &str, data: Value) -> Reply {
@@ -558,6 +704,14 @@ impl Engine {
                 ))
             }
             "begin" => self.begin(data),
+            "targetStyle" => {
+                let mut slot = lock(&self.slot)?;
+                slot.check(field(&data, "id")?)?;
+                if slot.style.is_some() {
+                    slot.style = Some(style(field(&data, "profile")?)?);
+                }
+                Ok(json!(true))
+            }
             "targetChanged" => {
                 let mut slot = lock(&self.slot)?;
                 slot.check(field(&data, "id")?)?;
@@ -593,15 +747,43 @@ impl Engine {
                         .unwrap_or_default()
                 ))
             }
-            "hasKey" => Ok(json!(vault::exists()?)),
+            "localLanguages" => Ok(json!(speech::local_language_codes().collect::<Vec<_>>())),
+            "batchModels" => Ok(json!(speech::BATCH_MODELS)),
+            "textModels" => Ok(json!(speech::TEXT_MODELS)),
+            "checkModelChoice" => {
+                speech::check_openai_choice(
+                    field(&data, "model")?,
+                    data["text"].as_bool().ok_or(INVALID)?,
+                )?;
+                Ok(json!(true))
+            }
+            "localModels" => self.models.catalog(),
+            "localReady" => {
+                self.models.ready(field(&data, "model")?)?;
+                Ok(json!(true))
+            }
+            "localDownload" => {
+                self.models.download(field(&data, "model")?)?;
+                Ok(json!(true))
+            }
+            "cancelDownload" => Ok(json!(self.models.cancel(field(&data, "model")?)?)),
+            "removeLocalModel" => {
+                let slot = lock(&self.slot)?;
+                if slot.active.is_some() {
+                    return Err("Beende zuerst das aktive Diktat.".into());
+                }
+                self.models.remove(field(&data, "model")?)?;
+                Ok(json!(true))
+            }
+            "hasKey" => Ok(json!(vault::exists_for(credential_model(&data)?)?)),
             "removeKey" => {
-                vault::remove()?;
+                vault::remove_for(credential_model(&data)?)?;
                 Ok(json!(true))
             }
             "checkKey" => {
                 let model = field(&data, "model")?;
                 let start = Instant::now();
-                vault::with_key(|k| speech::check_key(k, model))?;
+                crate::check_saved_key(model)?;
                 Ok(json!({"model":model,"latencyMs":start.elapsed().as_millis() as u64}))
             }
             "transform" => {
@@ -617,6 +799,11 @@ impl Engine {
                 let text = field(&data, "text")?;
                 if !matches!(action, "summary" | "prompt" | "corrected") {
                     return Err(INVALID.into());
+                }
+                if sensitive(text) {
+                    return Err(
+                        "Mögliche Zugangsdaten erkannt. Der Text bleibt auf diesem Gerät.".into(),
+                    );
                 }
                 Ok(json!(vault::with_key(|k| speech::rewrite(
                     k, &config, action, text

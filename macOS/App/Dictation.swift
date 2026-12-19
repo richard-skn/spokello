@@ -137,6 +137,10 @@ extension AppModel {
     }
 
     private func showDestination(_ take: Taking, app: NSRunningApplication?) {
+        if take.shortcut.mode == "standard", take.displayedPID != app?.processIdentifier {
+            let profile = prefs.writingProfile(in: app?.bundleIdentifier, privateMode: privateMode)
+            _ = try? Core.call("targetStyle", ["id": take.job, "profile": profile])
+        }
         take.displayedPID = app?.processIdentifier
         if take.destinationChanged { lastContext = nil }
         guard prefs.showLevels else { return }
@@ -230,7 +234,7 @@ extension AppModel {
             resetRecordingKeys()
             return
         }
-        if !keyPresent || keyBusy {
+        if !speechReady || keyBusy {
             resetRecordingKeys()
             if !keyBusy {
                 if setup {
@@ -239,7 +243,11 @@ extension AppModel {
                 } else {
                     navigate(.account)
                 }
-                report("Zum Diktieren benötigst du deinen OpenAI-Schlüssel.", error: true, probe: test)
+                report(
+                    prefs.isLocal
+                        ? "Wähle ein geladenes Modell unter Anbieter."
+                        : "Zum Diktieren benötigst du einen Schlüssel für \(prefs.providerName).", error: true,
+                    probe: test)
             }
             return
         }
@@ -254,7 +262,7 @@ extension AppModel {
             report("Erlaube zuerst den Mikrofonzugriff und drücke dann dein Kürzel erneut.", error: true, probe: test)
             return
         }
-        if pending.count >= 5 && !test {
+        if pending.lazy.filter({ !$0.menuOnly }).count >= 5 && !test {
             resetRecordingKeys()
             if reviewDraft != nil { showApp() } else { presentDraft() }
             return
@@ -272,8 +280,10 @@ extension AppModel {
         let external = needsField && caret == nil
         // App exceptions apply even to the dedicated note key. Only a field target needs AX.
         let origin = !test && retry == nil ? NSWorkspace.shared.frontmostApplication : nil
-        let readContext = external && prefs.useContext && !prefs.excludes(origin?.bundleIdentifier) && !privateMode
-        let live = prefs.live && retry == nil
+        let readContext =
+            external && textProcessingEnabled && prefs.useContext && !prefs.excludes(origin?.bundleIdentifier)
+            && !privateMode
+        let live = prefs.liveEnabled && retry == nil
 
         do {
             if retry == nil {
@@ -320,11 +330,13 @@ extension AppModel {
             var data: Fields = [
                 "id": retry?.id ?? take.job, "job": take.job, "mode": key.mode,
                 "model": live ? "gpt-live-transcribe" : prefs.batchModel, "textModel": prefs.textModel,
-                "languages": prefs.languages, "live": live,
+                "languages": prefs.recognitionLanguages, "live": live,
                 "useDictionary": prefs.useDictionary && retry == nil && !excluded && !privateMode,
                 "learn": learn, "test": test, "note": note, "automatic": key.destination == .fallbackNote,
                 "retry": retry != nil,
-                "originalOnWarning": !test && retry == nil && !prefs.reviewCorrections,
+                "originalOnWarning": !prefs.reviewCorrections && (key.mode == "standard" || (!test && retry == nil)),
+                "allowOpenAIText": textProcessingEnabled,
+                "profile": prefs.writingProfile(in: external ? bundle : nil, privateMode: privateMode),
             ]
             if live { data["liveDelay"] = prefs.liveTempo.rawValue }
             if let projectID { data["projectId"] = projectID }
@@ -429,7 +441,11 @@ extension AppModel {
         levels.value = 0
         phase = .processing
         // Recheck a context-bearing request before the first batch upload.
-        if !take.destinationChanged && (take.initialTarget?.context.isEmpty == false || take.project != nil) {
+        if take.followsFocus
+            && ((!take.destinationChanged && (take.initialTarget?.context.isEmpty == false || take.project != nil))
+                || (take.shortcut.mode == "standard"
+                    && take.displayedPID != NSWorkspace.shared.frontmostApplication?.processIdentifier))
+        {
             finalFocus(take)
         }
         // The last PCM packet is in Rust. Start work before looking up the app icon or redrawing the menu.
@@ -505,7 +521,7 @@ extension AppModel {
     }
 
     func retryAudio(_ item: LocalItem) {
-        guard let key = prefs.shortcuts.first(where: { $0.mode == item.value.string("mode") }) else { return }
+        guard let key = prefs.key(for: item.value.string("mode")) else { return }
         startTaking(key: key, test: false, retry: item)
     }
 
@@ -545,7 +561,10 @@ extension AppModel {
                 try saveDictatedNote(text, sourceID: reply.string("id"), project: take.project)
                 report("Kein Textfeld aktiv. Notiz gesichert.")
                 return
-            } catch { hint = error.localizedDescription }
+            } catch {
+                hint = error.localizedDescription
+                report(error.localizedDescription, error: true)
+            }
         }
         if !take.retry, !take.destinationChanged, review.isEmpty, let caret = take.noteCaret,
             activeNoteCaret == caret, noteSession.insert(text, at: caret)
@@ -554,10 +573,12 @@ extension AppModel {
         }
         func offer(_ hint: String?) {
             let details = [storageError, hint].compactMap { $0 }.joined(separator: " ")
+            let menuOnly = take.followsFocus && !(review.isEmpty ? prefs.showInsertionPanel : prefs.reviewCorrections)
             queueDraft(
                 text, raw: reply.string("rawText"), message: review, allowsNote: take.destination != .field,
                 sourceID: reply.string("id"), project: take.destinationChanged ? nil : take.project,
-                destinationHint: details.isEmpty ? nil : details, unconfirmed: take.target?.attempted == true)
+                destinationHint: details.isEmpty ? nil : details, unconfirmed: take.target?.attempted == true,
+                menuOnly: menuOnly, standard: take.shortcut.mode == "standard")
         }
         // insert() checks window, editor identity, contents and selection immediately
         // before writing. Avoid another round of cross-process reads here.
@@ -578,23 +599,35 @@ extension AppModel {
     }
 
     func observeEdit(_ target: MacTextTarget, recordID: String, projectID: String?, allowed: Bool) {
-        guard allowed, let projectID, settings.flag("learning"), !privateMode else { return }
+        guard allowed, !isLocked, !closing, !privateMode, settings.flag("learning"),
+            prefs.allowsLearning(in: target.bundleID),
+            projectID != nil || (prefs.learnPersonalCorrections && settings.int("historyDays") != 0)
+        else { return }
         observing?.stopObserving()
         observing = target
-        target.observeCorrection(for: 5) { [weak self] before, after in
-            self?.receiveCorrection(before: before, after: after, recordID: recordID, projectID: projectID)
+        target.observeCorrection(for: 5) { [weak self, weak target] before, after in
+            guard let self, let target, self.observing === target else { return }
+            self.receiveCorrection(before: before, after: after, recordID: recordID, projectID: projectID)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 5.5) { [weak self, weak target] in
             if self?.observing === target { self?.observing = nil }
         }
     }
 
-    func receiveCorrection(before: String, after: String, recordID: String, projectID: String) {
+    func receiveCorrection(before: String, after: String, recordID: String, projectID: String?) {
         guard !isLocked, !closing, !privateMode, settings.flag("learning") else { return }
-        let changes: Fields = [
-            "id": recordID, "projectId": projectID, "before": before, "after": after, "learn": true,
-        ]
-        if let result = try? Core.object("learnCorrection", changes), result.flag("learned") {
+        if let observing, !prefs.allowsLearning(in: observing.bundleID) { return }
+        var changes: Fields = ["id": recordID, "before": before, "after": after, "learn": true]
+        if let projectID {
+            changes["projectId"] = projectID
+        } else {
+            guard prefs.learnPersonalCorrections, settings.int("historyDays") != 0, let observing else { return }
+            changes["global"] = true
+            changes["sourceApp"] = observing.appName
+        }
+        if let result = try? Core.object("learnCorrection", changes),
+            result.flag("learned") || result.flag("suggested")
+        {
             try? reloadKnowledge()
         }
     }

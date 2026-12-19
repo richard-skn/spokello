@@ -11,7 +11,10 @@ struct Overview: View {
             result.append(("Mikrofon wählen", .audio))
         }
         if !model.granted { result.append(("Einfügen erlauben", .permissions)) }
-        if !model.keyPresent { result.append(("OpenAI verbinden", .account)) }
+        if !model.speechReady {
+            result.append(
+                (model.prefs.isLocal ? "Lokales Modell prüfen" : "\(model.prefs.providerName) verbinden", .account))
+        }
         if !model.shortcutError.isEmpty { result.append(("Kürzel prüfen", .shortcuts)) }
         return result
     }
@@ -62,7 +65,7 @@ struct Overview: View {
                     Button("Anpassen") { model.navigate(.shortcuts) }.buttonStyle(TextAction())
                 }
                 PanelGroup {
-                    let enabled = model.prefs.shortcuts.filter(\.enabled)
+                    let enabled = model.prefs.visibleShortcuts.filter(\.enabled)
                     if enabled.isEmpty {
                         PreferenceRow(
                             "Keine aktiven Kürzel", "Aktiviere ein Kürzel, um in anderen Apps zu diktieren.",

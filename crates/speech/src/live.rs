@@ -197,7 +197,11 @@ async fn next(socket: &mut Socket) -> Result<Value, String> {
                 let event: Value = serde_json::from_str(&message).map_err(|_| INVALID)?;
                 match event["type"].as_str().ok_or(INVALID)? {
                     "error" | "conversation.item.input_audio_transcription.failed" => {
-                        return Err(api_error(400, event["error"]["code"].as_str()));
+                        return Err(api_error(
+                            Provider::OpenAI,
+                            400,
+                            event["error"]["code"].as_str(),
+                        ));
                     }
                     _ => return Ok(event),
                 }
@@ -225,7 +229,7 @@ async fn connect(request: Request, settings: Value) -> Result<Socket, String> {
     let (mut socket, _) = connect_async_with_config(request, Some(limits), true)
         .await
         .map_err(|e| match e {
-            Error::Http(response) => api_error(response.status().as_u16(), None),
+            Error::Http(response) => api_error(Provider::OpenAI, response.status().as_u16(), None),
             _ => NETWORK.to_owned(),
         })?;
     let expected = settings["session"]["audio"]["input"]["transcription"]["model"]

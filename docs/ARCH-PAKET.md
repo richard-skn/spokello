@@ -1,10 +1,14 @@
 # Whisperless für Arch Linux und Omarchy
 
-**Vorabversion · x86-64 · Terminal und Tastenkürzel**
+**Vorabversion 0.1.0-alpha.6 · x86-64 · Terminal und Tastenkürzel**
 
 Whisperless nimmt ein Diktat auf und legt den Text wahlweise in die Wayland-Zwischenablage oder in eine eigene Notiz. Du fügst ihn selbst ein. Das Programm sendet keine Nachricht und öffnet keine fremden Fenster. Das Paket wurde auf einem Mac für Linux gebaut. Die Prüfung auf einem echten Arch-Rechner steht noch aus.
 
-## Start ohne Compiler
+## Mit Pacman oder im Benutzerkonto
+
+Das native Paket `whisperless-0.1.0alpha.6-1-x86_64.pkg.tar.zst` installiert die CLI unter `/usr/bin/whisperless`. Vergleiche vor der Installation die SHA-256-Prüfsumme mit dem unabhängig erhaltenen Wert. Installiere das geprüfte Paket mit `sudo pacman -U ./whisperless-0.1.0alpha.6-1-x86_64.pkg.tar.zst`. Verlangt deine Paketverwaltung eine Signatur, verwende das Archiv und lasse die Signaturregeln unverändert. Die Befehle für Updates und Entfernen im Benutzerkonto gelten nur für das Archiv. Nutze für das native Paket ausschließlich die Paketverwaltung. Die Dokumente liegen unter `/usr/share/doc/whisperless/`.
+
+### Arch-Archiv ohne Compiler
 
 1. Vergleiche vor dem Entpacken die SHA-256-Prüfsumme des Archivs mit dem unabhängig erhaltenen Wert der Vorabversion. Verwende nur eine vertrauenswürdige Kopie. Eine beigelegte Prüfsummendatei allein bestätigt die Herkunft nicht.
 2. Entpacke das Archiv als normaler Benutzer und öffne im entpackten Ordner ein Terminal. Lies bei Bedarf `Build.txt` und die beiden Skripte. Die Hinweise zu den Rust-Paketen liegen in `ThirdPartyNotices.txt`.
@@ -18,7 +22,7 @@ Der Befehl prüft die Systemdateien und kopiert das Programm nach `~/.local/bin/
 
 ### Benötigte Pakete
 
-Ein aktuelles Arch Linux mit glibc ab 2.39 und OpenSSL 4 ist vorgesehen. Benötigt werden `pipewire-audio` mit einer laufenden PipeWire-Sitzung, ein Sitzungsmanager wie WirePlumber, `libsecret` mit entsperrbarem Secret Service, `openssl` und `ca-certificates`. Whisperless prüft die Sitzung über `loginctl` aus `systemd` und unter Hyprland zusätzlich über [`hyprctl` aus dem Paket `hyprland`](https://archlinux.org/packages/extra/x86_64/hyprland/files/). Zum Kopieren unter Wayland brauchst du `wl-clipboard` ab 2.3. Für sichtbare Desktopmeldungen sind `libnotify` und ein Benachrichtigungsdienst nötig. Auf Omarchy ist vieles davon vorinstalliert. Der Installer verändert keine Systempakete oder Tastenbelegungen.
+Ein aktuelles Arch Linux mit glibc ab 2.39 und OpenSSL 4 ist vorgesehen. Benötigt werden `pipewire-audio` mit einer laufenden PipeWire-Sitzung, ein Sitzungsmanager wie WirePlumber, `openssl` und `ca-certificates`. Für Cloud-Schlüssel benötigst du zusätzlich `libsecret` mit entsperrbarem Secret Service. Whisperless prüft die Sitzung über `loginctl` aus `systemd` und unter Hyprland zusätzlich über [`hyprctl` aus dem Paket `hyprland`](https://archlinux.org/packages/extra/x86_64/hyprland/files/). Zum Kopieren unter Wayland brauchst du `wl-clipboard` ab 2.3. Für sichtbare Desktopmeldungen sind `libnotify` und ein Benachrichtigungsdienst nötig. Auf Omarchy ist vieles davon vorinstalliert. Der Installer verändert keine Systempakete oder Tastenbelegungen.
 
 Fehlt eine Bibliothek, nutze die reguläre Systemaktualisierung oder den nativen Bau aus dem Quellcode. Keine älteren Bibliotheken durch Umbenennen oder Links ersetzen.
 
@@ -44,31 +48,50 @@ hyprctl locked
 
 Erwartet werden eine Kennung, `Active=yes`, `LockedHint=no` und bei [`hyprctl locked`](https://wiki.hypr.land/configuring/core/advanced-configuration/using-hyprctl/) genau `false`. Die zweite Abfrage gilt nur für Hyprland. Fehlt dort die aktuelle Instanz oder brauchen beide Prüfungen zusammen mehr als 300 ms, startet die Aufnahme nicht. Während der Aufnahme prüft Whisperless etwa alle zwei Sekunden erneut. Beende jede Aufnahme vor dem Sperren oder Zuklappen.
 
-## Ein Diktat im Terminal
+## Lokal und ohne Schlüssel diktieren
 
-Gib den eigenen OpenAI-Schlüssel ausschließlich in die verdeckte Eingabe von `key set` ein. Nach erfolgreicher Prüfung von `gpt-transcribe` speichert Whisperless ihn im Secret Service. Diktate übertragen Ton an OpenAI und können Kosten verursachen.
+Verwende das separate [Arch-Paket whisper-cpp](https://archlinux.org/packages/extra/x86_64/whisper-cpp/files/). Whisperless sucht den ausführbaren Helfer zuerst unter `/usr/bin/whisper-cli` und danach unter `/usr/local/bin/whisper-cli`. Die Modelle sind separat erhältlich.
+
+```sh
+whisperless models
+whisperless models download local/tiny
+whisperless dictate --copy --model local/tiny --languages de
+```
+
+`models` zeigt den Helfer und die verfügbaren Modelle an. Der erste Download lädt rund 32 MB von [Hugging Face](https://huggingface.co/ggerganov/whisper.cpp) und prüft Größe und SHA-256. Mit Strg+C kannst du ihn abbrechen. Nach dem Download funktioniert die Erkennung offline. Warte beim Diktieren auf **Aufnahme läuft.** und bestätige nach dem Sprechen mit Enter auf leerer Zeile.
+
+**Bei jedem lokalen Start wieder `--model local/tiny` angeben.** Alternativen sind `local/base`, `local/small`, `local/medium` und `local/turbo`. `--live` und `--text-model` sind mit lokalen Modellen ausgeschlossen. Bei einem Fehler erfolgt kein Wechsel in die Cloud. Mit `whisperless models remove local/tiny` entfernst du nur dieses Modell.
+
+## Ein Cloud-Diktat im Terminal
+
+Cloud-Diktate übertragen Ton an den ausgewählten Anbieter und können Kosten verursachen. Ohne Modellangabe ist OpenAI eingestellt. Gib deinen Schlüssel ausschließlich in die verdeckte Eingabe im Terminal ein. Enter bestätigt, Escape bricht ab.
 
 ```sh
 whisperless key set
 ```
 
-Hat dein Projekt Zugriff auf ein anderes Modell, kannst du gezielt `whisperless key set whisper-1` oder etwa `whisperless key test gpt-6-luna` verwenden. Beide Befehle prüfen jeweils nur den Zugriff auf das angegebene Modell. Die Auswahl für spätere Diktate bleibt unverändert.
+Zur Auswahl stehen außerdem Groq, Mistral, Deepgram, ElevenLabs und xAI. `whisperless --help` zeigt alle Modell-IDs. Für Deepgram etwa `whisperless key set deepgram/nova-3` verwenden. Alle Modelle eines Anbieters teilen sich einen Eintrag im Secret Service. Eine neue Eingabe ersetzt den bisherigen Schlüssel dieses Anbieters nach erfolgreicher Leseanfrage.
+
+**Bei ElevenLabs** prüft Whisperless vor dem Speichern lediglich, ob es die Modellliste abrufen kann. Das kann auch mit einem ungültigen Schlüssel gelingen. Erst ein kostenpflichtiges Diktat prüft die Gültigkeit des Schlüssels für Scribe. Bei Deepgram und xAI fragt Whisperless den Schlüsselstatus ab, bei OpenAI, Groq und Mistral das gewählte Modell.
 
 **Die Mikrofonwahl gilt nur für einen Aufruf.** Für das zuvor getestete Gerät ergänze hier und bei jedem weiteren Start wieder `--input NODE`. Ohne diese Option gilt die Standardquelle.
 
 ```sh
-whisperless dictate corrected --copy
+whisperless dictate --copy
 ```
 
 Warte auf **Aufnahme läuft.** Sprich einen kurzen Beispielsatz, etwa „Verschiebe den Termin auf Freitag um 14 Uhr. Bitte den alten Eintrag nicht löschen.“ Drücke **Enter auf leerer Zeile**. Mit **Strg+C** brichst du ab. Nach der Erfolgsmeldung in ein leeres Textfeld klicken und den Text selbst einfügen. Prüfe besonders Freitag, 14 Uhr und das Wort „nicht“.
 
 | Wunsch | Befehl |
 | --- | --- |
+| Deepgram verwenden und den Text lokal gliedern | `whisperless dictate --copy --model deepgram/nova-3` |
+| Deepgram verwenden und das Transkript zusätzlich an OpenAI geben | `whisperless dictate --copy --model deepgram/nova-3 --text-model gpt-6-luna` |
 | Wortlaut beibehalten | `whisperless dictate raw --copy` |
 | KI-Auftrag als Notiz speichern | `whisperless dictate prompt --note` |
-| Bereits während des Sprechens übertragen | `whisperless dictate corrected --copy --live` |
-| Aktivität und Verfügbarkeit des Schlüssels prüfen | `whisperless status` |
-| OpenAI-Modellzugriff erneut prüfen | `whisperless key test` |
+| Bereits während des Sprechens übertragen | `whisperless dictate --copy --live` |
+| Aktivität und lokalen OpenAI-Eintrag prüfen | `whisperless status` |
+| Aktivität und lokalen Deepgram-Eintrag prüfen | `whisperless status --model deepgram/nova-3` |
+| Leseanfrage beim Anbieter wiederholen | `whisperless key test` für OpenAI, `whisperless key test deepgram/nova-3` für Deepgram |
 | Laufendes Diktat von einem zweiten Terminal aus abbrechen | `whisperless cancel` |
 | Notizen ansehen oder Statistik abrufen | `whisperless notes` oder `whisperless stats` |
 
@@ -76,15 +99,19 @@ Bei `dictate` bleiben Eingabe, Ausgabe und Fehlerausgabe am aktiven Terminal. Fr
 
 ### Optionen für ein einzelnes Diktat
 
+Ohne Modusangabe gilt für `dictate`, `press`, `toggle` und `release` der Modus `standard`. Ist die Textbearbeitung fehlgeschlagen oder könnte sie Inhalte verändern, bleibt das ursprüngliche Diktat mit möglicher lokaler Gliederung erhalten. `raw` behält den erkannten Wortlaut. Die bisherigen Modi `corrected` und `prompt` bleiben verfügbar.
+
 Bei `dictate`, `press` und `toggle` gelten die Optionen vom Start bis zum Ende dieses Diktats. Beim zweiten Druck auf eine Umschalttaste lässt sich der Privatmodus für die laufende Aufnahme nicht nachholen.
 
 | Option | Wirkung |
 | --- | --- |
-| `--private` | Zählt weder Wörter noch Diktate. Die Verarbeitung über OpenAI bleibt aktiv. `--copy` ersetzt die Zwischenablage, `--note` speichert weiterhin dauerhaft. |
+| `--private` | Zählt weder Wörter noch Diktate. Die gewählte Cloud-Verarbeitung bleibt aktiv. `--copy` ersetzt die Zwischenablage, `--note` speichert weiterhin dauerhaft. |
 | `--languages de,en` | Deutsch und Englisch sind voreingestellt. Eine einzelne Sprache wie `de`, mehrere Kürzel ohne Leerzeichen oder `auto` für die automatische Erkennung sind möglich. Alle Kürzel zeigt `whisperless --help`. |
-| `--model MODELL` | Standard ist `gpt-transcribe`. Alternativ `gpt-4o-mini-transcribe`, `gpt-4o-transcribe` oder `whisper-1`. Diese drei Alternativen erhalten nur bei genau einer ausgewählten Sprache einen Sprachhinweis. |
-| `--live` | Verwendet `gpt-live-transcribe` und schließt `--model` aus. |
-| `--text-model MODELL` | Nur für `corrected` und `prompt`. Standard ist `gpt-6-luna`. Alternativ `gpt-6.2-sol` oder `gpt-6.3-astra`. |
+| `--model MODELL` | Ton nach dem Loslassen oder Bestätigen lokal oder beim gewählten Anbieter verarbeiten. Standard ist OpenAIs `gpt-transcribe`. Modell-IDs anderer Anbieter enthalten ein Präfix wie `groq/` oder `deepgram/`. |
+| `--live` | Ton bereits während des Sprechens an OpenAIs `gpt-live-transcribe` übertragen. Schließt `--model` aus. |
+| `--text-model MODELL` | Nur für `standard`, `corrected` und `prompt`. Bei OpenAI ist `gpt-6-luna` voreingestellt. Alternativ `gpt-6.2-sol` oder `gpt-6.3-astra`. |
+
+**Bei anderen Cloud-Anbietern bleibt die anschließende Gliederung lokal.** Erst mit `--text-model` erhält OpenAI zusätzlich das Transkript zur Textbearbeitung. Das kann weitere Kosten verursachen. Die CLI prüft in diesem Fall vor der Aufnahme beide Schlüsseleinträge. Fehlt der Zugang zu einem der benötigten Schlüssel, startet das Mikrofon nicht.
 
 Ein Beispiel für ein deutsches Diktat ohne Statistik mit bewusst gewähltem Dateimodell.
 
@@ -105,13 +132,15 @@ Bleibt die Meldung aus, verwende vorerst `dictate`. Die vorgeschlagenen Tasten w
 
 | Taste | Bedienung |
 | --- | --- |
-| F7 | Halten für korrigierten Text |
+| F7 | Halten für den Standardmodus |
 | F8 | Halten für den ursprünglichen Wortlaut |
-| F9 | Freisprechen mit Korrektur starten, erneut drücken zum Beenden |
+| F9 | Freisprechen im Standardmodus starten, erneut drücken zum Beenden |
 | F10 | Halten für einen KI-Auftrag |
 | F11 | Abbrechen |
 
-Alle Beispiele kopieren das Ergebnis. **Beim Loslassen oder zweiten Druck beginnt die Verarbeitung.** Bleibt das Stoppsignal aus, verarbeiten diese Kürzel nach acht Minuten automatisch. Bei Unsicherheit gleich F11 drücken oder im Terminal `whisperless cancel` eingeben und mit `whisperless status` prüfen, ob die Aufnahme beendet ist.
+Die Beispiele kopieren das Ergebnis und nutzen ohne Modellangabe OpenAI. Für lokale Kürzel ersetze den Wert von `options` durch `" --copy --model local/tiny"`. Im älteren Format ergänze dazu jede Zeile mit `--copy` um `--model local/tiny`. Nach einer Pacman-Installation ersetze in beiden Varianten den Pfad `$HOME/.local/bin/whisperless` bzw. `~/.local/bin/whisperless` durch `/usr/bin/whisperless`.
+
+**Beim Loslassen oder zweiten Druck beginnt die Verarbeitung.** Bleibt das Stoppsignal aus, verarbeiten diese Kürzel nach acht Minuten automatisch. Bei Unsicherheit gleich F11 drücken oder im Terminal `whisperless cancel` eingeben und mit `whisperless status` prüfen, ob die Aufnahme beendet ist.
 
 ### Aktuelle Lua-Konfiguration
 
@@ -126,10 +155,10 @@ do
         hl.bind(key, hl.dsp.exec_cmd(app .. "press " .. mode .. options))
         hl.bind(key, hl.dsp.exec_cmd(app .. "release " .. mode), { release = true })
     end
-    hold("F7", "corrected")
+    hold("F7", "standard")
     hold("F8", "raw")
     hold("F10", "prompt")
-    hl.bind("F9", hl.dsp.exec_cmd(app .. "toggle corrected" .. options))
+    hl.bind("F9", hl.dsp.exec_cmd(app .. "toggle standard" .. options))
     hl.bind("F11", hl.dsp.exec_cmd(app .. "cancel"))
 end
 -- Ende Whisperless
@@ -142,11 +171,11 @@ Nur wenn [deine Hyprland-Konfiguration](https://github.com/omacom/omarchy/blob/v
 
 ```ini
 # Whisperless
-bind  = , F7,  exec, ~/.local/bin/whisperless press corrected --copy
-bindr = , F7,  exec, ~/.local/bin/whisperless release corrected
+bind  = , F7,  exec, ~/.local/bin/whisperless press standard --copy
+bindr = , F7,  exec, ~/.local/bin/whisperless release standard
 bind  = , F8,  exec, ~/.local/bin/whisperless press raw --copy
 bindr = , F8,  exec, ~/.local/bin/whisperless release raw
-bind  = , F9,  exec, ~/.local/bin/whisperless toggle corrected --copy
+bind  = , F9,  exec, ~/.local/bin/whisperless toggle standard --copy
 bind  = , F10, exec, ~/.local/bin/whisperless press prompt --copy
 bindr = , F10, exec, ~/.local/bin/whisperless release prompt
 bind  = , F11, exec, ~/.local/bin/whisperless cancel
@@ -166,6 +195,6 @@ bind  = , F11, exec, ~/.local/bin/whisperless cancel
 
 Die Linux-Vorschau zählt standardmäßig Wörter und Diktate. Mit `--private` entfällt die Zählung für dieses Diktat. Es gibt keinen automatischen Textverlauf und keine Tondateien. `--note` speichert die Notiz dauerhaft in der lokalen SQLite-Datei. Diese ist durch Dateirechte geschützt und nicht zusätzlich verschlüsselt. Sie liegt unter `$XDG_DATA_HOME/whisperless/` oder `~/.local/share/whisperless/`. Zwischenablageverwalter können kopierten Text aufbewahren. Verwende eine eigene Linux-Bibliothek.
 
-Beende laufende Diktate vor einem Update. Verwende im neuen vertrauenswürdigen Paket `./scripts/install.sh --prebuilt --update`. Bei abweichender lokaler Prüfsumme bleibt die vorhandene Installation erhalten.
+Beende laufende Diktate vor einem Update. Die folgenden Dateischritte gelten nur für das Arch-Archiv. Verwende im neuen vertrauenswürdigen Paket `./scripts/install.sh --prebuilt --update`. Bei abweichender lokaler Prüfsumme bleibt die vorhandene Installation erhalten.
 
-Zum Entfernen des lokalen Schlüssels zuerst `whisperless key remove` ausführen. Den Schlüssel bei Bedarf zusätzlich [bei OpenAI widerrufen](https://platform.openai.com/api-keys). Entferne danach nur die eigenen Dateien `whisperless` und `.whisperless.sha256` aus `~/.local/bin/`. Sichere zuvor benötigte Notizen. Das Datenverzeichnis bleibt separat erhalten.
+Zum Entfernen des lokalen OpenAI-Schlüssels zuerst `whisperless key remove` ausführen. Für andere Anbieter jeweils eine zugehörige Modell-ID angeben, zum Beispiel `whisperless key remove --model deepgram/nova-3`. Das entfernt den gemeinsamen Eintrag aller Modelle dieses Anbieters. Den Schlüssel bei Bedarf zusätzlich beim jeweiligen Anbieter widerrufen. Entferne danach nur die eigenen Dateien `whisperless` und `.whisperless.sha256` aus `~/.local/bin/`. Sichere zuvor benötigte Notizen. Das Datenverzeichnis bleibt separat erhalten.

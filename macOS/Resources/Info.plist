@@ -21,13 +21,15 @@
     <key>CFBundleShortVersionString</key>
     <string>0.1.0</string>
     <key>CFBundleVersion</key>
-    <string>5</string>
+    <string>6</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Whisperless nutzt das Mikrofon für deinen Mikrofontest und deine Diktate. Zum Transkribieren sendet die App das Diktat an OpenAI.</string>
+    <string>Whisperless nutzt das Mikrofon für Pegeltests, Diktate und gestartete Meetings. Die Erkennung erfolgt lokal oder über den von dir gewählten Anbieter.</string>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>Nur wenn du es für ein Meeting auswählst, nimmt Whisperless zusätzlich den Ton einer freigegebenen App auf.</string>
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
     <key>NSQuitAlwaysKeepsWindows</key>

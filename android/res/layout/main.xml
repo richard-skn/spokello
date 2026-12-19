@@ -1,0 +1,58 @@
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/screen" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:fillViewport="true" android:importantForAutofill="noExcludeDescendants"
+    android:importantForContentCapture="noExcludeDescendants" android:saveEnabled="false">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:paddingHorizontal="20dp" android:paddingTop="14dp" android:paddingBottom="16dp"
+        android:orientation="vertical" android:gravity="center_horizontal" android:focusableInTouchMode="true">
+
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+            <ImageView android:layout_width="40dp" android:layout_height="40dp" android:src="@drawable/wordmark"
+                android:scaleType="fitXY" android:importantForAccessibility="no" />
+            <TextView style="@style/Heading" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:layout_marginStart="10dp" android:text="Whisperless"
+                android:maxLines="1" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="16sp"
+                android:autoSizeMaxTextSize="23sp" android:autoSizeStepGranularity="1sp" />
+            <ImageButton android:id="@+id/settings" android:layout_width="48dp" android:layout_height="48dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless" android:src="@drawable/settings"
+                android:contentDescription="Einstellungen" />
+        </LinearLayout>
+
+        <app.whisperless.android.WaveView android:id="@+id/wave" android:layout_width="match_parent"
+            android:layout_height="96dp" android:layout_marginTop="18dp" android:importantForAccessibility="no" />
+        <TextView android:id="@+id/provider" style="@style/Note" android:gravity="center"
+            android:textColor="@color/whisper" android:fontFamily="sans-serif-medium" />
+        <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content"
+            style="@style/Heading" android:layout_marginTop="5dp" android:gravity="center" android:accessibilityLiveRegion="polite" />
+        <TextView android:id="@+id/hint" style="@style/Note" android:layout_marginTop="6dp" android:gravity="center"
+            android:minLines="2" android:accessibilityLiveRegion="polite" />
+
+        <Button android:id="@+id/action" style="@style/Link" android:layout_width="match_parent"
+            android:layout_marginTop="18dp" android:minHeight="56dp" android:padding="12dp"
+            android:background="@drawable/pad" android:textColor="@color/inverse" android:textSize="17sp" />
+        <Button android:id="@+id/cancel" style="@style/Link" android:layout_width="match_parent"
+            android:text="Abbrechen" android:visibility="gone" />
+
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_weight="1"
+            android:orientation="vertical" android:layout_marginTop="20dp" android:paddingHorizontal="16dp"
+            android:paddingTop="5dp" android:paddingBottom="6dp" android:background="@drawable/editor">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+                <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                    style="@style/Heading" android:labelFor="@+id/draft" android:text="Entwurf" android:textSize="17sp" />
+                <Button android:id="@+id/clear" style="@style/Link" android:text="Leeren" />
+            </LinearLayout>
+            <EditText android:id="@id/draft" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_weight="1" android:minLines="4" android:maxLines="8"
+                android:paddingHorizontal="0dp" android:paddingVertical="8dp" android:gravity="top|start"
+                android:hint="Diktiere oder tippe hier." android:textSize="17sp" android:textColor="@color/ink"
+                android:textColorHint="@color/support" android:inputType="textMultiLine|textCapSentences"
+                android:imeOptions="flagNoPersonalizedLearning|flagNoExtractUi" android:saveEnabled="false" />
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content">
+                <Button android:id="@+id/copy" style="@style/Link" android:layout_width="0dp" android:layout_weight="1" android:text="Kopieren" />
+                <Button android:id="@+id/share" style="@style/Link" android:layout_width="0dp" android:layout_weight="1" android:text="Teilen" />
+            </LinearLayout>
+        </LinearLayout>
+        <TextView style="@style/Note" android:layout_marginTop="12dp" android:gravity="center"
+            android:text="Der Entwurf wird nicht gespeichert." />
+    </LinearLayout>
+</ScrollView>

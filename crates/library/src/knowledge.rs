@@ -306,6 +306,68 @@ pub(super) fn observe(
     Ok(())
 }
 
+fn has_corrections(db: &Connection) -> DbResult<bool> {
+    Ok(db
+        .prepare_cached("SELECT 1 FROM temp.sqlite_schema WHERE name='personal_corrections'")?
+        .exists([])?)
+}
+
+fn clear_corrections(db: &Connection) -> DbResult<()> {
+    if has_corrections(db)? {
+        db.execute("DELETE FROM temp.personal_corrections", [])?;
+    }
+    Ok(())
+}
+
+// Library::open uses temp_store=MEMORY. Keep only the spelling and its source, never a second transcript.
+fn propose(db: &Connection, source: &str, wrong: &str, term: &str) -> DbResult<bool> {
+    let key = normalized(term);
+    let prior = normalized(wrong);
+    if db
+        .prepare_cached(
+            "SELECT 1 FROM knowledge WHERE term_key IN (?1,?2) OR alias_key IN (?1,?2)",
+        )?
+        .exists(params![key, prior])?
+    {
+        return Ok(false);
+    }
+    if !has_corrections(db)? {
+        db.execute_batch(
+            "CREATE TEMP TABLE personal_corrections (
+                source TEXT PRIMARY KEY, term TEXT NOT NULL, term_key TEXT UNIQUE NOT NULL, prior TEXT NOT NULL
+             ) STRICT;
+             CREATE TEMP TRIGGER correction_removed AFTER DELETE ON main.history BEGIN
+                DELETE FROM personal_corrections WHERE source=old.id;
+             END;
+             CREATE TEMP TRIGGER correction_changed AFTER UPDATE ON main.history BEGIN
+                DELETE FROM personal_corrections WHERE source=old.id;
+             END;
+             CREATE TEMP TRIGGER corrections_paused BEFORE INSERT ON main.settings
+             WHEN json_extract(new.value,'$.privateMode') OR NOT json_extract(new.value,'$.learning') BEGIN
+                DELETE FROM personal_corrections;
+             END;
+             CREATE TEMP TRIGGER correction_saved AFTER INSERT ON main.knowledge BEGIN
+                DELETE FROM personal_corrections WHERE term_key IN (new.term_key,new.alias_key)
+                    OR prior IN (new.term_key,new.alias_key);
+             END;
+             CREATE TEMP TRIGGER correction_edited AFTER UPDATE OF term_key,alias_key ON main.knowledge BEGIN
+                DELETE FROM personal_corrections WHERE term_key IN (new.term_key,new.alias_key)
+                    OR prior IN (new.term_key,new.alias_key);
+             END;",
+        )?;
+    }
+    let added = db.execute(
+        "INSERT OR IGNORE INTO temp.personal_corrections VALUES(?1,?2,?3,?4)",
+        params![source, term, key, prior],
+    )?;
+    db.execute(
+        "DELETE FROM temp.personal_corrections WHERE rowid NOT IN
+        (SELECT rowid FROM temp.personal_corrections ORDER BY rowid DESC LIMIT 20)",
+        [],
+    )?;
+    Ok(added != 0)
+}
+
 // Suggestions never create vocabulary or evidence. Source permissions are fixed at record time.
 fn suggestions(db: &Connection, s: &Settings) -> DbResult<Value> {
     if !s.learning || s.private_mode || s.history_days == 0 {
@@ -333,6 +395,18 @@ fn suggestions(db: &Connection, s: &Settings) -> DbResult<Value> {
             entry.1 += 1;
         }
     }
+    let mut results = Vec::new();
+    if has_corrections(db)? {
+        let mut corrections = db.prepare_cached(
+            "SELECT term,term_key,prior FROM temp.personal_corrections ORDER BY rowid DESC",
+        )?;
+        let mut rows = corrections.query([])?;
+        while let Some(row) = rows.next()? {
+            hits.remove(&row.get::<_, String>(1)?);
+            hits.remove(&row.get::<_, String>(2)?);
+            results.push(json!({"term":row.get::<_,String>(0)?,"hits":1,"correction":true}));
+        }
+    }
     let mut existing =
         db.prepare_cached("SELECT 1 FROM knowledge WHERE term_key=?1 OR alias_key=?1 LIMIT 1")?;
     let mut ranked = Vec::new();
@@ -342,13 +416,13 @@ fn suggestions(db: &Connection, s: &Settings) -> DbResult<Value> {
         }
     }
     ranked.sort_unstable();
-    Ok(Value::Array(
+    results.extend(
         ranked
             .into_iter()
-            .take(20)
-            .map(|(count, term)| json!({"term":term,"hits":count.0}))
-            .collect(),
-    ))
+            .take(20 - results.len())
+            .map(|(count, term)| json!({"term":term,"hits":count.0})),
+    );
+    Ok(Value::Array(results))
 }
 
 fn single_change<'a>(before: &'a str, after: &'a str) -> Option<(&'a str, &'a str)> {
@@ -391,22 +465,60 @@ fn single_change<'a>(before: &'a str, after: &'a str) -> Option<(&'a str, &'a st
 
 fn correct(db: &Connection, v: &Value, s: &Settings, at: i64) -> DbResult<Value> {
     let skipped = json!({"learned":false});
-    if !s.learning || s.private_mode || !flag(v, "learn", true)? {
+    if !s.learning || s.private_mode || flag(v, "privateMode", false)? {
+        return Ok(skipped);
+    }
+    let global = flag(v, "global", false)?;
+    if !flag(v, "learn", !global)? {
         return Ok(skipped);
     }
     let source = id(v)?;
     let pid = project(db, v)?;
-    if pid.is_none() && !flag(v, "global", false)? {
+    if pid.is_none() != global {
         return Ok(skipped);
     }
     let before = required(v, "before", MAX_TEXT)?;
     let after = required(v, "after", MAX_TEXT)?;
-    if db.prepare_cached("SELECT 1 FROM history WHERE id=?1 AND
-        (failed OR project_id IS NOT ?2 OR learning_scope<>CASE WHEN ?2 IS NULL THEN 1 ELSE 2 END OR (body IS NOT NULL AND body<>?3))")?
-        .exists(params![source,pid,before])? {return Ok(skipped);}
+    if global {
+        let Some(app) = optional(v, "sourceApp", 512)?.filter(|s| !s.trim().is_empty()) else {
+            return Ok(skipped);
+        };
+        if s.history_days == 0 || before.encode_utf16().count() > 2048 {
+            return Ok(skipped);
+        }
+        // Allow a short delay for insertion and the single five-second comparison.
+        let mut recent = db.prepare_cached(
+            "SELECT 1 FROM history WHERE id=?1 AND body=?2 AND source_app=?3
+             AND NOT failed AND learning_scope=1 AND project_id IS NULL AND created_at BETWEEN ?4 AND ?5",
+        )?;
+        if !recent.exists(params![source, before, app, at - 30, at])? {
+            return Ok(skipped);
+        }
+    }
     let Some((wrong, term)) = single_change(before, after) else {
         return Ok(skipped);
     };
+    if global {
+        let exact = before.match_indices(wrong).any(|(i, _)| {
+            after
+                .strip_prefix(&before[..i])
+                .and_then(|s| s.strip_prefix(term))
+                == Some(&before[i + wrong.len()..])
+        });
+        if !exact || !propose(db, source, wrong, term)? {
+            return Ok(skipped);
+        }
+        return Ok(json!({"learned":false,"suggested":true}));
+    }
+    if db
+        .prepare_cached(
+            "SELECT 1 FROM history WHERE id=?1 AND
+        (failed OR project_id IS NOT ?2 OR learning_scope<>2 OR (body IS NOT NULL AND body<>?3))",
+        )?
+        .exists(params![source, pid, before])?
+    {
+        return Ok(skipped);
+    }
     if normalized(wrong) != normalized(term) {
         db.execute(
             "DELETE FROM evidence WHERE dictation_id=?1 AND entry_id IN
@@ -424,7 +536,7 @@ fn correct(db: &Connection, v: &Value, s: &Settings, at: i64) -> DbResult<Value>
 
 // Local replacement rules are independent of the smaller cloud hint selection.
 fn aliases(db: &Connection, pid: Option<&str>) -> DbResult<Value> {
-    list(
+    let mut result = list(
         db,
         "SELECT k.alias,k.term FROM knowledge k
          WHERE k.alias_key IS NOT NULL AND k.origin='manual' AND NOT k.blocked
@@ -437,7 +549,14 @@ fn aliases(db: &Connection, pid: Option<&str>) -> DbResult<Value> {
          ORDER BY k.project_id IS NOT NULL DESC, length(k.alias) DESC, k.alias_key",
         [pid],
         |r| Ok(json!([r.get::<_, String>(0)?, r.get::<_, String>(1)?])),
-    )
+    )?;
+    // Existing libraries may predate the current credential checks.
+    if let Value::Array(entries) = &mut result {
+        entries.retain(|pair| {
+            !sensitive(pair[0].as_str().unwrap_or("")) && !sensitive(pair[1].as_str().unwrap_or(""))
+        });
+    }
+    Ok(result)
 }
 
 fn context(db: &Connection, v: &Value, s: &Settings, at: i64) -> DbResult<Value> {
@@ -472,6 +591,9 @@ fn context(db: &Connection, v: &Value, s: &Settings, at: i64) -> DbResult<Value>
         }
         let term: String = row.get(1)?;
         let detail: String = row.get(3)?;
+        if sensitive(&term) || sensitive(&detail) {
+            continue;
+        }
         if !detail.is_empty() {
             details.push(format!(
                 "{} – {}",
@@ -523,9 +645,13 @@ pub(super) fn call(db: &Connection, op: &str, v: &Value, s: &Settings, at: i64) 
             Ok(ok())
         }
         "clearKnowledge" => {
+            let pid = project_filter(v)?;
+            if pid.unwrap_or("").is_empty() {
+                clear_corrections(db)?;
+            }
             db.execute(
                 "DELETE FROM knowledge WHERE ?1 IS NULL OR coalesce(project_id,'')=?1",
-                [project_filter(v)?],
+                [pid],
             )?;
             Ok(ok())
         }
@@ -562,6 +688,10 @@ pub(super) fn call(db: &Connection, op: &str, v: &Value, s: &Settings, at: i64) 
             Ok(ok())
         }
         "learnCorrection" => correct(db, v, s, at),
+        "suggestions" if flag(v, "discardCorrections", false)? => {
+            clear_corrections(db)?;
+            Ok(json!([]))
+        }
         "suggestions" => suggestions(db, s),
         "context" => context(db, v, s, at),
         _ => Err(INVALID),

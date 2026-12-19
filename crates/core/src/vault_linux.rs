@@ -1,4 +1,4 @@
-//! Arch's libsecret CLI. No shell, terminal, key in argv or inherited debug logging.
+//! Linux Secret Service via the libsecret CLI. No shell, terminal, key in argv or inherited debug logging.
 use crate::vault::MAX_KEY_BYTES;
 use std::{
     io::{ErrorKind, Read, Write},
@@ -10,8 +10,7 @@ use zeroize::Zeroizing;
 
 pub(super) const SERVICE: &str = "app.whisperless.linux.openai";
 const UNAVAILABLE: &str = "Kein Zugriff auf den Secret Service. Prüfe die D-Bus-Sitzung und entsperre deinen Schlüsselbund.";
-const MISSING: &str =
-    "Für den Schlüsselbund fehlt /usr/bin/secret-tool. Installiere das Arch-Paket libsecret.";
+const MISSING: &str = "Für den Schlüsselbund fehlt /usr/bin/secret-tool. Installiere das Paket deiner Distribution für secret-tool.";
 
 fn tool() -> Result<Command, String> {
     // libsecret selects a file portal inside Flatpak even with SECRET_BACKEND set.
@@ -37,11 +36,12 @@ fn run(
 ) -> Result<Option<Zeroizing<Vec<u8>>>, String> {
     let mut command = tool()?;
     command.env("SECRET_BACKEND", "service").arg(action);
+    let account = crate::vault::account(service);
     if key.is_some() {
-        command.arg("--label=Whisperless OpenAI");
+        command.arg(format!("--label=Whisperless {account}"));
     }
     let mut child = command
-        .args(["service", service, "account", "OpenAI"])
+        .args(["service", service, "account", account])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

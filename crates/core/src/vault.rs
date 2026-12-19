@@ -1,4 +1,4 @@
-//! The access token never crosses back to the UI. Both OS stores share validation.
+//! Each speech provider owns a separate credential. No access token crosses back to the UI.
 use zeroize::Zeroizing;
 
 #[cfg(target_os = "linux")]
@@ -17,12 +17,11 @@ mod macos {
     use zeroize::Zeroizing;
 
     pub(super) const SERVICE: &str = "app.whisperless.macos.openai";
-    const ACCOUNT: &str = "OpenAI";
     const NOT_FOUND: i32 = -25300;
 
     fn query(service: &str) -> PasswordOptions {
         // A local login keychain item also works for the ad-hoc signed development build.
-        let mut options = PasswordOptions::new_generic_password(service, ACCOUNT);
+        let mut options = PasswordOptions::new_generic_password(service, super::account(service));
         options.set_access_synchronized(Some(false));
         options
     }
@@ -30,7 +29,7 @@ mod macos {
     fn explain(err: Error) -> String {
         match err.code() {
             NOT_FOUND => {
-                "Bitte zuerst unter OpenAI einen eigenen API-Schlüssel hinterlegen.".into()
+                "Bitte zuerst unter Anbieter den passenden API-Schlüssel hinterlegen.".into()
             }
             -128 | -25293 | -25308 => {
                 "Kein Zugriff auf den Schlüsselbund. Entsperre ihn und erlaube Whisperless den Zugriff.".into()
@@ -66,8 +65,25 @@ fn valid(key: &[u8]) -> bool {
     (16..=MAX_KEY_BYTES).contains(&key.len()) && key.iter().all(u8::is_ascii_graphic)
 }
 
-fn read() -> Result<Option<Zeroizing<Vec<u8>>>, String> {
-    let entry = backend::get(backend::SERVICE)?;
+// Service names are derived only from the speech adapter's fixed allowlist.
+// The previous OpenAI item retains its service and case-sensitive account name.
+fn service(model: &str) -> Result<String, String> {
+    let provider = whisperless_speech::provider_for_model(model)?;
+    Ok(format!(
+        "{}{provider}",
+        backend::SERVICE.trim_end_matches("openai")
+    ))
+}
+
+pub(super) fn account(service: &str) -> &str {
+    match service.rsplit('.').next() {
+        Some("openai") | None => "OpenAI",
+        Some(name) => name,
+    }
+}
+
+fn read(model: &str) -> Result<Option<Zeroizing<Vec<u8>>>, String> {
+    let entry = backend::get(&service(model)?)?;
     if entry.as_deref().is_some_and(|key| !valid(key)) {
         return Err("Der gespeicherte Schlüssel ist ungültig. Bitte ersetze ihn.".into());
     }
@@ -75,24 +91,44 @@ fn read() -> Result<Option<Zeroizing<Vec<u8>>>, String> {
 }
 
 pub fn exists() -> Result<bool, String> {
-    Ok(read()?.is_some())
+    exists_for("gpt-transcribe")
+}
+
+pub fn exists_for(model: &str) -> Result<bool, String> {
+    Ok(read(model)?.is_some())
 }
 
 pub fn with_key<T>(job: impl FnOnce(&str) -> Result<T, String>) -> Result<T, String> {
-    let token =
-        read()?.ok_or("Hinterlege deinen OpenAI-Schlüssel oder entsperre den Schlüsselbund.")?;
+    with_model_key("gpt-transcribe", job)
+}
+
+pub fn with_model_key<T>(
+    model: &str,
+    job: impl FnOnce(&str) -> Result<T, String>,
+) -> Result<T, String> {
+    let token = read(model)?
+        .ok_or("Hinterlege den passenden API-Schlüssel oder entsperre den Schlüsselbund.")?;
     job(std::str::from_utf8(&token).map_err(|_| "Der Schlüsselbundeintrag ist ungültig.")?)
 }
 
-pub fn replace(key: &str, validate: impl FnOnce(&str) -> Result<(), String>) -> Result<(), String> {
+pub fn replace_for(
+    model: &str,
+    key: &str,
+    validate: impl FnOnce(&str) -> Result<(), String>,
+) -> Result<(), String> {
+    let service = service(model)?;
     let key = key.trim();
     if !valid(key.as_bytes()) {
         return Err("Der Schlüssel ist unvollständig oder enthält Leerzeichen.".into());
     }
     validate(key)?;
-    backend::save(backend::SERVICE, key.as_bytes())
+    backend::save(&service, key.as_bytes())
 }
 
 pub fn remove() -> Result<(), String> {
-    backend::erase(backend::SERVICE)
+    remove_for("gpt-transcribe")
+}
+
+pub fn remove_for(model: &str) -> Result<(), String> {
+    backend::erase(&service(model)?)
 }

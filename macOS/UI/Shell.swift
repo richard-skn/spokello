@@ -78,6 +78,7 @@ struct RootView: View {
         case .home: Overview()
         case .history: HistoryView()
         case .notes: NotesView()
+        case .meetings: MeetingPage()
         case .knowledge: KnowledgeView()
         case .shortcuts: ShortcutSettings()
         case .audio: AudioSettings()
@@ -110,11 +111,13 @@ private struct Sidebar: View {
                 }.padding(.horizontal, 2)
             }
             Button {
-                if !model.prefs.complete {
+                if model.meeting.active {
+                    model.navigate(.meetings)
+                } else if !model.prefs.complete {
                     model.resumeSetup()
                 } else if !model.shortcutsReady {
                     model.navigate(.shortcuts)
-                } else if !model.keyPresent {
+                } else if !model.speechReady {
                     model.navigate(.account)
                 } else if !model.hasMic {
                     model.navigate(.permissions)
@@ -133,8 +136,12 @@ private struct Sidebar: View {
                         .frame(width: 8, height: 8)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(model.status).font(.system(size: 12.5, weight: .medium))
-                        Text(model.prefs.live ? "Live-Transkription" : "Nach dem Diktat")
-                            .font(.system(size: 11)).foregroundStyle(Color.supportingText)
+                        Text(
+                            model.prefs.isLocal
+                                ? "Lokal · " + SpeechCatalog.title(model.prefs.batchModel).capitalized
+                                : (model.prefs.liveEnabled ? "Live-Transkription" : "Nach dem Diktat")
+                        )
+                        .font(.system(size: 11)).foregroundStyle(Color.supportingText)
                     }
                     Spacer()
                     Image(systemName: "chevron.right").foregroundStyle(.secondary).font(

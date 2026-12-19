@@ -1,0 +1,253 @@
+//! Local Whisper. Only a previously verified model path, a language and an anonymous
+//! audio pipe cross this process boundary. No shell, API key, or network fallback.
+use super::{Cancellation, EMPTY, MAX_RESPONSE, MAX_SAMPLES, TOO_LONG, http};
+#[cfg(unix)]
+use socket2::{Domain, Socket, Type};
+use std::io::{Read, Write};
+#[cfg(unix)]
+use std::os::{fd::OwnedFd, unix::net::UnixStream};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
+use std::time::{Duration, Instant};
+use zeroize::Zeroizing;
+
+const UNAVAILABLE: &str = "Die lokale Whisper-Laufzeit ist nicht verfügbar.";
+const FAILED: &str = "Die lokale Spracherkennung ist fehlgeschlagen. Prüfe das Whisper-Modell.";
+const DEADLINE: Duration = Duration::from_secs(15 * 60);
+
+#[cfg(unix)]
+fn executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    path.metadata()
+        .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+fn runtime_path() -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    {
+        let app = std::env::current_exe().ok()?;
+        let bin = app.parent()?;
+        if !bin.ends_with("Contents/MacOS") {
+            return None;
+        }
+        let helpers = bin.parent()?.join("Helpers");
+        let cli = helpers.join("whisper-cli");
+        (!helpers.is_symlink() && !cli.is_symlink() && executable(&cli)).then_some(cli)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        ["/usr/bin/whisper-cli", "/usr/local/bin/whisper-cli"]
+            .into_iter()
+            .map(PathBuf::from)
+            .find(|path| executable(path))
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    None
+}
+
+/// Only checks the executable. Availability of a verified model is a separate condition.
+pub fn local_runtime_available() -> bool {
+    runtime_path().is_some()
+}
+
+// whisper.cpp/src/whisper.cpp, g_lang
+const LANGUAGES: &str = "en zh de es ru ko fr ja pt tr pl ca nl ar sv it id hi fi vi he uk el ms cs \
+         ro da hu ta no th ur hr bg lt la mi ml cy sk te fa lv bn sr az sl kn et mk \
+         br eu is hy ne mn bs kk sq sw gl mr pa si km sn yo so af oc ka be tg sd gu \
+         am yi lo uz fo ht ps tk nn mt sa lb my bo tl mg as tt haw ln ha ba jw su yue";
+
+/// Current whisper.cpp language set plus the input aliases accepted by the CLI bridge.
+pub fn local_language_codes() -> impl Iterator<Item = &'static str> {
+    LANGUAGES
+        .split_ascii_whitespace()
+        .chain(["zh-cn", "zh-tw", "zh-hk", "jv"])
+}
+
+/// whisper-cli accepts one language. With several choices, let the model detect it.
+/// v1.9.6 exits successfully even for unknown language names, so reject those locally.
+fn language(languages: &[String]) -> Result<String, String> {
+    let mut selected = String::new();
+    for code in languages {
+        let code = code.trim().to_ascii_lowercase();
+        let code =
+            match code.as_str() {
+                "" | "auto" => continue,
+                "zh-cn" | "zh-hk" | "zh-tw" => "zh",
+                "jv" => "jw",
+                code if LANGUAGES.split_ascii_whitespace().any(|lang| lang == code) => code,
+                _ => return Err(
+                    "Lokales Whisper kennt diese Sprache nicht. Wähle die automatische Erkennung."
+                        .into(),
+                ),
+            };
+        if selected.is_empty() {
+            selected.push_str(code);
+        } else if selected != code {
+            selected = "auto".into();
+        }
+    }
+    Ok(if selected.is_empty() {
+        "auto".into()
+    } else {
+        selected
+    })
+}
+
+/// Run the local CLI on a worker thread with an absolute, caller-verified GGML model.
+pub fn transcribe_local(
+    cancel: &Cancellation,
+    model: &Path,
+    languages: &[String],
+    pcm: &[i16],
+) -> Result<String, String> {
+    cancel.check()?;
+    let cli = runtime_path().ok_or(UNAVAILABLE)?;
+    transcribe(cancel, &cli, model, languages, pcm)
+}
+
+fn transcribe(
+    cancel: &Cancellation,
+    cli: &Path,
+    model: &Path,
+    languages: &[String],
+    pcm: &[i16],
+) -> Result<String, String> {
+    if pcm.len() > MAX_SAMPLES {
+        return Err(TOO_LONG.into());
+    }
+    if pcm.iter().all(|&sample| sample == 0) {
+        return Err(EMPTY.into());
+    }
+    if !model.is_absolute()
+        || !model
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_file() && m.len() > 0)
+    {
+        return Err("Das lokale Whisper-Modell fehlt oder ist nicht lesbar.".into());
+    }
+    let mut command = Command::new(cli);
+    command
+        .arg("--model")
+        .arg(model)
+        .arg("--language")
+        .arg(language(languages)?);
+    // With stdin and no explicit output base, 1.9.x disables its stdout callback.
+    // Select the callback without enabling any file writer (even with an older CLI).
+    command.args([
+        "--no-prints",
+        "--no-timestamps",
+        "--output-file",
+        "/dev/null",
+        "--file",
+        "-",
+    ]);
+    let audio = Zeroizing::new(http::wav(pcm));
+    run(cancel, command, &audio, DEADLINE)
+}
+
+// Kill and reap before the scoped I/O workers join, including on any early error.
+// Killing the CLI also unblocks a writer stuck while the model is loading.
+struct Running(Child);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn run(
+    cancel: &Cancellation,
+    mut command: Command,
+    input: &[u8],
+    timeout: Duration,
+) -> Result<String, String> {
+    cancel.check()?;
+    let failed = AtomicBool::new(false);
+    let output = thread::scope(|scope| {
+        let start = Instant::now();
+        // A Swift host can retain the default SIGPIPE disposition. Socket::pair sets
+        // SO_NOSIGPIPE on Apple, and UnixStream writes use MSG_NOSIGNAL on Linux.
+        // Never change process-wide signal handlers when canceling one dictation.
+        #[cfg(unix)]
+        let mut stdin = {
+            let (write, read) =
+                Socket::pair(Domain::UNIX, Type::STREAM, None).map_err(|_| FAILED)?;
+            command.stdin(OwnedFd::from(read));
+            UnixStream::from(OwnedFd::from(write))
+        };
+        #[cfg(not(unix))]
+        command.stdin(Stdio::piped());
+        let mut child = Running(
+            command
+                .env_clear()
+                .current_dir("/")
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .map_err(|_| UNAVAILABLE)?,
+        );
+        // Command still owns the child's read endpoint after spawning.
+        drop(command);
+        #[cfg(not(unix))]
+        let mut stdin = child.0.stdin.take().ok_or(FAILED)?;
+        let stdout = child.0.stdout.take().ok_or(FAILED)?;
+        let failure = &failed;
+        let writer = thread::Builder::new()
+            .spawn_scoped(scope, move || {
+                if stdin.write_all(input).is_err() {
+                    failure.store(true, Ordering::Relaxed);
+                }
+            })
+            .map_err(|_| FAILED)?;
+        let reader = thread::Builder::new()
+            .spawn_scoped(scope, move || {
+                let mut output = Zeroizing::new(Vec::new());
+                if stdout
+                    .take(MAX_RESPONSE as u64 + 1)
+                    .read_to_end(&mut output)
+                    .is_err()
+                    || output.len() > MAX_RESPONSE
+                {
+                    failure.store(true, Ordering::Relaxed);
+                }
+                output
+            })
+            .map_err(|_| FAILED)?;
+        loop {
+            cancel.check()?;
+            if failed.load(Ordering::Relaxed) {
+                return Err(FAILED.to_owned());
+            }
+            if let Some(status) = child.0.try_wait().map_err(|_| FAILED)? {
+                if !status.success() {
+                    return Err(FAILED.to_owned());
+                }
+                break;
+            }
+            if start.elapsed() >= timeout {
+                return Err("Die lokale Spracherkennung hat zu lange gedauert.".to_owned());
+            }
+            thread::sleep(Duration::from_millis(15));
+        }
+        writer.join().map_err(|_| FAILED)?;
+        reader.join().map_err(|_| FAILED.to_owned())
+    })?;
+    cancel.check()?;
+    if failed.load(Ordering::Relaxed) {
+        return Err(FAILED.into());
+    }
+    let text = std::str::from_utf8(&output).map_err(|_| FAILED)?.trim();
+    if text.split_whitespace().all(|part| part == "[BLANK_AUDIO]") {
+        return Err(EMPTY.into());
+    }
+    if text
+        .chars()
+        .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+    {
+        return Err(FAILED.into());
+    }
+    Ok(text.to_owned())
+}

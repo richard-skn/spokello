@@ -24,8 +24,11 @@ extension MacDelegate {
             if !model.prefs.complete && !model.setup && model.reviewDraft == nil {
                 add(menu, "setup", "Einrichtung fortsetzen", "slider.horizontal.3")
             }
-            if !model.keyPresent {
-                add(menu, "account", "OpenAI einrichten …", "key")
+            if !model.speechReady {
+                add(
+                    menu, "account",
+                    model.prefs.isLocal ? "Lokales Modell wählen …" : "\(model.prefs.providerName) einrichten …",
+                    model.prefs.isLocal ? "internaldrive" : "key")
             }
             if !model.hasMic || !model.granted {
                 add(menu, "permissions", "Zugriff einrichten …", "lock.shield")
@@ -46,13 +49,25 @@ extension MacDelegate {
                     }
                     let label =
                         draft.sample
-                        ? "Einfügetest" : (drafts.count == 1 ? "Diktat bereit" : "Diktat \(index + 1) bereit")
+                        ? "Einfügetest"
+                        : draft.unconfirmed
+                            ? "Einfügen nicht bestätigt"
+                            : (drafts.count == 1 ? "Diktat bereit" : "Diktat \(index + 1) bereit")
                     let remaining = durationText(Int(ceil(draft.expires.timeIntervalSince(now))))
                     add(menu, "draft", "\(label) · \(remaining)", "text.bubble", value: draft.id)
                 }
             }
             menu.addItem(.separator())
             add(menu, "newNote", "Neue Notiz", "square.and.pencil")
+            add(
+                menu, "meetings", model.meeting.active ? "Zum laufenden Meeting …" : "Meetings …",
+                model.meeting.recording ? "record.circle.fill" : "person.2",
+                enabled: model.meeting.active || canChangeStatus)
+            if model.meeting.recording {
+                add(
+                    menu, "stopMeeting", "Aufnahme beenden", "stop.circle", value: model.meeting.draftID,
+                    enabled: true)
+            }
             add(menu, "practice", "Mikrofon testen", "mic")
             add(
                 menu, "insertTest", "Einfügen testen …", "text.cursor",
@@ -134,29 +149,35 @@ extension MacDelegate {
     }
 
     private func styleChoices(_ menu: NSMenu) {
-        let child = submenu(menu, "style", "Bedienung · " + model.prefs.style.name, "hand.tap")
+        let child = submenu(menu, "style", "Bedienung · " + model.prefs.activeStyle.name, "hand.tap")
         for style in GestureStyle.allCases {
-            let item = add(child, "style." + style.rawValue, style.name, checked: model.prefs.style == style)
+            let item = add(child, "style." + style.rawValue, style.name, checked: model.prefs.activeStyle == style)
             item.toolTip = style.hint
         }
-        if model.prefs.shortcuts.contains(where: { $0.enabled && $0.customStyle != nil }) {
+        if model.prefs.visibleShortcuts.contains(where: { $0.unified != true && $0.enabled && $0.customStyle != nil })
+        {
             child.addItem(.separator())
             add(child, "style.custom", "Individuelle Bedienarten bleiben aktiv", enabled: false)
         }
     }
 
     private func processingChoices(_ menu: NSMenu) {
-        let live = model.prefs.live
+        let live = model.prefs.liveEnabled
         let title = live ? "Live" : "Nach dem Diktat"
         let child = submenu(menu, "processing", "Verarbeitung · " + title, "waveform.path")
-        add(child, "processing.batch", "Nach dem Diktat", checked: !live, detail: "Audio erst am Ende an OpenAI")
-        add(child, "processing.live", "Live", checked: live, detail: "Audio schon beim Sprechen an OpenAI")
+        add(
+            child, "processing.batch", "Nach dem Diktat", checked: !live,
+            detail: model.prefs.isLocal
+                ? "Auf diesem Mac verarbeiten" : "Audio erst am Ende an \(model.prefs.providerName)")
+        if model.prefs.supportsLive {
+            add(child, "processing.live", "Live", checked: live, detail: "Audio schon beim Sprechen an OpenAI")
+        }
     }
 
     private func shortcutOverview(_ menu: NSMenu) {
-        let count = model.prefs.shortcuts.filter(\.enabled).count
+        let count = model.prefs.visibleShortcuts.filter(\.enabled).count
         let child = submenu(menu, "shortcuts", "Tastenkürzel · \(count) aktiv", "keyboard")
-        for key in model.prefs.shortcuts {
+        for key in model.prefs.visibleShortcuts {
             let style = (key.customStyle ?? model.prefs.style).name
             let detail = (key.enabled ? style : "Aus") + " · " + key.destination.name
             let item = add(
@@ -173,6 +194,16 @@ extension MacDelegate {
         guard entry.isEnabled, !model.isLocked, !model.closing, let id = entry.identifier?.rawValue else { return }
         if id == "status.open" {
             if !model.isolated { show() }
+            return
+        }
+        if id == "status.stopMeeting" {
+            guard model.meeting.recording, entry.representedObject as? UUID == model.meeting.draftID else { return }
+            model.meeting.stop()
+            model.navigate(.meetings)
+            return
+        }
+        if id == "status.meetings", model.startupError.isEmpty, model.meeting.active || canChangeStatus {
+            model.navigate(.meetings)
             return
         }
         guard canChangeStatus else { return }
@@ -235,9 +266,10 @@ extension MacDelegate {
         case "status.style.hold", "status.style.toggle", "status.style.hybrid":
             guard let style = GestureStyle(rawValue: String(id.dropFirst("status.style.".count))) else { return }
             model.clearPractice()
-            model.prefs.style = style
+            model.prefs.activeStyle = style
             model.refreshMenu()
         case "status.processing.batch", "status.processing.live":
+            guard model.prefs.supportsLive else { return }
             model.prefs.live = id == "status.processing.live"
             model.refreshMenu()
         default: break

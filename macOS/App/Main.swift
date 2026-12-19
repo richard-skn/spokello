@@ -136,6 +136,8 @@ final class MacDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             systemName = "lock.fill"
         } else if !model.startupError.isEmpty {
             systemName = "exclamationmark.triangle"
+        } else if model.meeting.active {
+            systemName = model.meeting.recording ? "record.circle.fill" : "ellipsis.circle"
         } else if model.phase == .listening {
             systemName = "waveform.circle.fill"
         } else if model.phase == .processing {
@@ -284,7 +286,21 @@ final class MacDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        flush() ? .terminateNow : .terminateCancel
+        guard flush() else { return .terminateCancel }
+        guard model.meeting.hasUnsavedContent && !model.isLocked else { return .terminateNow }
+        let alert = NSAlert()
+        alert.messageText = "Meeting vor dem Beenden sichern?"
+        alert.informativeText =
+            "Beim Beenden gehen die ungesicherte Aufnahme und alle Einträge dieses Meetings verloren."
+        alert.addButton(withTitle: "Zum Meeting")
+        alert.addButton(withTitle: "Verwerfen und beenden").hasDestructiveAction = true
+        alert.addButton(withTitle: "Abbrechen")
+        switch alert.runModal() {
+        case .alertSecondButtonReturn: return .terminateNow
+        case .alertFirstButtonReturn: if !model.isLocked { model.navigate(.meetings) }
+        default: break
+        }
+        return .terminateCancel
     }
     func applicationWillTerminate(_ notification: Notification) {
         accessWatch?.cancel()
@@ -333,7 +349,10 @@ final class MacDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             _ = model.noteSession.flush()
         } else {
             model.updateSystem()
-            if model.startupError.isEmpty { model.refresh() }
+            if model.startupError.isEmpty {
+                model.refreshKeyStatus()
+                model.refresh()
+            }
         }
         updateStatus()
     }

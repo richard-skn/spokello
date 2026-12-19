@@ -1,7 +1,6 @@
 use super::*;
 use reqwest::{
     Client, RequestBuilder,
-    header::AUTHORIZATION,
     multipart::{Form, Part},
 };
 use serde_json::{Value, json};
@@ -12,7 +11,6 @@ use tokio::runtime::Runtime;
 /// Only the HTTP steps of one dictation share a worker and a connection pool.
 /// No default credentials, cookies, or client shared across attempts.
 pub struct Session<'a> {
-    base: &'a str,
     job: &'a Cancellation,
     connection: OnceCell<Result<(Client, Runtime), String>>,
 }
@@ -26,9 +24,7 @@ impl Drop for Session<'_> {
     }
 }
 
-const OPENAI: &str = "https://api.openai.com/v1";
-
-/// Checks model visibility only. No audio upload, inference or automatic fallback.
+/// Check an authenticated read (model, list or key status). Never upload audio or run inference.
 pub fn check_key(key: &str, model: &str) -> Result<(), String> {
     Cancellation::default().session().check_key(key, model)
 }
@@ -45,7 +41,10 @@ pub fn rewrite(key: &str, config: &Config, action: &str, text: &str) -> Result<S
 
 impl Cancellation {
     pub fn session(&self) -> Session<'_> {
-        Session::new(OPENAI, self)
+        Session {
+            job: self,
+            connection: OnceCell::new(),
+        }
     }
 
     pub fn transcribe(&self, key: &str, config: &Config, pcm: &[i16]) -> Result<String, String> {
@@ -64,37 +63,24 @@ impl Cancellation {
 }
 
 impl<'a> Session<'a> {
-    pub(super) fn new(base: &'a str, job: &'a Cancellation) -> Self {
-        Self {
-            base,
-            job,
-            connection: OnceCell::new(),
-        }
-    }
-
     pub(super) fn check_key(&self, key: &str, model: &str) -> Result<(), String> {
-        validate_model(model)?;
-        let data = self.send(auth(key)?, |client| {
+        let (provider, id) = Provider::resolve(model)?;
+        let data = self.send(provider, key, |client, base| {
             client
-                .get(format!("{}/models/{model}", self.base))
+                .get(format!("{base}/{}", provider.check_path(id)))
                 .timeout(CONNECT_TIMEOUT)
         })?;
-        if data["object"] != "model"
-            || !data["id"]
-                .as_str()
-                .is_some_and(|id| matches_model(id, model))
-        {
-            return Err(WRONG_MODEL.into());
-        }
-        Ok(())
+        provider.check_response(id, &data)
     }
 
     pub fn transcribe(&self, key: &str, config: &Config, pcm: &[i16]) -> Result<String, String> {
         self.job.check()?;
-        let token = auth(key)?;
-        validate_model(&config.model)?;
-        if config.model.starts_with("gpt-live-transcribe") {
+        let (provider, id) = Provider::resolve(&config.model)?;
+        if id.starts_with("gpt-live-transcribe") {
             return Err("Das Live-Modell benötigt ein Live-Diktat.".into());
+        }
+        if provider == Provider::OpenAI {
+            check_openai_choice(id, false)?;
         }
         if pcm.len() > MAX_SAMPLES {
             return Err(TOO_LONG.into());
@@ -102,49 +88,44 @@ impl<'a> Session<'a> {
         if pcm.is_empty() || pcm.iter().all(|&s| s == 0) {
             return Err(EMPTY.into());
         }
-        let hints = config.hints()?;
-        let mut form = Form::new().text("model", config.model.clone());
-        if config.model.starts_with("gpt-transcribe") {
-            for lang in hints.languages {
-                form = form.text("languages[]", lang);
-            }
-            for word in hints.keywords {
-                form = form.text("keywords[]", word);
-            }
-            if !hints.context.is_empty() {
-                form = form.text("prompt", hints.context);
-            }
-        } else {
-            // Older transcription models accept only one language and a free-text prompt.
-            if let [lang] = hints.languages.as_slice() {
-                form = form.text("language", lang.clone());
-            }
-            let prompt = format!("{}\n{}", hints.context, hints.keywords.join(", "));
-            if !prompt.trim().is_empty() {
-                form = form.text(
-                    "prompt",
-                    prompt.trim().chars().take(1200).collect::<String>(),
-                );
-            }
-        }
-        let file = Part::bytes(wav(pcm))
-            .file_name("dictation.wav")
-            .mime_str("audio/wav")
-            .map_err(|_| INVALID)?;
-        let data = self.send(token, |client| {
-            client
-                .post(format!("{}/audio/transcriptions", self.base))
-                .multipart(form.part("file", file))
-        })?;
-        // File transcriptions may return only text. Reject an explicit mismatch.
-        if !data["model"].is_null()
-            && !data["model"]
-                .as_str()
-                .is_some_and(|id| matches_model(id, &config.model))
+        if (provider == Provider::ElevenLabs && pcm.len() < RATE / 10)
+            || (provider == Provider::Groq && pcm.len() < RATE / 100)
         {
-            return Err(WRONG_MODEL.into());
+            return Err("Die Aufnahme ist für das gewählte Modell zu kurz.".into());
         }
-        transcript(data["text"].as_str().ok_or(INVALID)?)
+        let data = if provider == Provider::Deepgram {
+            let languages = config.language_codes()?;
+            self.send(provider, key, |client, base| {
+                // Only validated ISO language codes go into the URL, never user text.
+                let mut url = format!(
+                    "{base}/listen?model={id}&language=multi&punctuate=true&mip_opt_out=true"
+                );
+                for lang in languages {
+                    url.push_str("&language_hint=");
+                    url.push_str(&lang);
+                }
+                client
+                    .post(url)
+                    .header("Content-Type", "audio/wav")
+                    .body(wav(pcm))
+            })?
+        } else {
+            let (path, form) = if provider == Provider::OpenAI {
+                ("audio/transcriptions", openai_form(config)?)
+            } else {
+                provider.file_form(id, &config.language_codes()?)?
+            };
+            let file = Part::bytes(wav(pcm))
+                .file_name("dictation.wav")
+                .mime_str("audio/wav")
+                .map_err(|_| INVALID)?;
+            self.send(provider, key, |client, base| {
+                client
+                    .post(format!("{base}/{path}"))
+                    .multipart(form.part("file", file))
+            })?
+        };
+        provider.transcript(id, &data)
     }
 
     pub fn rewrite(
@@ -155,28 +136,35 @@ impl<'a> Session<'a> {
         text: &str,
     ) -> Result<String, String> {
         self.job.check()?;
-        let token = auth(key)?;
         let body = rewrite_body(config, action, text)?;
-        let data = self.send(token, |client| {
-            client.post(format!("{}/responses", self.base)).json(&body)
+        let data = self.send(Provider::OpenAI, key, |client, base| {
+            client.post(format!("{base}/responses")).json(&body)
         })?;
         output(&data, &config.text_model)
     }
 
     fn send(
         &self,
-        token: HeaderValue,
-        request: impl FnOnce(&Client) -> RequestBuilder,
+        provider: Provider,
+        key: &str,
+        request: impl FnOnce(&Client, &str) -> RequestBuilder,
     ) -> Result<Value, String> {
         self.job.check()?;
+        let token = provider.auth(key)?;
+        let header = if provider == Provider::ElevenLabs {
+            "xi-api-key"
+        } else {
+            "authorization"
+        };
+        let base = provider.base();
         let (client, runtime) = self
             .connection
             .get_or_init(|| Ok((client()?, runtime()?)))
             .as_ref()
             .map_err(Clone::clone)?;
         runtime.block_on(self.job.run(async {
-            let mut response = request(client)
-                .header(AUTHORIZATION, token)
+            let mut response = request(client, base)
+                .header(header, token)
                 .send()
                 .await
                 .map_err(transport_error)?;
@@ -190,12 +178,51 @@ impl<'a> Session<'a> {
             }
             let data = serde_json::from_slice::<Value>(&body);
             if !status.is_success() {
-                let code = data.as_ref().ok().and_then(|v| v["error"]["code"].as_str());
-                return Err(api_error(status.as_u16(), code));
+                let code = data.as_ref().ok().and_then(|v| {
+                    v["error"]["code"]
+                        .as_str()
+                        .or_else(|| v["detail"]["code"].as_str())
+                        .or_else(|| v["detail"]["status"].as_str())
+                        .or_else(|| v["err_code"].as_str())
+                });
+                return Err(api_error(provider, status.as_u16(), code));
             }
-            data.map_err(|_| INVALID.into())
+            let data = data.map_err(|_| INVALID)?;
+            if !data["error"].is_null() || !data["err_code"].is_null() {
+                return Err(INVALID.into());
+            }
+            Ok(data)
         }))
     }
+}
+
+fn openai_form(config: &Config) -> Result<Form, String> {
+    let hints = config.hints()?;
+    let mut form = Form::new().text("model", config.model.clone());
+    if config.model.starts_with("gpt-transcribe") {
+        for lang in hints.languages {
+            form = form.text("languages[]", lang);
+        }
+        for word in hints.keywords {
+            form = form.text("keywords[]", word);
+        }
+        if !hints.context.is_empty() {
+            form = form.text("prompt", hints.context);
+        }
+    } else {
+        // Older transcription models accept only one language and a free-text prompt.
+        if let [lang] = hints.languages.as_slice() {
+            form = form.text("language", lang.clone());
+        }
+        let prompt = format!("{}\n{}", hints.context, hints.keywords.join(", "));
+        if !prompt.trim().is_empty() {
+            form = form.text(
+                "prompt",
+                prompt.trim().chars().take(1200).collect::<String>(),
+            );
+        }
+    }
+    Ok(form)
 }
 
 fn client() -> Result<Client, String> {
@@ -216,11 +243,28 @@ fn transport_error(error: reqwest::Error) -> String {
 }
 
 pub(super) fn rewrite_body(config: &Config, action: &str, text: &str) -> Result<Value, String> {
-    validate_model(&config.text_model)?;
+    check_openai_choice(&config.text_model, true)?;
     if text.trim().is_empty() {
         return Err("Für die Textbearbeitung fehlt der Ausgangstext.".into());
     }
     let task = match action {
+        "standard" => {
+            "Glätte das Diktat in der persönlichen Sprache der Person. Bewahre Wortwahl, Perspektive, Ton, Anrede und Reihenfolge. \
+             Verbinde zusammengehörige Fragmente, korrigiere eindeutige Erkennungsfehler und entferne nur Fülllaute oder versehentliche Dopplungen. \
+             Trenne Wechsel zwischen Ausgangslage, Anliegen und Details durch Absätze. Ein kurzer Satz darf unverändert bleiben."
+        }
+        "message" => {
+            "Erhalte die persönliche Nachricht mit Anrede, Umgangssprache, Höflichkeit, Gruß und allen Einzelheiten. \
+             Setze natürliche Satzzeichen und kurze Chatabsätze. Lass eine kurze Nachricht in einem Stück. \
+             Keine erfundene Anrede, Schlussformel oder Emojis. Formuliere sie nicht als Arbeitsauftrag."
+        }
+        "structured" => {
+            "Erhalte das Gesagte als unmittelbar lesbare Eingabe in der Perspektive der Person. \
+             Lass Fragen, Wünsche, Hintergrund und Beispiele vollständig stehen. Eine Überlegung bleibt eine Überlegung. \
+             Gliedere Ausgangslage, Ziel und Randbedingungen durch Absätze, sofern vorhanden. \
+             Erkenne gleichrangige Anforderungen auch ohne gesprochene Nummern und gruppiere nur diese als Liste. \
+             Bewahre technische Bezeichner, wörtliche Beispiele und die Reihenfolge abhängiger Schritte. Kein Prompt-Template."
+        }
         "corrected" => {
             "Schreibe das Diktat so, wie die Person es selbst flüssig formuliert hätte. \
              Bewahre Perspektive, Anrede, Ton, Wortwahl und Reihenfolge. Glätte Satzbau, Grammatik und Zeichensetzung. \
@@ -230,7 +274,7 @@ pub(super) fn rewrite_body(config: &Config, action: &str, text: &str) -> Result<
         "prompt" => {
             "Formuliere einen direkt einsetzbaren KI-Auftrag. Beginne mit der konkreten Handlung im Imperativ. \
              Aus einem Wunsch nach einem Vergleich wird etwa „Vergleiche …“. Eine reine Frage bleibt eine direkte Frage. \
-             Entferne gesprochene Umwege. Ordne das genannte Ziel, den nötigen Kontext und die Anforderungen sinnvoll. \
+             Bewahre die vollständige Begründung und alle Beispiele. Ordne Ziel, Kontext und Anforderungen sinnvoll. \
              Erhalte Abhängigkeiten, Verbote, Bedingungen und offene Entscheidungen. Nenne ein Ausgabeformat nur, wenn es \
              vorgegeben wurde. Erfinde keine Rollen, Schritte, Beispiele, Rückfragen oder Zusagen. Kein Titel oder Vorspann."
         }
@@ -249,11 +293,14 @@ pub(super) fn rewrite_body(config: &Config, action: &str, text: &str) -> Result<
         ""
     } else {
         "\nÜbernimm bei eindeutiger Selbstkorrektur die letzte Fassung. Bewahre unklare Stellen im Wortlaut. \
-         Korrigiere Fachbegriffe nur bei klanglicher und inhaltlicher Übereinstimmung. Kürze keine Aussagen weg.\n\
+         Korrigiere Fachbegriffe nur bei klanglicher und inhaltlicher Übereinstimmung. Fasse das Diktat nie zusammen. Kürze keine Aussagen weg. \
+         Behalte auch Nebenbemerkungen, Bedingungen, Ausnahmen, Vergleiche, Abstufungen und Beispiele.\n\
          Trenne Gedanken, Themenwechsel und längere Sinnabschnitte durch eine Leerzeile. Kurze Anliegen bleiben kurz. \
          Setze echte Aufzählungen als Liste mit einer eigenen Zeile je Punkt. \
          Verwende bei „A, B“ die Marken „A)“, „B)“, bei „erstens, zweitens, drittens“ die Marken „1.“, „2.“, „3.“. \
-         Nutze für mehrere eigenständige Anforderungen je einen Spiegelstrich „- “. \
+         Für mehrere gleichrangige Anforderungen, Aufgaben oder Optionen verwende je einen Spiegelstrich „- “, auch ohne Nummerierung. \
+         Ein gemeinsamer Einleitungssatz steht davor, eine abschließende Frage oder Einschränkung in einem eigenen Absatz danach. \
+         Teile keine fortlaufende Erzählung, Begründung oder zusammenhängende Anweisung in künstliche Schritte. \
          Lass einzelne Sätze und einfache Wortreihen im Fließtext. Nutze echte Zeilenumbrüche und schlichten Text."
     };
     let instructions = format!(
@@ -313,7 +360,7 @@ pub(super) fn output(response: &Value, model: &str) -> Result<String, String> {
     Ok(text.trim().to_owned())
 }
 
-fn wav(pcm: &[i16]) -> Vec<u8> {
+pub(super) fn wav(pcm: &[i16]) -> Vec<u8> {
     let size = (pcm.len() * 2) as u32;
     let mut data = Vec::with_capacity(44 + size as usize);
     data.extend_from_slice(b"RIFF");

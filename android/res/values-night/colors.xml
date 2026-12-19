@@ -1,0 +1,10 @@
+<resources>
+    <color name="page">#141416</color>
+    <color name="surface">#212124</color>
+    <color name="edge">#363639</color>
+    <color name="ink">#F5F4F7</color>
+    <color name="inverse">#17161A</color>
+    <color name="support">#BBBAC2</color>
+    <color name="whisper">#C7B4FF</color>
+    <style name="BaseTheme" parent="android:style/Theme.Material.NoActionBar" />
+</resources>

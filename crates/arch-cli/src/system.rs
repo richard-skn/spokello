@@ -108,9 +108,28 @@ pub fn nonblocking(pipe: &impl AsRawFd) -> io::Result<()> {
     Ok(())
 }
 
-pub fn recorder(input: Option<&str>, limit: Option<usize>) -> Result<Process> {
+const NO_RECORDER: &str = "pw-record nicht verfügbar oder inkompatibel. Prüfe die PipeWire-Werkzeuge deiner Distribution.";
+
+pub fn prepare_recorder(input: Option<&str>) -> Result<Command> {
+    let help = query(
+        command("/usr/bin/pw-record").arg("--help"),
+        Instant::now() + Duration::from_secs(1),
+        8192,
+    )
+    .ok_or(NO_RECORDER)?;
+    let supports = |flag| help.split_ascii_whitespace().any(|word| word == flag);
+    if !["--rate", "--channels", "--format"]
+        .into_iter()
+        .all(supports)
+    {
+        return Err(NO_RECORDER.into());
+    }
     let mut cmd = command("/usr/bin/pw-record");
-    cmd.args(["--raw", "--rate=24000", "--channels=1", "--format=s16"]);
+    // Older PipeWire versions send raw samples to "-" implicitly.
+    if supports("--raw") {
+        cmd.arg("--raw");
+    }
+    cmd.args(["--rate=24000", "--channels=1", "--format=s16"]);
     if let Some(input) = input {
         // WirePlumber otherwise permits a missing or disconnected source to fall back.
         cmd.arg(format!("--target={input}")).arg(concat!(
@@ -118,11 +137,12 @@ pub fn recorder(input: Option<&str>, limit: Option<usize>) -> Result<Process> {
             r#""node.dont-move":true,"node.follow-default-target":false}"#
         ));
     }
-    if let Some(limit) = limit {
-        cmd.arg(format!("--sample-count={limit}"));
-    }
-    let child = spawn(cmd.arg("-").stdin(Stdio::null()).stdout(Stdio::piped()))
-        .map_err(|_| "pw-record nicht verfügbar. Installiere pipewire-audio.")?;
+    cmd.arg("-").stdin(Stdio::null()).stdout(Stdio::piped());
+    Ok(cmd)
+}
+
+pub fn recorder(mut cmd: Command) -> Result<Process> {
+    let child = spawn(&mut cmd).map_err(|_| NO_RECORDER)?;
     nonblocking(child.0.stdout.as_ref().expect("piped"))
         .map_err(|_| "Mikrofon kann nicht gelesen werden.")?;
     Ok(child)
@@ -187,7 +207,7 @@ fn query(cmd: &mut Command, deadline: Instant, limit: u64) -> Option<String> {
 }
 
 pub const NO_DISPLAY: &str = "Keine Wayland-Verbindung für --copy. Prüfe WAYLAND_DISPLAY.";
-pub const NO_COPY: &str = "Für --copy brauchst du wl-clipboard mit der Option --sensitive.";
+pub const NO_COPY: &str = "Für --copy brauchst du wl-clipboard ab 2.3 mit --sensitive. Wenn du eine dauerhafte Notiz möchtest, wähle --note.";
 
 pub fn require_copy() -> Result<()> {
     let runtime = env::var_os("XDG_RUNTIME_DIR").ok_or(NO_DISPLAY)?;

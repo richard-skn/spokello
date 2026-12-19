@@ -9,10 +9,13 @@ struct KnowledgeView: View {
 
     private var project: LocalItem? { model.projects.first { $0.id == model.knowledgeScope } }
     private var suggestions: [LocalItem] {
-        guard !model.privateMode, model.settings.flag("learning"), project == nil else { return [] }
+        guard !model.privateMode, model.settings.flag("learning"), model.settings.int("historyDays") != 0,
+            project == nil
+        else { return [] }
         let filter = model.knowledgeFilter.trimmingCharacters(in: .whitespacesAndNewlines)
-        return model.suggestions.filter {
-            filter.isEmpty || $0.value.string("term").localizedCaseInsensitiveContains(filter)
+        return model.suggestions.filter { item in
+            (!item.value.flag("correction") || model.prefs.learnPersonalCorrections)
+                && (filter.isEmpty || item.value.string("term").localizedCaseInsensitiveContains(filter))
         }
     }
 
@@ -41,6 +44,9 @@ struct KnowledgeView: View {
                         HelpLine(
                             "Ohne Projekt schlägt Whisperless markante Begriffe aus mindestens zwei gespeicherten Diktaten vor. Erst wenn du sie sicherst, gehören sie zum Wörterbuch.",
                             icon: "text.badge.plus")
+                        HelpLine(
+                            "Unter „Datenschutz“ kannst du auch einzelne Korrekturen ohne Projekt vorschlagen lassen. Prüfe die Schreibweise vor dem Sichern. Auch die Autokorrektur kann sie geändert haben.",
+                            icon: "pencil")
                         HelpLine(
                             "Im Projekt kann Whisperless einen Begriff nach zwei Diktaten lernen. Fünf Sekunden nach dem Einfügen kann es auch eine einzelne Wortkorrektur im selben Feld übernehmen.",
                             icon: "folder")
@@ -172,8 +178,12 @@ struct KnowledgeView: View {
                     MiniIcon(name: "text.badge.plus")
                     VStack(alignment: .leading, spacing: 3) {
                         Text(term).font(.system(size: 14, weight: .medium)).lineLimit(1)
-                        Text("In \(item.value.int("hits")) Diktaten ohne Projekt")
-                            .font(.callout).foregroundStyle(Color.supportingText)
+                        Text(
+                            item.value.flag("correction")
+                                ? "Aus einer Korrektur · bis zum Beenden"
+                                : "In \(item.value.int("hits")) Diktaten ohne Projekt"
+                        )
+                        .font(.callout).foregroundStyle(Color.supportingText)
                     }
                     Spacer()
                     Button("Sperren …") { confirmation = .reject(term) }
@@ -383,8 +393,8 @@ private struct KnowledgeEditor: View {
             }.lineLimit(1)
             HelpLine(
                 draft.project.isEmpty
-                    ? "Diese Schreibweise und Erklärung können in allen Projekten an OpenAI übermittelt werden."
-                    : "Diese Schreibweise und Erklärung können bei Diktaten für dieses Projekt an OpenAI übermittelt werden."
+                    ? "Bei aktiver OpenAI-Verarbeitung können diese Schreibweise und Erklärung in allen Projekten an OpenAI gehen."
+                    : "Bei aktiver OpenAI-Verarbeitung können diese Schreibweise und Erklärung in diesem Projekt an OpenAI gehen."
             )
             if let existing = draft.existing, existing.value.string("origin") != "manual" {
                 HelpLine(

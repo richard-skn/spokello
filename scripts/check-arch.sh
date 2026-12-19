@@ -40,12 +40,17 @@ check_file() {
 printf '%s\n' 'Laufzeit'
 check_file program /usr/bin/pw-record pipewire-audio
 check_file program /usr/bin/pipewire pipewire
-check_file program /usr/bin/secret-tool libsecret
 check_file data /usr/lib/libssl.so openssl
 check_file data /usr/lib/libcrypto.so openssl
 check_file data /etc/ssl/cert.pem ca-certificates
 
 printf '%s\n' 'Sitzung und Zusatzfunktionen'
+check_file optional /usr/bin/secret-tool 'libsecret für Cloud-Schlüssel'
+if [ -x /usr/bin/whisper-cli ] || [ ! -x /usr/local/bin/whisper-cli ]; then
+    check_file optional /usr/bin/whisper-cli 'whisper-cpp für lokale Diktate'
+else
+    check_file optional /usr/local/bin/whisper-cli 'whisper.cpp für lokale Diktate'
+fi
 check_file optional /usr/bin/wireplumber 'wireplumber oder anderer Sitzungsmanager'
 check_file optional /usr/bin/Hyprland hyprland
 check_file optional /usr/bin/hyprctl 'hyprland, unter Hyprland erforderlich'
@@ -68,6 +73,7 @@ elif [ "$build" = 1 ]; then
     check_file data /usr/lib/pkgconfig/openssl.pc openssl
 fi
 
-printf '%s\n' 'Erforderlich bleiben eine nutzbare PipeWire-Sitzung und ein entsperrbarer Secret Service.' \
+printf '%s\n' 'Für Diktate sind eine aktive Sitzung und PipeWire nötig.' \
+    'Lokal brauchst du whisper-cli und ein geladenes Modell, für Cloud-Schlüssel einen entsperrbaren Secret Service.' \
     'Die Prüfung startet keine Programme der App und bestätigt weder Versionen noch laufende Dienste.'
 exit "$missing"

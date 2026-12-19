@@ -62,7 +62,9 @@ enum Core {
     }
 
     static func validateAndSave(_ token: String, model: String) throws {
-        guard !token.utf8.contains(0) else { throw AppError("Ungültige Zeichen im Schlüssel.") }
+        guard !token.utf8.contains(0), !model.utf8.contains(0) else {
+            throw AppError("Ungültige Zeichen im Schlüssel.")
+        }
         _ = try decode(wl_validate_key(token, model))
     }
 

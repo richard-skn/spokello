@@ -39,10 +39,13 @@ struct MenuSummary: View {
                 "Nicht verfügbar", "exclamationmark.triangle.fill", .orange, "Whisperless öffnen und Speicher prüfen."
             )
         }
+        if model.meeting.active {
+            return ("Meeting", "record.circle.fill", model.meeting.recording ? .red : .whisper, model.meeting.status)
+        }
         if model.phase == .listening { return ("Aufnahme", "record.circle.fill", .red, activity) }
         if model.phase == .processing { return ("Verarbeitet", "ellipsis.circle.fill", .whisper, activity) }
         if model.metering { return ("Pegeltest", "mic.fill", .whisper, "Nur auf diesem Mac, ohne Übertragung.") }
-        if model.keyBusy { return ("Prüfung", "key.fill", .whisper, "OpenAI-Zugriff wird geprüft.") }
+        if model.keyBusy { return ("Prüfung", "key.fill", .whisper, "Zugriff wird geprüft.") }
         if model.transformBusy { return ("Verarbeitet", "ellipsis.circle.fill", .whisper, "Text wird bearbeitet.") }
         let now = Date()
         if let review = model.reviewDraft, review.expires > now {
@@ -52,14 +55,18 @@ struct MenuSummary: View {
         if count > 0 {
             return (
                 count == 1 ? "1 Entwurf" : "\(count) Entwürfe", "text.bubble.fill", .whisper,
-                "Ziel zum Einfügen auswählen."
+                model.pending.contains { $0.expires > now && $0.unconfirmed }
+                    ? "Einfügen nicht bestätigt." : "Diktat in der Menüleiste verfügbar."
             )
         }
         if model.setupPending {
             return ("Einrichtung", "slider.horizontal.3", .whisper, "Einrichtung in der App fortsetzen.")
         }
-        if !model.keyPresent {
-            return ("Schlüssel fehlt", "key.fill", .orange, "OpenAI-Schlüssel in der App hinterlegen.")
+        if model.prefs.isLocal && !model.speechReady {
+            return ("Modell prüfen", "internaldrive", .orange, "Ein lokales Modell auswählen.")
+        }
+        if !model.speechReady {
+            return ("Schlüssel fehlt", "key.fill", .orange, "Schlüssel für \(model.prefs.providerName) hinterlegen.")
         }
         if !model.hasMic { return ("Zugriff fehlt", "mic.slash.fill", .orange, "Mikrofonzugriff in macOS erlauben.") }
         if !model.microphoneAvailable {
@@ -74,8 +81,9 @@ struct MenuSummary: View {
                 ? "Ein Diktierkürzel aktivieren." : "Tastenkürzel in der App neu zuweisen."
             return ("Kürzel prüfen", "keyboard", .orange, detail)
         }
+        if model.prefs.isLocal { return ("Bereit", "internaldrive", .whisper, "Lokale Erkennung · " + languages) }
         if model.privateMode {
-            return ("Bereit", "lock.fill", .whisper, "Spracherkennung weiterhin über OpenAI.")
+            return ("Bereit", "lock.fill", .whisper, "Spracherkennung über \(model.prefs.providerName).")
         }
         return ("Bereit", "checkmark.circle.fill", .green, languages)
     }

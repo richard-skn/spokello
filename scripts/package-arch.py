@@ -23,14 +23,19 @@ def revision():
     return git("rev-parse", "--verify", "HEAD")
 
 
-def build():
-    cargo = Path("/usr/bin/cargo") if Path("/etc/arch-release").is_file() else Path.home() / ".cargo/bin/cargo"
+def cargo_environment():
     env = dict(os.environ, CARGO_NET_OFFLINE="true", RUSTUP_AUTO_INSTALL="0")
     # Match the Mac release policy, including checkout paths containing spaces.
     maps = [(Path.home(), "~"), (env.get("CARGO_HOME", Path.home() / ".cargo"), "cargo"),
             (env.get("RUSTUP_HOME", Path.home() / ".rustup"), "rustup"), (ROOT, ".")]
     flags = [f"--remap-path-prefix={source}={alias}" for source, alias in maps]
     env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(flags)
+    return env
+
+
+def build():
+    cargo = Path("/usr/bin/cargo") if Path("/etc/arch-release").is_file() else Path.home() / ".cargo/bin/cargo"
+    env = cargo_environment()
     subprocess.run([cargo, "build", "--locked", "--offline", "--release", "--target", TRIPLE,
                     "--target-dir", "target", "-p", "whisperless-arch", "--bin", "whisperless"],
                    cwd=ROOT, env=env, check=True)
@@ -71,6 +76,25 @@ def write_once(path, data):
         file.write(data)
 
 
+def version():
+    manifest = (ROOT / "crates/arch-cli/Cargo.toml").read_text(encoding="utf-8")
+    return re.search(r'^version = "([0-9A-Za-z.+-]+)"$', manifest, re.M)[1]
+
+
+def kit(binary, notices, build_info, arch=True):
+    files = {
+        "bin/whisperless": binary,
+        "bin/whisperless.sha256": checksum("whisperless", binary),
+        "README.md": (ROOT / "docs" / ("ARCH-PAKET.md" if arch else "LINUX.md")).read_bytes(),
+        "Build.txt": build_info,
+        "ThirdPartyNotices.txt": notices,
+    }
+    if arch:
+        for script in ("scripts/check-arch.sh", "scripts/install.sh"):
+            files[script] = (ROOT / script).read_bytes()
+    return files
+
+
 def main():
     if len(sys.argv) != 1:
         raise SystemExit("Aufruf: ./scripts/package-arch.py")
@@ -79,19 +103,11 @@ def main():
     if any(p.is_symlink() for p in [dist, ROOT / "target", ROOT / "target" / TRIPLE,
                                     ROOT / "target" / TRIPLE / "release"]):
         raise SystemExit("Ein Ausgabeverzeichnis ist ein symbolischer Link.")
-    manifest = (ROOT / "crates/arch-cli/Cargo.toml").read_text(encoding="utf-8")
-    version = re.search(r'^version = "([0-9A-Za-z.+-]+)"$', manifest, re.M)[1]
-    folder = f"Whisperless-{version}-Arch-x86_64"
+    number = version()
+    folder = f"Whisperless-{number}-Arch-x86_64"
     binary = build()
-    files = {
-        "bin/whisperless": binary,
-        "bin/whisperless.sha256": checksum("whisperless", binary),
-        "README.md": (ROOT / "docs/ARCH-PAKET.md").read_bytes(),
-        "Build.txt": f"Whisperless {version}\nCommit {rev}\n{TRIPLE}\n".encode(),
-        "ThirdPartyNotices.txt": (ROOT / "target/dependency-notices-arch.txt").read_bytes(),
-        "scripts/check-arch.sh": (ROOT / "scripts/check-arch.sh").read_bytes(),
-        "scripts/install.sh": (ROOT / "scripts/install.sh").read_bytes(),
-    }
+    files = kit(binary, (ROOT / "target/dependency-notices-arch.txt").read_bytes(),
+                f"Whisperless {number}\nCommit {rev}\n{TRIPLE}\n".encode())
     bundle = pack(folder, files)
     if revision() != rev:
         raise SystemExit("Git-Stand während des Builds verändert.")

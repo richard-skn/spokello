@@ -97,18 +97,24 @@ private struct ProcessingChoice: View {
     var body: some View {
         PreferenceRow(
             "Verarbeitung",
-            model.prefs.live
-                ? "OpenAI erkennt Wörter schon beim Sprechen. Du wartest oft kürzer. Eingefügt wird erst am Ende."
-                : "Die Aufnahme geht erst am Ende an OpenAI. Bis dahin kannst du sie mit Esc verwerfen.",
+            model.prefs.isLocal
+                ? "Die Spracherkennung läuft nach dem Loslassen auf diesem Mac."
+                : model.prefs.liveEnabled
+                    ? "OpenAI empfängt Audio sofort und zeigt vorläufige Wörter. Erst das fertige Diktat wird formatiert und eingefügt."
+                    : "Die Aufnahme geht erst am Ende an \(model.prefs.providerName). Bis dahin verwirfst du sie mit Esc.",
             icon: "waveform"
         ) {
-            Picker("Verarbeitung", selection: $model.prefs.live) {
-                Text("Nach dem Diktat").tag(false)
-                Text("Live").tag(true)
-            }.pickerStyle(.segmented).labelsHidden().frame(width: 234)
-                .disabled(model.busy || model.keyBusy)
+            if model.prefs.supportsLive {
+                Picker("Verarbeitung", selection: $model.prefs.live) {
+                    Text("Nach dem Diktat").tag(false)
+                    Text("Live").tag(true)
+                }.pickerStyle(.segmented).labelsHidden().frame(width: 234)
+                    .disabled(model.busy || model.keyBusy)
+            } else {
+                Text("Nach dem Diktat").font(.callout).help("Live ist in Whisperless mit OpenAI verfügbar.")
+            }
         }
-        if model.prefs.live {
+        if model.prefs.liveEnabled {
             DisclosureGroup("Live-Tempo · \(model.prefs.liveTempo.name)") {
                 HStack {
                     Text(model.prefs.liveTempo.detail)
@@ -137,6 +143,19 @@ struct LanguageControl: View {
     private func name(_ code: String) -> String {
         Locale(identifier: "de").localizedString(forLanguageCode: code) ?? code
     }
+    private var languageHint: String {
+        let prefs = model.prefs
+        if !prefs.languages.isEmpty && prefs.usesAutomaticLanguage {
+            if prefs.languages.count > 1 {
+                return "Dieses Modell erkennt die Sprache automatisch. Wähle genau eine Sprache, um sie vorzugeben."
+            }
+            if prefs.isLocal {
+                return "Lokales Whisper unterstützt dieses Kürzel nicht und erkennt die Sprache automatisch."
+            }
+            return "Dieses Sprachkürzel wird nicht übermittelt. Die Sprache wird automatisch erkannt."
+        }
+        return prefs.languages.count > 2 ? prefs.languages.map(name).joined(separator: " · ") : ""
+    }
     private func toggle(_ code: String) {
         if model.prefs.languages.contains(code) {
             model.prefs.languages.removeAll { $0 == code }
@@ -148,7 +167,7 @@ struct LanguageControl: View {
         VStack(spacing: 0) {
             PreferenceRow(
                 "Sprachen",
-                model.prefs.languages.count > 2 ? model.prefs.languages.map(name).joined(separator: " · ") : "",
+                languageHint,
                 icon: "globe"
             ) {
                 Menu {
@@ -299,7 +318,7 @@ struct ProbeControl: View {
 
     private var listening: Bool { model.active?.probe == true && model.phase == .listening }
     private var processing: Bool { model.active?.probe == true && model.phase == .processing }
-    private var ready: Bool { model.keyPresent && model.hasMic && model.microphoneAvailable }
+    private var ready: Bool { model.speechReady && model.hasMic && model.microphoneAvailable }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
@@ -327,17 +346,19 @@ struct ProbeControl: View {
                 }
             }
             HelpLine(
-                model.prefs.live
-                    ? "Kostenpflichtige Erkennung ab dem Start über OpenAI. Die Probe bleibt aus dem Verlauf."
-                    : "Kostenpflichtige Erkennung nach dem Loslassen über OpenAI. Die Probe bleibt aus dem Verlauf.",
+                model.prefs.isLocal
+                    ? "Lokale Probe auf diesem Mac, ohne Übertragung und ohne Verlauf."
+                    : model.prefs.liveEnabled
+                        ? "Kostenpflichtige Erkennung ab dem Start über OpenAI. Die Probe bleibt aus dem Verlauf."
+                        : "Erkennung nach dem Loslassen über \(model.prefs.providerName). \(model.prefs.supportsLive || !model.textProcessingEnabled ? "" : "Text an OpenAI. ")Kostenpflichtig, ohne Verlauf.",
                 icon: "lock")
         }
         .padding(16)
     }
 
     @ViewBuilder private var action: some View {
-        if !model.keyPresent {
-            Button("Schlüssel einrichten") {
+        if !model.speechReady {
+            Button(model.prefs.isLocal ? "Modell wählen" : "Schlüssel einrichten") {
                 if model.setup { model.goToStep(2) } else { model.navigate(.account) }
             }.buttonStyle(PrimaryButton()).disabled(model.busy || model.keyBusy)
         } else if !ready && model.setup {
@@ -372,7 +393,8 @@ struct ProbeControl: View {
 
     private func start() {
         guard !model.busy else { return }
-        model.startTaking(key: model.prefs.shortcuts[0], test: true)
+        model.startTaking(
+            key: model.prefs.advancedModes ? model.prefs.shortcuts[0] : model.prefs.standardKey, test: true)
         pressedJob = model.active?.job
     }
 
@@ -398,12 +420,14 @@ struct ProbeControl: View {
                 Text(text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 if !result.string("warning").isEmpty {
                     HelpLine(result.string("warning"), icon: "exclamationmark.triangle")
+                } else if !result.string("rewriteWarning").isEmpty {
+                    HelpLine("Ausgangstext verwendet. " + result.string("rewriteWarning"), icon: "info.circle")
                 }
                 DisclosureGroup("Details") {
                     VStack(alignment: .leading, spacing: 6) {
                         ProbeTiming(result: result)
                         let models = [
-                            result.string("model"), result.string("mode") == "raw" ? "" : result.string("textModel"),
+                            result.string("model"), result["rewriteMs"] is NSNumber ? result.string("textModel") : "",
                         ]
                         .filter { !$0.isEmpty }
                         if !models.isEmpty {

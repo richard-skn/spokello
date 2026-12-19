@@ -91,7 +91,7 @@ fn marker(words: &[&str], i: usize) -> Option<Mark> {
             return None;
         }
         let n = usize::from(word.as_bytes()[0] - b'0');
-        if n == 1 && i > 0 && !previous.ends_with(':') {
+        if n == 1 && i > 0 && !previous.ends_with([':', '.', '?', '!']) {
             return None;
         }
         (Kind::Digit, n)
@@ -176,8 +176,10 @@ fn spoken_list(words: &[&str]) -> Option<String> {
         }
         output.push_str("\n\n");
     }
+    let last = items.last()?.body;
+    let tail = last + list_end(&words[last..]);
     for (i, item) in items.iter().enumerate() {
-        let end = items.get(i + 1).map_or(words.len(), |next| next.start);
+        let end = items.get(i + 1).map_or(tail, |next| next.start);
         let phrase = &words[item.body..end];
         if matches!(item.kind, Kind::Letter) && words[item.body - 1].len() == 1 && phrase.len() < 2
         {
@@ -203,6 +205,10 @@ fn spoken_list(words: &[&str]) -> Option<String> {
         }
         output.push_str(&text);
     }
+    if tail < words.len() {
+        output.push_str("\n\n");
+        output.push_str(&words[tail..].join(" "));
+    }
     Some(output)
 }
 
@@ -212,12 +218,231 @@ fn ends_sentence(word: &str) -> bool {
         && !bare(word).ends_with(char::is_numeric)
         && !matches!(
             word,
-            "Dr." | "Prof." | "z.B." | "Nr." | "bzw." | "ca." | "bspw." | "ggf."
+            "Dr."
+                | "Prof."
+                | "z.B."
+                | "Nr."
+                | "bzw."
+                | "ca."
+                | "bspw."
+                | "ggf."
+                | "inkl."
+                | "zzgl."
+                | "Mio."
+                | "Abs."
+                | "Std."
+                | "Min."
         )
 }
 
-fn paragraph_breaks(words: &[&str]) -> Option<String> {
-    if words.len() < 20 {
+// A shared constraint or sign-off belongs outside the final item.
+fn list_end(words: &[&str]) -> usize {
+    words
+        .windows(2)
+        .position(|pair| {
+            ends_sentence(pair[0])
+                && matches!(
+                    pair[1],
+                    "Wichtig" | "Wichtig:" | "Dabei" | "Insgesamt" | "Abschließend" | "Danke"
+                )
+        })
+        .map_or(words.len(), |i| i + 1)
+}
+
+fn announced_list(words: &[&str]) -> Option<String> {
+    let (start, count) = words.iter().enumerate().find_map(|(i, word)| {
+        if !word.ends_with([':', '.']) {
+            return None;
+        }
+        let noun = bare(word).to_lowercase();
+        if noun == "folgendes" {
+            return Some((i + 1, None));
+        }
+        if !matches!(
+            noun.as_str(),
+            "aufgaben"
+                | "wünsche"
+                | "schritte"
+                | "punkte"
+                | "fragen"
+                | "änderungen"
+                | "anforderungen"
+                | "dinge"
+                | "verbesserungen"
+                | "ziele"
+                | "ideen"
+        ) {
+            return None;
+        }
+        let previous = words[..i].last().copied().unwrap_or("").to_lowercase();
+        let count = NUMBERS
+            .iter()
+            .position(|&n| n == previous)
+            .map(|n| n + 1)
+            .or_else(|| previous.parse::<usize>().ok());
+        (count.is_some_and(|n| (2..=10).contains(&n))
+            || (count.is_none() && (word.ends_with(':') || previous == "folgende")))
+            .then_some((i + 1, count))
+    })?;
+    let end = start + list_end(&words[start..]);
+    let mut parts = Vec::new();
+    let mut from = start;
+    for i in start..end {
+        if i + 1 == end
+            || words[i].ends_with(';')
+            || (ends_sentence(words[i]) && words[i + 1].starts_with(char::is_uppercase))
+        {
+            parts.push(&words[from..=i]);
+            from = i + 1;
+        }
+    }
+    if parts.len() == 1 {
+        // A comma or "und" alone often connects objects of a single task.
+        parts.clear();
+        from = start;
+        for i in start..end {
+            let conjunction = matches!(words[i], "und" | "sowie");
+            if conjunction || words[i].ends_with(',') || i + 1 == end {
+                parts.push(&words[from..i + usize::from(!conjunction)]);
+                from = i + 1;
+            }
+        }
+        if matches!(words[end - 1], "und" | "sowie") || words[end - 1].ends_with(',') {
+            return None;
+        }
+        let actions = parts.iter().all(|part| {
+            let Some(last) = part.last() else {
+                return false;
+            };
+            let verb = bare(last);
+            !matches!(
+                part[0],
+                "ob" | "wie" | "wenn" | "dass" | "falls" | "weil" | "oder"
+            ) && verb.starts_with(char::is_lowercase)
+                && ["en", "eln", "ern"]
+                    .iter()
+                    .any(|suffix| verb.ends_with(suffix))
+        });
+        let wishes = count.is_some()
+            && bare(words[start - 1]).eq_ignore_ascii_case("Wünsche")
+            && parts.iter().all(|part| {
+                part.first().is_some_and(|s| {
+                    matches!(
+                        s.to_lowercase().as_str(),
+                        "ein" | "eine" | "einen" | "mehr" | "weniger"
+                    )
+                }) && !part.iter().any(|s| s.contains(char::is_numeric))
+            });
+        if !actions && !wishes {
+            return None;
+        }
+    }
+    if parts.len() < 2
+        || count.is_some_and(|n| n != parts.len())
+        || parts.iter().any(|part| part.len() < 2)
+    {
+        return None;
+    }
+    let mut output = words[..start].join(" ");
+    output.push('\n');
+    for part in parts {
+        output.push_str("\n- ");
+        output.push_str(part.join(" ").trim_end_matches([',', ';']));
+    }
+    if end < words.len() {
+        output.push_str("\n\n");
+        output.push_str(&words[end..].join(" "));
+    }
+    Some(output)
+}
+
+// With no introduction or numbering, require a run of at least three complete,
+// parallel requirements or requests. Adjacent declarative sentences are prose.
+fn parallel_requests(words: &[&str], inline: bool) -> Option<String> {
+    if words.len() < 9 {
+        return None;
+    }
+    let mut run = Vec::new();
+    let mut imperative = false;
+    let mut start = 0;
+    let mut offset = 0;
+    for sentence in words.split_inclusive(|word| ends_sentence(word)) {
+        let first = sentence[0];
+        let request = matches!(
+            first,
+            "Prüfe"
+                | "Teste"
+                | "Vergleiche"
+                | "Erstelle"
+                | "Ergänze"
+                | "Verbessere"
+                | "Entferne"
+                | "Überprüfe"
+                | "Dokumentiere"
+                | "Erkläre"
+                | "Zeige"
+                | "Beschreibe"
+                | "Aktualisiere"
+                | "Behalte"
+                | "Erhalte"
+                | "Optimiere"
+                | "Analysiere"
+        );
+        let requirement = matches!(first, "Die" | "Das" | "Der" | "Ein" | "Eine")
+            && sentence.iter().skip(2).take(4).any(|&w| {
+                matches!(
+                    w,
+                    "soll" | "sollen" | "muss" | "müssen" | "sollte" | "sollten"
+                )
+            });
+        let independent =
+            (request || requirement) && sentence.len() >= 3 && !sentence.last()?.ends_with('?');
+        if !independent || request != imperative {
+            if run.len() >= 3 {
+                break;
+            }
+            run.clear();
+        }
+        if independent {
+            if run.is_empty() {
+                start = offset;
+            }
+            imperative = request;
+            run.push(sentence);
+        }
+        offset += sentence.len();
+    }
+    if run.len() < 3 {
+        return None;
+    }
+    let count: usize = run.iter().map(|part| part.len()).sum();
+    let mut output = words[..start].join(" ");
+    if !output.is_empty() {
+        output.push_str(if inline { " " } else { "\n\n" });
+    }
+    for (index, part) in run.iter().enumerate() {
+        if inline {
+            if index > 0 {
+                output.push_str(" • ");
+            }
+        } else {
+            if index > 0 {
+                output.push('\n');
+            }
+            output.push_str("- ");
+        }
+        output.push_str(&part.join(" "));
+    }
+    if start + count < words.len() {
+        output.push_str(if inline { " " } else { "\n\n" });
+        output.push_str(&words[start + count..].join(" "));
+    }
+    Some(output)
+}
+
+fn paragraph_breaks(words: &[&str], structured: bool) -> Option<String> {
+    let (minimum, group, length) = if structured { (12, 2, 22) } else { (18, 3, 32) };
+    if words.len() < minimum {
         return None;
     }
     let mut output = String::new();
@@ -239,9 +464,15 @@ fn paragraph_breaks(words: &[&str]) -> Option<String> {
                 | "Abschließend"
                 | "Ansonsten"
                 | "Zudem"
+                | "Wichtig"
+                | "Wichtig:"
+                | "Allerdings"
+                | "Dabei"
+                | "Deshalb"
+                | "Dazu"
         );
-        if (transition && i + 1 - from >= 6)
-            || (sentences >= 3 && i + 1 - from >= 45 && words.len() > i + 6)
+        if (transition && i + 1 - from >= 6 && words.len() >= i + 4)
+            || (sentences >= group && i + 1 - from >= length && words.len() > i + 6)
         {
             output.push_str(&words[from..=i].join(" "));
             output.push_str("\n\n");
@@ -266,7 +497,18 @@ fn direct_request(words: &[&str]) -> Option<String> {
         || *you != "du"
         || rest.iter().any(|s| {
             s.ends_with(['.', '?', '!', ',', ':'])
-                || matches!(*s, "und" | "oder" | "nicht" | "auch")
+                || matches!(
+                    *s,
+                    "und"
+                        | "oder"
+                        | "nicht"
+                        | "auch"
+                        | "vielleicht"
+                        | "eventuell"
+                        | "überhaupt"
+                        | "falls"
+                        | "wenn"
+                )
         })
     {
         return None;
@@ -283,7 +525,7 @@ fn direct_request(words: &[&str]) -> Option<String> {
         "verbessern" => "Verbessere",
         _ => return None,
     };
-    let object = rest.strip_prefix(&["bitte"]).unwrap_or(rest);
+    let object = rest.strip_prefix(&["bitte"])?;
     if object.is_empty() {
         return None;
     }
@@ -291,7 +533,7 @@ fn direct_request(words: &[&str]) -> Option<String> {
 }
 
 fn plain_prose(text: &str) -> bool {
-    !text.contains(['\n', '\r', '\t', '`'])
+    !text.contains(['\n', '\r', '\t', '`', '"', '„', '“', '»', '«'])
         && !text.contains("://")
         && !crate::wording::code_like(text)
 }
@@ -337,7 +579,22 @@ fn restore_labels(source: &str, words: &[&str]) -> Option<String> {
 }
 
 pub fn format<'a>(text: &'a str, mode: &str, accepted_source: Option<&str>) -> Cow<'a, str> {
-    if !matches!(mode, "prompt" | "corrected") || !plain_prose(text) {
+    // A terminal may host an AI chat. Only separate unmistakable natural-language tasks
+    // on one line, never rewrite a command, normalize line breaks or add shell syntax.
+    if mode == "terminal"
+        && plain_prose(text)
+        && text
+            .chars()
+            .all(|c| c.is_alphanumeric() || " .,:?-".contains(c))
+        && let Some(line) = parallel_requests(&text.split_whitespace().collect::<Vec<_>>(), true)
+    {
+        return line.into();
+    }
+    if !matches!(
+        mode,
+        "prompt" | "corrected" | "standard" | "structured" | "message"
+    ) || !plain_prose(text)
+    {
         return text.into();
     }
     let mut words: Vec<_> = text.split_whitespace().collect();
@@ -364,7 +621,14 @@ pub fn format<'a>(text: &'a str, mode: &str, accepted_source: Option<&str>) -> C
     }
     if let Some(layout) = spoken_list(&words)
         .or_else(|| restore_labels(accepted_source.filter(|_| !echoed)?, &words))
-        .or_else(|| paragraph_breaks(&words))
+        .or_else(|| {
+            if mode == "message" {
+                return None;
+            }
+            announced_list(&words)
+                .or_else(|| parallel_requests(&words, false))
+                .or_else(|| paragraph_breaks(&words, matches!(mode, "structured" | "prompt")))
+        })
     {
         return layout.into();
     }

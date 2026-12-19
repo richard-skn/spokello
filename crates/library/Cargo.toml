@@ -1,10 +1,11 @@
 [package]
 name = "whisperless-library"
-version = "0.1.0-alpha.5"
+version = "0.1.0-alpha.6"
 edition = "2024"
 publish = false
 
 [dependencies]
+whisperless-credentials = { path = "../credentials" }
 libc = "0.2"
 rusqlite = { version = "0.44", features = ["bundled", "functions"] }
 serde = { version = "1", features = ["derive"] }

@@ -75,7 +75,10 @@ struct SetupArtwork: View {
         Group {
             switch step {
             case 1: symbol("mic.fill", badge: model.permissionsReady ? "checkmark" : "text.cursor")
-            case 2: symbol("key.fill", badge: model.keyPresent ? "checkmark" : "lock.fill")
+            case 2:
+                symbol(
+                    model.prefs.isLocal ? "internaldrive.fill" : "key.fill",
+                    badge: model.speechReady ? "checkmark" : "lock.fill")
             case 3: WhisperMark(size: 74)
             default: menu
             }

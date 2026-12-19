@@ -27,6 +27,17 @@ struct GeneralPage: View {
             }
             PanelGroup("Einfügen") {
                 PreferenceRow(
+                    "Einfügefenster anzeigen",
+                    model.prefs.showInsertionPanel
+                        ? "Öffnet die Zielauswahl, wenn das Feld fehlt oder das Einfügen unklar bleibt."
+                        : "Ohne eindeutige Bestätigung bleibt das Diktat still in der Menüleiste.",
+                    icon: "text.bubble"
+                ) {
+                    Toggle("Einfügefenster anzeigen", isOn: $model.prefs.showInsertionPanel)
+                        .toggleStyle(.switch).controlSize(.small).labelsHidden()
+                }
+                FineLine()
+                PreferenceRow(
                     "Unsichere Korrekturen prüfen",
                     model.prefs.reviewCorrections
                         ? "Bei Zweifeln kannst du die Korrektur vor dem Einfügen prüfen."
@@ -172,8 +183,27 @@ struct PrivacyPage: View {
     }
 
     private func toggle(_ title: String, _ key: String) -> some View {
-        Toggle(title, isOn: Binding(get: { model.settings.flag(key) }, set: { model.storage(key, $0) }))
-            .labelsHidden().toggleStyle(.switch).controlSize(.small)
+        Toggle(
+            title,
+            isOn: Binding(
+                get: { model.settings.flag(key) },
+                set: { enabled in
+                    if key == "privateMode", enabled, model.meeting.hasUnsavedContent {
+                        let draft = model.meeting.draftID
+                        action = PendingDeletion(
+                            title: "Meeting verwerfen und Privatmodus aktivieren?",
+                            message: "Ungesicherter Ton und alle Einträge dieses Meetings gehen verloren.",
+                            label: "Verwerfen und aktivieren"
+                        ) {
+                            guard draft == model.meeting.draftID else { return }
+                            model.storage(key, true, discardMeeting: draft)
+                        }
+                    } else {
+                        model.storage(key, enabled)
+                    }
+                })
+        )
+        .labelsHidden().toggleStyle(.switch).controlSize(.small)
     }
     private func clear(_ job: String, _ title: String, _ details: String) -> some View {
         Button(title + " …", role: .destructive) {
@@ -204,13 +234,17 @@ struct PrivacyPage: View {
             }
             VStack(alignment: .leading, spacing: 10) {
                 HelpLine(
-                    "Die Spracherkennung läuft auch im Privatmodus über OpenAI. Die lokale Datenbank ist durch macOS-Dateirechte geschützt und hat keine eigene Verschlüsselung.",
+                    model.prefs.isLocal
+                        ? "Lokale Modelle verarbeiten die Sprache auf diesem Mac. Die lokale Datenbank ist durch macOS-Dateirechte geschützt und hat keine eigene Verschlüsselung."
+                        : "Die Spracherkennung läuft auch im Privatmodus über \(model.prefs.providerName). Die lokale Datenbank ist durch macOS-Dateirechte geschützt und hat keine eigene Verschlüsselung.",
                     icon: "lock")
-                Link(
-                    "Datenverarbeitung bei OpenAI ↗",
-                    destination: URL(string: "https://developers.openai.com/api/docs/guides/your-data")!
-                )
-                .font(.callout)
+                if !model.prefs.isLocal && model.textProcessingEnabled {
+                    Link(
+                        "Datenverarbeitung bei OpenAI ↗",
+                        destination: URL(string: "https://developers.openai.com/api/docs/guides/your-data")!
+                    )
+                    .font(.callout)
+                }
             }
             retention
             context
@@ -290,7 +324,7 @@ struct PrivacyPage: View {
         PanelGroup("Erkennung verbessern") {
             PreferenceRow(
                 "Aktuelles Gespräch berücksichtigen",
-                "Nur beim Diktieren. Soweit verfügbar, erhält OpenAI bis zu 480 Zeichen aus dem offenen Kontext. Das kann Text anderer Personen einschließen.",
+                "Bei aktiver OpenAI-Verarbeitung können bis zu 480 Zeichen des offenen Feldes an OpenAI gehen. Das kann Text anderer Personen einschließen.",
                 icon: "bubble.left"
             ) {
                 Toggle(
@@ -309,7 +343,7 @@ struct PrivacyPage: View {
             FineLine()
             PreferenceRow(
                 "Wörterbuch nutzen",
-                "Passende Schreibweisen und Hinweise auch unabhängig vom Gespräch an OpenAI übermitteln.",
+                "Schreibweisen lokal anwenden. Bei aktiver OpenAI-Verarbeitung erhält OpenAI auch passende Begriffe und Hinweise.",
                 icon: "book.closed"
             ) {
                 Toggle("Wörterbuch", isOn: $model.prefs.useDictionary).toggleStyle(.switch).controlSize(.small)
@@ -323,7 +357,37 @@ struct PrivacyPage: View {
             ) {
                 toggle("Aus Diktaten lernen", "learning")
             }
+            FineLine()
+            let available = model.settings.flag("learning") && model.settings.int("historyDays") != 0
+            PreferenceRow(
+                "Korrekturen ohne Projekt vorschlagen",
+                available
+                    ? "Nach fünf Sekunden vergleicht Whisperless dein Diktat im selben Feld. Eine geänderte Schreibweise bleibt bis zum Beenden ein Vorschlag. Nur du kannst sie sichern."
+                    : "Dafür müssen „Aus Diktaten lernen“ und der Textverlauf eingeschaltet sein.",
+                icon: "text.badge.plus"
+            ) {
+                Toggle(
+                    "Korrekturen ohne Projekt vorschlagen",
+                    isOn: Binding(get: { model.prefs.learnPersonalCorrections }, set: personalCorrections)
+                ).toggleStyle(.switch).controlSize(.small).labelsHidden()
+                    .disabled(!available && !model.prefs.learnPersonalCorrections)
+            }
         }.disabled(model.privateMode)
+    }
+
+    private func personalCorrections(_ enabled: Bool) {
+        guard !model.busy, !model.isLocked, !model.closing, !model.privateMode else { return }
+        guard !enabled || (model.settings.flag("learning") && model.settings.int("historyDays") != 0) else { return }
+        if !enabled {
+            model.observing?.stopObserving()
+            model.observing = nil
+            model.prefs.learnPersonalCorrections = false
+            model.suggestions.removeAll { $0.value.flag("correction") }
+        }
+        do {
+            try Core.call("suggestions", ["discardCorrections": true])
+            if enabled { model.prefs.learnPersonalCorrections = true }
+        } catch { model.showError(error) }
     }
 
     private var apps: some View {

@@ -1,5 +1,7 @@
 //! Local safeguards used before a request and before automatic insertion.
 
+use std::collections::{HashMap, HashSet};
+
 pub const HZ: usize = 24_000;
 pub const MAX_SAMPLES: usize = HZ * 60 * 8;
 
@@ -63,7 +65,11 @@ pub fn safe_excerpt(input: &str) -> String {
             let unusual = s.split_whitespace().any(|w| {
                 w.chars().count() > 44 || w.bytes().filter(|b| b.is_ascii_digit()).count() >= 7
             });
-            (!s.is_empty() && !unusual && !sensitive.iter().any(|k| lower.contains(k))).then_some(s)
+            (!s.is_empty()
+                && !unusual
+                && !whisperless_credentials::sensitive(s)
+                && !sensitive.iter().any(|k| lower.contains(k)))
+            .then_some(s)
         })
         .collect();
     lines.reverse();
@@ -391,6 +397,19 @@ fn moved_negation(source: &str, result: &str) -> bool {
             .any(|pair| pair == (a, action))
 }
 
+fn weekday(word: &str) -> Option<u8> {
+    Some(match word {
+        "montag" | "monday" => 1,
+        "dienstag" | "tuesday" => 2,
+        "mittwoch" | "wednesday" => 3,
+        "donnerstag" | "thursday" => 4,
+        "freitag" | "friday" => 5,
+        "samstag" | "sonnabend" | "saturday" => 6,
+        "sonntag" | "sunday" => 7,
+        _ => return None,
+    })
+}
+
 // Only collapse an explicit change of day such as "Montag, nein, doch am Freitag".
 // In "Montag und Freitag" the second date is an additional commitment.
 fn weekdays(text: &str) -> Vec<u8> {
@@ -401,20 +420,11 @@ fn weekdays(text: &str) -> Vec<u8> {
         .split(|c: char| !c.is_alphanumeric())
         .filter(|s| !s.is_empty())
     {
-        let day = match word {
-            "montag" | "monday" => 1,
-            "dienstag" | "tuesday" => 2,
-            "mittwoch" | "wednesday" => 3,
-            "donnerstag" | "thursday" => 4,
-            "freitag" | "friday" => 5,
-            "samstag" | "sonnabend" | "saturday" => 6,
-            "sonntag" | "sunday" => 7,
-            _ => {
-                revising = (just_named && word == "nein")
-                    || (revising && matches!(word, "am" | "auf" | "doch" | "lieber"));
-                just_named = false;
-                continue;
-            }
+        let Some(day) = weekday(word) else {
+            revising = (just_named && word == "nein")
+                || (revising && matches!(word, "am" | "auf" | "doch" | "lieber"));
+            just_named = false;
+            continue;
         };
         if revising {
             days.pop();
@@ -509,7 +519,7 @@ fn without_list_markers<'a>(text: &'a str, other: &str) -> std::borrow::Cow<'a, 
 }
 
 fn missing_name(original: &str, lower: &str, refined: &str, keywords: &[String]) -> bool {
-    use std::{cell::LazyCell, collections::HashSet};
+    use std::cell::LazyCell;
 
     let includes = |text: &str, term: &str| {
         text.match_indices(term).any(|(start, _)| {
@@ -554,6 +564,168 @@ fn missing_name(original: &str, lower: &str, refined: &str, keywords: &[String])
     false
 }
 
+fn lost_question(source: &str, result: &str, mode: &str) -> bool {
+    let source = ["ähm, ", "äh, ", "ähm ", "äh "]
+        .iter()
+        .find_map(|prefix| source.strip_prefix(prefix))
+        .unwrap_or(source);
+    let questions = source.matches('?').count();
+    if mode == "prompt"
+        && questions <= 1
+        && (source.starts_with("kannst du bitte ") || source.starts_with("könntest du bitte "))
+    {
+        return false;
+    }
+    if questions > 0 {
+        return result.matches('?').count() < questions;
+    }
+    // Speech recognition can omit the final question mark.
+    if source.ends_with(['.', '!']) {
+        return false;
+    }
+    let asks = |text: &str| {
+        [
+            "wer ",
+            "was ",
+            "wie ",
+            "wo ",
+            "wann ",
+            "warum ",
+            "weshalb ",
+            "wieso ",
+            "welche ",
+            "welches ",
+            "welcher ",
+            "kannst du ",
+            "könntest du ",
+            "hast du ",
+            "können wir ",
+            "sollen wir ",
+            "soll ich ",
+            "kann ich ",
+            "ist es ",
+        ]
+        .iter()
+        .any(|intro| text.starts_with(intro))
+    };
+    asks(source) && !result.contains('?') && !asks(result)
+}
+
+// Compare content in both directions. Keep qualifiers and consequential actions
+// even in short phrases, but tolerate ordinary changes in inflection and phrasing.
+fn content(text: &str) -> (HashMap<&str, usize>, HashSet<&str>) {
+    let mut protected = HashMap::new();
+    let mut terms = HashSet::new();
+    let mut previous = "";
+    for word in text
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|s| !s.is_empty())
+    {
+        if previous == word {
+            continue;
+        }
+        previous = word;
+        let key = match word {
+            "ich" | "dir" | "mir" | "wir" | "sie" | "ihr" | "uns" | "dich" | "mich" | "der"
+            | "die" | "das" | "den" | "dem" | "des" | "ein" | "eine" | "einer" | "einen"
+            | "einem" | "bitte" | "äh" | "ähm" | "ähhm" | "mal" | "also" | "quasi"
+            | "sozusagen" | "halt" | "und" | "sowie" | "für" | "mit" | "auf" | "von" | "dass"
+            | "ist" | "sind" | "wird" | "werden" | "habe" | "haben" | "kannst" | "könntest"
+            | "kann" | "können" | "nicht" | "kein" | "keine" | "keinen" | "keinesfalls"
+            | "doch" | "nein" | "jeweils" | "frau" | "herr" | "minus" | "uhr" | "punkt"
+            | "erstens" | "zweitens" | "drittens" | "viertens" | "fünftens" | "sechstens"
+            | "siebtens" | "achtens" | "neuntens" | "zehntens" | "stichpunkt" | "spiegelstrich"
+            | "aufzählungspunkt" => continue,
+            "nur" | "ausschließlich" | "ausschliesslich" => "nur",
+            "falls" | "wenn" => "wenn",
+            "vielleicht" | "eventuell" | "möglicherweise" => "vielleicht",
+            "könnte" | "könnten" | "würde" | "würden" | "wäre" | "wären" | "fände"
+            | "vorschlag" | "vorschlagen" | "schlage" => "vorschlag",
+            "bevor" | "nachdem" | "sobald" | "solange" | "außer" | "erst" | "höchstens"
+            | "mindestens" | "spätestens" | "frühestens" | "heute" | "morgen" | "gestern"
+            | "später" | "sofort" | "optional" | "lokal" | "öffentlich" | "privat"
+            | "automatisch" | "manuell" | "intern" | "extern" => word,
+            "prüfen" | "prüfe" | "überprüfen" | "überprüfe" | "kontrolliere" | "kontrollieren" => {
+                "prüfen"
+            }
+            "löschen" | "lösche" | "gelöscht" | "entfernen" | "entferne" | "entfernt" => {
+                "löschen"
+            }
+            "senden" | "sende" | "gesendet" | "absenden" | "versenden" | "versende"
+            | "schicken" | "schicke" | "abschicken" | "abgeschickt" | "verschicken"
+            | "verschickt" => "senden",
+            "speichern" | "speichere" | "gespeichert" => "speichern",
+            "veröffentlichen" | "veröffentliche" | "veröffentlicht" => "veröffentlichen",
+            "öffnen" | "öffne" | "geöffnet" => "öffnen",
+            "schließen" | "schließe" | "geschlossen" => "schließen",
+            "testen" | "teste" | "getestet" => "testen",
+            "pushen" | "push" => "pushen",
+            "nachricht" | "mitteilung" => "nachricht",
+            _ => "",
+        };
+        if !key.is_empty() {
+            *protected.entry(key).or_default() += 1;
+            continue;
+        }
+        if word.len() < 3
+            || word.starts_with(char::is_numeric)
+            || small_number(word).is_some()
+            || month(word).is_some()
+            || weekday(word).is_some()
+            || amount_unit(word).is_some()
+        {
+            continue;
+        }
+        let stem = word
+            .strip_suffix("en")
+            .or_else(|| word.strip_suffix('e'))
+            .unwrap_or(word);
+        terms.insert(stem);
+    }
+    (protected, terms)
+}
+
+// Permit a single corrected letter in longer words. Avoid pairwise fuzzy matching.
+fn spelling_variant(a: &str, b: &str) -> bool {
+    if a.chars().take(5).count() < 5 || b.chars().take(5).count() < 5 {
+        return false;
+    }
+    let (mut a, mut b) = (a.chars(), b.chars());
+    loop {
+        let pair = (a.next(), b.next());
+        if pair.0.is_none() || pair.0 != pair.1 {
+            return a.as_str() == b.as_str()
+                || pair
+                    .0
+                    .is_some_and(|c| b.as_str().strip_prefix(c) == Some(a.as_str()))
+                || pair
+                    .1
+                    .is_some_and(|c| a.as_str().strip_prefix(c) == Some(b.as_str()));
+        }
+    }
+}
+
+fn changed_content(source: &str, result: &str) -> bool {
+    let (keys, before) = content(source);
+    let (new_keys, after) = content(result);
+    if keys != new_keys {
+        return true;
+    }
+    let shared = before.intersection(&after).count();
+    let missing = before.len() - shared;
+    let added = after.len() - shared;
+    if missing == 1 && added == 1 && (shared >= 2 || !keys.is_empty()) {
+        return !spelling_variant(
+            before.difference(&after).next().unwrap(),
+            after.difference(&before).next().unwrap(),
+        );
+    }
+    (missing > 0 && added == 0)
+        || (added >= 2 && missing == 0)
+        || (missing >= 2 && added >= 2)
+        || missing.max(added) >= 3
+}
+
 /// A hint for manual review, not proof of semantic equivalence.
 pub fn review_reason(
     original: &str,
@@ -566,6 +738,17 @@ pub fn review_reason(
     }
     if original == refined {
         return None;
+    }
+    if mode == "terminal"
+        || crate::wording::code_like(original)
+        || crate::wording::code_like(refined)
+        || original
+            .split('`')
+            .skip(1)
+            .step_by(2)
+            .ne(refined.split('`').skip(1).step_by(2))
+    {
+        return Some("Code oder Terminaltext könnte sich verändert haben. Bitte prüfe das Diktat.");
     }
     let lower = original.to_lowercase();
     let refined = refined.to_lowercase();
@@ -602,6 +785,13 @@ pub fn review_reason(
     if days != new_days {
         return Some("Ein Wochentag könnte sich verändert haben. Bitte prüfe das Diktat.");
     }
-    (!before.is_empty() && amount_units(&original) != amount_units(&refined))
-        .then_some("Bitte prüfe die Währung oder Prozentangabe im Diktat.")
+    if !before.is_empty() && amount_units(&original) != amount_units(&refined) {
+        return Some("Bitte prüfe die Währung oder Prozentangabe im Diktat.");
+    }
+    if lost_question(&source, &result, mode) {
+        return Some("Eine Frage könnte verloren gegangen sein. Bitte prüfe das Diktat.");
+    }
+    changed_content(&source, &result).then_some(
+        "Eine Aufgabe oder Bedingung könnte sich verändert haben. Bitte prüfe das Diktat.",
+    )
 }

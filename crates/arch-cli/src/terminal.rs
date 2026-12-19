@@ -91,15 +91,15 @@ impl Drop for Hidden {
     }
 }
 
-pub fn key() -> Result<Zeroizing<String>> {
+pub fn key(model: &str) -> Result<Zeroizing<String>> {
     let tty = open()?;
     system::watch_signals(true)?;
-    let key = read_key(tty);
+    let key = read_key(tty, model);
     system::watch_signals(false)?;
     key
 }
 
-pub fn read_key(tty: File) -> Result<Zeroizing<String>> {
+pub fn read_key(tty: File, model: &str) -> Result<Zeroizing<String>> {
     let fd = tty.as_raw_fd();
     let mut settings = std::mem::MaybeUninit::uninit();
     // SAFETY: tcgetattr initializes settings on success.
@@ -116,9 +116,13 @@ pub fn read_key(tty: File) -> Result<Zeroizing<String>> {
     if unsafe { libc::tcsetattr(fd, libc::TCSAFLUSH, &settings) } != 0 {
         return Err(TTY.into());
     }
+    if model.starts_with("elevenlabs/") {
+        writeln!(restore.0, "Vor dem Speichern ruft Whisperless nur die ElevenLabs-Modellliste ab. Erst ein kostenpflichtiges Diktat prüft die Gültigkeit des Schlüssels für Scribe. Mit Escape abbrechen.")
+            .map_err(|_| TTY)?;
+    }
     write!(
         restore.0,
-        "OpenAI-Schlüssel (unsichtbar, Eingabetaste zum Prüfen): "
+        "API-Schlüssel für {model} (unsichtbar, Eingabetaste zum Prüfen und Speichern): "
     )
     .map_err(|_| TTY)?;
     let mut value = Zeroizing::new(String::with_capacity(512));

@@ -114,7 +114,7 @@ impl Runtime {
     // The compositor can schedule release or cancel before the start process.
     fn stop_marker(&self, mode: &str, write: bool) -> Result<bool> {
         const TAG: &[u8] = b"whisperless-release-v1\n";
-        if !matches!(mode, "raw" | "corrected" | "prompt" | "cancel") {
+        if mode != "cancel" && !crate::valid_mode(mode) {
             return Err(SOCKET.into());
         }
         let path = self.socket.with_file_name(format!(".release-{mode}"));

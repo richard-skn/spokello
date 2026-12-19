@@ -1,0 +1,13 @@
+<resources>
+    <color name="page">#F8F8F9</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="edge">#E2E1E5</color>
+    <color name="ink">#18181B</color>
+    <color name="inverse">#FFFFFF</color>
+    <color name="support">#56555C</color>
+    <color name="whisper">#6244A8</color>
+    <style name="BaseTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>

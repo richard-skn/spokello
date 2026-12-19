@@ -36,15 +36,17 @@ struct SetupView: View {
         model.busy || model.keyBusy || model.editingKey != nil || (step == 2 && editingCredential)
     }
     private var example: Shortcut {
-        let shortcuts = model.prefs.shortcuts
-        if let id = model.practiceShortcutID, shortcuts.indices.contains(id) { return shortcuts[id] }
-        if shortcuts[1].enabled { return shortcuts[1] }
-        return shortcuts.first { $0.enabled } ?? shortcuts[1]
+        if let id = model.practiceShortcutID, let key = model.prefs.visibleShortcuts.first(where: { $0.id == id }) {
+            return key
+        }
+        return model.prefs.exerciseKey
     }
 
     private var storageHint: String {
         if model.privateMode {
-            return "Keine automatische Ablage. Diktate werden weiterhin von OpenAI verarbeitet."
+            return model.prefs.isLocal
+                ? "Keine automatische Ablage. Deine Diktate bleiben auf diesem Mac."
+                : "Keine automatische Ablage. Diktate werden weiterhin von \(model.prefs.providerName) verarbeitet."
         }
         let history: String
         switch model.settings.int("historyDays") {
@@ -160,16 +162,26 @@ struct SetupView: View {
             }
         case 2:
             title(
-                "Mit OpenAI verbinden",
-                model.prefs.live
-                    ? "Im Live-Modus erhält OpenAI deine Stimme schon beim Sprechen. Die Kosten hängen vom Modell ab."
-                    : "Deine Aufnahme geht nach dem Diktat an OpenAI. Die Kosten hängen vom Modell ab.")
-            AccessPanel(editingCredential: $editingCredential).id(model.keyFieldID)
-            SetupOptions(name: "Modelle wählen") {
-                ModelSelection()
-                HelpLine(
-                    "Die Prüfung liest die Modell-ID bei OpenAI. Die Erkennung testest du mit einem Probediktat.",
-                    icon: "lock.shield")
+                "Spracherkennung wählen",
+                model.prefs.isLocal
+                    ? "Lade einmal ein Modell. Danach kannst du auch ohne Internet diktieren."
+                    : model.prefs.liveEnabled
+                        ? "Im Live-Modus erhält OpenAI deine Stimme schon beim Sprechen. Die Kosten hängen vom Modell ab."
+                        : "Deine Aufnahme geht nach dem Diktat an \(model.prefs.providerName). Die Kosten hängen vom Modell ab."
+            )
+            SpeechSourcePicker(editing: editingCredential)
+            if model.prefs.isLocal {
+                LocalModelsPanel(setup: true)
+            } else {
+                PanelGroup { ProviderSelection(editing: editingCredential) }
+                ProviderNotice()
+                AccessPanel(editingCredential: $editingCredential).id(model.keyFieldID)
+                SetupOptions(name: "Modelle wählen") {
+                    ModelSelection(showProvider: false, editing: editingCredential)
+                    HelpLine(
+                        "Die Prüfung läuft ohne Audio. Die Spracherkennung kannst du im nächsten Schritt testen.",
+                        icon: "lock.shield")
+                }
             }
         case 3:
             title("Dein erstes Diktat", "Lies den Satz vor oder sag etwas Eigenes. Der Text bleibt hier im Test.")

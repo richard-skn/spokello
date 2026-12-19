@@ -1,13 +1,17 @@
 //! Speech and text requests for the Whisperless background worker.
-//! The only production destinations are OpenAI HTTPS and WSS endpoints.
+//! Batch endpoints are fixed per provider. Live and text requests stay with OpenAI.
 #![forbid(unsafe_code)]
 
 mod http;
 mod live;
+mod local;
+mod providers;
 
 pub use http::{Session, check_key, rewrite, transcribe};
 pub use live::Live;
+pub use local::{local_language_codes, local_runtime_available, transcribe_local};
 
+use providers::Provider;
 use reqwest::header::HeaderValue;
 use std::time::Duration;
 use tokio::sync::watch;
@@ -17,15 +21,86 @@ const RATE: usize = 24_000;
 const MAX_SAMPLES: usize = RATE * 60 * 8;
 const MAX_RESPONSE: usize = 1024 * 1024;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
-const TIMEOUT: &str = "OpenAI hat nicht rechtzeitig geantwortet. Bitte die Verbindung prüfen.";
-const NETWORK: &str = "Die Verbindung zu OpenAI ist fehlgeschlagen. Bitte das Netzwerk prüfen.";
-const INVALID: &str = "OpenAI hat keine gültige Antwort geliefert.";
+const TIMEOUT: &str =
+    "Der Anbieter hat nicht rechtzeitig geantwortet. Bitte die Verbindung prüfen.";
+const NETWORK: &str = "Die Verbindung zum Anbieter ist fehlgeschlagen. Bitte das Netzwerk prüfen.";
+const INVALID: &str = "Der Anbieter hat keine gültige Antwort geliefert.";
 const MODEL: &str = "Das ausgewählte Modell ist nicht verfügbar oder für dieses Projekt gesperrt.";
 const WRONG_MODEL: &str =
-    "OpenAI hat ein anderes Modell bestätigt. Bitte die Modellauswahl prüfen.";
-const EMPTY: &str = "Keine Sprache erkannt. Bitte das Mikrofon prüfen und erneut diktieren.";
+    "Der Anbieter hat ein anderes Modell bestätigt. Bitte die Modellauswahl prüfen.";
+/// Valid recognition with no words. Other failures must remain retryable for meetings.
+pub const EMPTY: &str = "Keine Sprache erkannt. Bitte das Mikrofon prüfen und erneut diktieren.";
 const TOO_LONG: &str = "Ein Diktat darf höchstens acht Minuten dauern.";
 const CANCELLED: &str = "Das Diktat wurde abgebrochen.";
+
+/// Built-in file models. This is also the complete allowlist for non-OpenAI IDs.
+pub const BATCH_MODELS: &[&str] = &[
+    "gpt-transcribe",
+    "gpt-4o-mini-transcribe",
+    "gpt-4o-transcribe",
+    "whisper-1",
+    "groq/whisper-large-v3-turbo",
+    "groq/whisper-large-v3",
+    "mistral/voxtral-mini-transcribe-3",
+    "mistral/voxtral-small-transcribe-3",
+    "deepgram/nova-3",
+    "elevenlabs/scribe_v3",
+    "elevenlabs/scribe_v2",
+    "xai/grok-voice-transcribe-2.0",
+];
+
+pub const TEXT_MODELS: &[&str] = &["gpt-6-luna", "gpt-6.2-sol", "gpt-6.3-astra"];
+
+/// A model list lookup alone cannot distinguish speech from text capabilities.
+/// Reject known mismatches locally while allowing new dated/personal OpenAI IDs.
+pub fn check_openai_choice(id: &str, text: bool) -> Result<(), String> {
+    validate_model(id)?;
+    // A fine-tune ID declares the base model immediately after the ft: prefix.
+    let base = id
+        .strip_prefix("ft:")
+        .and_then(|tail| tail.split(':').next())
+        .unwrap_or(id);
+    if base.starts_with("gpt-live-transcribe") {
+        return Err("Das Live-Modell wird unter „Audio & Sprache“ ausgewählt.".into());
+    }
+    if base.starts_with("gpt-4o-transcribe-diarize") {
+        return Err(
+            "Dieses Modell benötigt eine gesonderte Sprecherzuordnung. Wähle gpt-transcribe."
+                .into(),
+        );
+    }
+    for &model in BATCH_MODELS {
+        if let Some((_, wire)) = model.split_once('/') {
+            if matches_model(base, wire) {
+                return Err("Dieses Sprachmodell gehört zu einem anderen Anbieter.".into());
+            }
+        } else if text && matches_model(base, model) {
+            return Err("Bitte ein Textmodell für die Korrektur wählen.".into());
+        }
+    }
+    if !text
+        && (TEXT_MODELS.iter().any(|name| matches_model(base, name))
+            || (base.starts_with("gpt-") && !base.contains("transcribe"))
+            || base.starts_with("text-embedding-"))
+    {
+        return Err("Bitte ein Sprachmodell für die Erkennung wählen.".into());
+    }
+    Ok(())
+}
+
+/// Resolve the keychain slot before loading a credential. Never fall back across providers.
+pub fn provider_for_model(model: &str) -> Result<&'static str, String> {
+    if !model.contains('/') {
+        validate_model(model)?;
+        return Ok("openai");
+    }
+    BATCH_MODELS
+        .iter()
+        .find(|&&id| id == model)
+        .and_then(|id| id.split_once('/'))
+        .map(|(provider, _)| provider)
+        .ok_or_else(|| "Unbekannter Anbieter oder ungültiges Sprachmodell.".into())
+}
 
 /// A one-way signal shared by one recording and all its network steps.
 /// Dropping the selected future also closes any outstanding socket.
@@ -85,7 +160,7 @@ struct Hints {
 }
 
 impl Config {
-    fn hints(&self) -> Result<Hints, String> {
+    fn language_codes(&self) -> Result<Vec<String>, String> {
         let mut languages = Vec::new();
         for value in &self.languages {
             let code = value.trim().to_ascii_lowercase();
@@ -98,9 +173,17 @@ impl Config {
                 return Err("Bitte Sprachkürzel wie de oder en wählen.".into());
             }
             if !languages.contains(&code) {
+                if languages.len() == 64 {
+                    return Err("Bitte höchstens 64 Sprachkürzel wählen.".into());
+                }
                 languages.push(code);
             }
         }
+        Ok(languages)
+    }
+
+    fn hints(&self) -> Result<Hints, String> {
+        let languages = self.language_codes()?;
         let mut keywords: Vec<String> = Vec::new();
         for word in self.keywords.iter().map(|s| s.trim()) {
             if !word.is_empty()
@@ -124,18 +207,13 @@ impl Config {
 }
 
 fn auth(key: &str) -> Result<HeaderValue, String> {
-    let key = key.trim();
-    if key.is_empty() || key.len() > 1024 || !key.bytes().all(|b| b.is_ascii_graphic()) {
-        return Err("Bitte einen gültigen OpenAI-API-Schlüssel eingeben.".into());
-    }
-    let bearer = Zeroizing::new(format!("Bearer {key}"));
-    let mut value = HeaderValue::from_str(&bearer).map_err(|_| INVALID)?;
-    value.set_sensitive(true);
-    Ok(value)
+    Provider::OpenAI.auth(key)
 }
 
 fn validate_model(id: &str) -> Result<(), String> {
     if id.len() > 200
+        // A model ID becomes part of the GET path and may also appear in history.
+        || id.split([':', '.']).any(|part| whisperless_credentials::classify(part).is_some())
         || !id.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
         || !id
             .bytes()
@@ -161,19 +239,37 @@ fn matches_model(actual: &str, requested: &str) -> bool {
         })
 }
 
-fn api_error(status: u16, code: Option<&str>) -> String {
+fn api_error(provider: Provider, status: u16, code: Option<&str>) -> String {
+    let name = provider.label();
     match (status, code) {
-        (401, _) | (_, Some("invalid_api_key")) => "OpenAI hat den API-Schlüssel abgelehnt.",
-        (403, _) => "Keine Berechtigung für diesen OpenAI-Zugriff. Bitte die Projekt- und Schlüsselrechte prüfen.",
-        (404, _) | (_, Some("model_not_found")) => MODEL,
-        (408 | 504, _) => TIMEOUT,
-        (413, _) => "Die Aufnahme ist für das gewählte Modell zu groß.",
-        (_, Some("insufficient_quota" | "billing_hard_limit_reached")) => "Das OpenAI-Kontingent ist ausgeschöpft. Bitte die Abrechnung prüfen.",
-        (429, _) | (_, Some("rate_limit_exceeded")) => "OpenAI begrenzt gerade die Anfragen. Bitte kurz warten.",
-        (500..=599, _) => "OpenAI ist vorübergehend nicht verfügbar.",
-        (400 | 422, _) => "OpenAI hat die Anfrage abgelehnt. Bitte Modell, Sprachen und Fachbegriffe prüfen.",
-        _ => INVALID,
-    }.to_owned()
+        (402, _)
+        | (_, Some("insufficient_quota" | "billing_hard_limit_reached" | "quota_exceeded")) => {
+            format!("Das Kontingent bei {name} ist ausgeschöpft. Bitte die Abrechnung prüfen.")
+        }
+        (_, Some("missing_permissions" | "insufficient_permissions")) => {
+            format!("Der Schlüssel hat bei {name} nicht die erforderlichen Rechte.")
+        }
+        (_, Some("workspace_not_found")) => {
+            format!("Prüfe den Arbeitsbereich und den Schlüssel bei {name}.")
+        }
+        (401, _) | (_, Some("invalid_api_key")) => {
+            format!("{name} hat den API-Schlüssel abgelehnt.")
+        }
+        (403, _) => format!(
+            "Keine Berechtigung für diesen Zugriff bei {name}. Bitte die Projekt- und Schlüsselrechte prüfen."
+        ),
+        (404, _) | (_, Some("model_not_found")) => MODEL.into(),
+        (408 | 504, _) => TIMEOUT.into(),
+        (413, _) => "Die Aufnahme ist für das gewählte Modell zu groß.".into(),
+        (429, _) | (_, Some("rate_limit_exceeded")) => {
+            format!("{name} begrenzt gerade die Anfragen. Bitte kurz warten.")
+        }
+        (500..=599, _) => format!("{name} ist vorübergehend nicht verfügbar."),
+        (400 | 422, _) => {
+            format!("{name} hat die Anfrage abgelehnt. Bitte Modell und Sprachhinweise prüfen.")
+        }
+        _ => INVALID.into(),
+    }
 }
 
 fn runtime() -> Result<tokio::runtime::Runtime, String> {

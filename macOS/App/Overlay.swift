@@ -61,7 +61,6 @@ final class VoiceBars: NSView {
     private var phase: CGFloat = 0
     private var working = false
     private var icon: NSImage?
-    private var fieldUncertain = false
     private var pulse: Timer?
     override var isOpaque: Bool { false }
 
@@ -76,7 +75,6 @@ final class VoiceBars: NSView {
     func retarget(_ destination: OverlayDestination, preview: Bool = false) {
         let target = destination.display
         icon = target.icon
-        if case .frontmost = destination { fieldUncertain = true } else { fieldUncertain = false }
         let state = working ? "Verarbeitung" : "Aufnahme"
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
@@ -147,10 +145,10 @@ final class VoiceBars: NSView {
             let motion =
                 reduced ? 0.87 : 0.86 + 0.10 * sin(phase - offset * 0.75) + 0.08 * sin(phase * 1.5 + offset * 1.4)
             let voice = reduced ? 0.42 : meter
-            let peak = progress < 1 ? exp(-pow((x - (progress * 3.4 - 1.16)) / 0.31, 2)) : 0
+            let peak = progress < 1 ? exp(-pow((x - (progress * 2.9 - 1.24)) / 0.31, 2)) : 0
             let h = working ? 3.8 + 8.5 * peak : 3.4 + 2.2 * arch + 36 * voice * motion * arch
             let w = min(h, working ? 3.1 + 0.8 * peak : 3.2 + arch * 0.85 + voice * 1.25)
-            let rect = NSRect(x: bounds.midX - 24 + 7.2 * offset - w / 2, y: bounds.midY - h / 2, width: w, height: h)
+            let rect = NSRect(x: bounds.midX - 21 + 7.2 * offset - w / 2, y: bounds.midY - h / 2, width: w, height: h)
             let bar = NSBezierPath(roundedRect: rect, xRadius: w / 2, yRadius: w / 2)
             bar.lineWidth = strong ? 2.2 : 1.4
             rim.setStroke()
@@ -158,39 +156,7 @@ final class VoiceBars: NSView {
             ink.setFill()
             bar.fill()
         }
-        let nudge = progress < 1 && !fieldUncertain ? 2 * exp(-pow((progress - 0.72) / 0.09, 2)) : 0
-        let x = bounds.midX + 29 + nudge
-        let y = bounds.midY
-        let marker = NSBezierPath()
-        if fieldUncertain {
-            marker.move(to: .init(x: x - 1, y: y + 3))
-            marker.curve(
-                to: .init(x: x + 5, y: y + 3),
-                controlPoint1: .init(x: x - 1, y: y + 6.5), controlPoint2: .init(x: x + 5, y: y + 7))
-            marker.curve(
-                to: .init(x: x + 2, y: y - 1.6),
-                controlPoint1: .init(x: x + 5, y: y + 0.6), controlPoint2: .init(x: x + 2, y: y + 0.6))
-            marker.move(to: .init(x: x + 2, y: y - 5))
-            marker.line(to: .init(x: x + 2, y: y - 5.2))
-        } else {
-            marker.move(to: .init(x: x, y: y + 4.5))
-            marker.line(to: .init(x: x + 4.5, y: y))
-            marker.line(to: .init(x: x, y: y - 4.5))
-        }
-        marker.lineCapStyle = .round
-        marker.lineJoinStyle = .round
-        marker.lineWidth = strong ? 4.5 : 3.5
-        rim.setStroke()
-        marker.stroke()
-        marker.lineWidth = strong ? 2.5 : 2
-        ink.setStroke()
-        marker.stroke()
-        if let icon {
-            let lift = progress < 1 && !fieldUncertain ? 1.5 * exp(-pow((progress - 0.83) / 0.08, 2)) : 0
-            let rect = NSRect(x: bounds.midX + 38, y: y - 16, width: 32, height: 32)
-                .insetBy(dx: -lift, dy: -lift)
-            icon.draw(in: rect)
-        }
+        icon?.draw(in: NSRect(x: bounds.midX + 35, y: bounds.midY - 16, width: 32, height: 32))
         NSGraphicsContext.restoreGraphicsState()
     }
 }

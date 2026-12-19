@@ -45,6 +45,11 @@ ditto -x -k "$package" "$work/installer"
 installer="$work/installer/Whisperless installieren.app"
 [[ -d $installer && ! -L $installer && $(plutil -extract CFBundleIdentifier raw "$installer/Contents/Info.plist") == app.whisperless.installer ]] || stop 'Falscher Installer.'
 codesign --verify --strict --deep "$installer"
+for permission in NSMicrophoneUsageDescription NSAudioCaptureUsageDescription; do
+    if plutil -extract "$permission" raw "$installer/Contents/Info.plist" >/dev/null 2>&1; then
+        stop 'Der Installer darf keine Aufnahmeberechtigung anfordern.'
+    fi
+done
 if diskutil image attach --help >/dev/null 2>&1; then
     diskutil image attach --readOnly --nobrowse --mountPoint "$mountdir" "$image" >/dev/null
 else
@@ -64,6 +69,11 @@ build=$(plutil -extract CFBundleVersion raw "$copy/Contents/Info.plist")
    stop 'Versionsangaben der Mac-App passen nicht zum Quellstand.'
 printf 'Mac-App %s · Build %s\n' "$version" "$build"
 codesign --verify --deep --strict "$copy"
+helper="$copy/Contents/Helpers/whisper-cli"
+[[ -x $helper && ! -L $helper && -s $copy/Contents/Resources/WhisperNotices.txt &&
+   $(lipo -archs "$helper") == arm64 ]] || stop 'Der lokale Sprachdienst oder die Lizenzhinweise fehlen.'
+codesign --verify --strict "$helper"
+[[ $(env -i "$helper" --version) == 'whisper.cpp version: 1.9.6' ]] || stop 'Falscher lokaler Sprachdienst.'
 ./scripts/dependency-report.py --notices
 cmp -s target/dependency-notices.txt "$copy/Contents/Resources/ThirdPartyNotices.txt" ||
     stop 'Die Lizenzhinweise der Rust-Pakete passen nicht zum Build.'
