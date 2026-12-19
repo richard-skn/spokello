@@ -40,6 +40,11 @@ copy="$mountdir/Whisperless.app"
    stop 'Die Finder-Darstellung ist unvollständig.'
 [[ $(plutil -extract CFBundleIdentifier raw "$copy/Contents/Info.plist") == app.whisperless.macos ]] ||
    stop 'Falsche App-Kennung.'
+build=$(plutil -extract CFBundleVersion raw "$copy/Contents/Info.plist")
+[[ $build =~ ^[1-9][0-9]*$ && $build == "$(plutil -extract CFBundleVersion raw macOS/Resources/Info.plist)" &&
+   $(plutil -extract CFBundleShortVersionString raw "$copy/Contents/Info.plist") == "${version%%[-+]*}" ]] ||
+   stop 'Versionsangaben der Mac-App passen nicht zum Quellstand.'
+printf 'Mac-App %s · Build %s\n' "$version" "$build"
 codesign --verify --deep --strict "$copy"
 ./scripts/dependency-report.py --notices
 cmp -s target/dependency-notices.txt "$copy/Contents/Resources/ThirdPartyNotices.txt" ||

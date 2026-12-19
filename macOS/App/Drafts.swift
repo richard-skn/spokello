@@ -23,6 +23,18 @@ struct Draft: Identifiable {
 enum DraftAction { case discard, copy, insert, saveNote, collapse, review }
 
 extension AppModel {
+    var canStartInsertionTest: Bool {
+        granted && !busy && !isLocked && !closing && !keyBusy && !transformBusy && startupError.isEmpty
+            && pending.isEmpty && reviewDraft == nil
+    }
+
+    func startInsertionTest() {
+        refreshPermissions()
+        guard canStartInsertionTest else { return }
+        stopMeter()
+        queueDraft("Whisperless-Test", allowsNote: false, sample: true)
+    }
+
     func queueHistoryDraft(_ item: LocalItem) {
         queueDraft(item.text, sourceID: item.id, project: item.projectID, historyDate: item.time)
     }
@@ -72,7 +84,7 @@ extension AppModel {
     func forgetDraft(_ id: UUID) {
         if pending.first?.id == id {
             stopCandidate()
-            if !busy { overlay.hide() }
+            if phase == .idle { overlay.hide() }
         }
         if reviewDraft?.id == id { reviewDraft = nil }
         pending.removeAll { $0.id == id }
@@ -129,11 +141,13 @@ extension AppModel {
 
     private func offerDestination(_ draft: Draft, hint: String? = nil) {
         let needsAccess = !isolated && currentCandidate == nil && draft.message.isEmpty && !MacTextTarget.trusted
+        let missing =
+            draft.sample
+            ? "Aktiviere die Bedienungshilfen unter „Berechtigungen“ und starte den Test erneut."
+            : "Kopiere den Text oder aktiviere die Bedienungshilfen unter „Berechtigungen“."
         overlay.prompt(
             draft, app: currentCandidate?.appName,
-            hint: needsAccess
-                ? "Kopiere den Text oder aktiviere die Bedienungshilfen unter „Berechtigungen“."
-                : hint)
+            hint: needsAccess ? missing : hint)
     }
 
     func replaceDraft(_ id: UUID, with text: String, chooseTarget: Bool = true) {
@@ -171,9 +185,12 @@ extension AppModel {
     }
 
     func checkChatWrite(_ read: @escaping () -> Bool, completion: @escaping (String?) -> Void) {
+        let start = ContinuousClock.now
         insertionCheck = Task { @MainActor [weak self] in
-            for delay in [55, 110] {
-                do { try await Task.sleep(for: .milliseconds(delay)) } catch { return }
+            // Most editors update within a frame. Keep the two later checks for
+            // slower accessibility trees, measured from the original write.
+            for delay in [16, 55, 165] {
+                do { try await Task.sleep(until: start + .milliseconds(delay), clock: .continuous) } catch { return }
                 guard let self, !Task.isCancelled, !self.isLocked, !self.closing else { return }
                 if read() {
                     self.insertionCheck = nil
@@ -227,11 +244,13 @@ extension AppModel {
                 overlay.prompt(draft, app: nil, hint: error.localizedDescription)
             }
         case .insert:
+            guard !draft.sample || granted else {
+                forgetDraft(draft.id)
+                return
+            }
             guard let target = currentCandidate, target.isCurrent() else {
                 currentCandidate = isolated ? nil : MacTextTarget.capture(emptyOnly: draft.sample)
-                overlay.prompt(
-                    draft, app: currentCandidate?.appName,
-                    hint: "Das Ziel hat sich geändert. Bitte erneut bestätigen.")
+                offerDestination(draft, hint: draft.sample ? nil : "Das Ziel hat sich geändert.")
                 return
             }
             writeOnce(draft.text, to: target, confirmed: true) { [weak self] error in
@@ -242,7 +261,9 @@ extension AppModel {
                 } else {
                     // An explicitly reselected field may belong to a different project.
                     self.forgetDraft(draft.id)
-                    if draft.sample { self.report("Testtext in \(target.appName) eingefügt.") }
+                    if draft.sample {
+                        self.report("Testtext in \(target.appName) eingefügt. Du kannst ihn jetzt entfernen.")
+                    }
                 }
             }
         }

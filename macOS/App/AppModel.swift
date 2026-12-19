@@ -237,6 +237,7 @@ final class AppModel: NSObject, ObservableObject {
                 lastContext = nil
                 projectLinks.removeAll()
                 stopCandidate()
+                for draft in pending where draft.sample { forgetDraft(draft.id) }
             }
             if !busy && editingKey == nil && !shortcutError.isEmpty { installKeys() }
         }

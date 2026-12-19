@@ -531,10 +531,17 @@ private struct UnreadableAttribute: Error {}
 
 extension AXUIElement {
     // Unsupported optional metadata differs from a timeout, denied access or a malformed value.
-    fileprivate func optionalMarker<T>(_ key: String) throws -> T? {
+    fileprivate func optionalMarker<T>(_ key: String, textAreaLabel: Bool = false) throws -> T? {
         var value: CFTypeRef?
         let status = AXUIElementCopyAttributeValue(self, key as CFString, &value)
         if status == .attributeUnsupported || status == .noValue { return nil }
+        // AppKit advertises both of these optional labels on NSTextView even when
+        // unset, then reports kAXErrorFailure. Never relax protection or range checks.
+        if textAreaLabel, status == .failure, value == nil,
+            key == kAXIdentifierAttribute || key == kAXDescriptionAttribute
+        {
+            return nil
+        }
         guard status == .success, let marker = value as? T else { throw UnreadableAttribute() }
         return marker
     }
@@ -563,7 +570,7 @@ extension AXUIElement {
             kAXRoleDescriptionAttribute, kAXIdentifierAttribute, "AXDOMIdentifier",
             kAXPlaceholderValueAttribute, kAXDescriptionAttribute, kAXTitleAttribute,
         ]
-        let hints = try keys.map { try optionalMarker($0) ?? "" }
+        let hints = try keys.map { try optionalMarker($0, textAreaLabel: role == kAXTextAreaRole) ?? "" }
         return TargetPolicy.editorStamp(role: role, subrole: subrole, hints: hints)
     }
 

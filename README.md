@@ -1,4 +1,4 @@
-# Whisperless 0.1.0-alpha.2
+# Whisperless 0.1.0-alpha.3
 
 This source snapshot contains the Mac app and the shared Rust components for this release.
 
@@ -6,4 +6,5 @@ This source snapshot contains the Mac app and the shared Rust components for thi
 
 ## Changes in this release
 
-- Added destination feedback to the recording bar and refined confirmation in empty text fields.
+- Improved field detection for multiline Mac editors that omit accessibility labels.
+- Made insertion checks available during setup.

@@ -165,6 +165,7 @@ final class OverlayController {
     private let bars = VoiceBars(frame: NSRect(origin: .zero, size: VoiceBars.size))
     private var dismissal: DispatchWorkItem?
     private var demo: Task<Void, Never>?
+    private var promptID: UUID?
     var onAction: (UUID, DraftAction) -> Void = { _, _ in }
 
     init() {
@@ -180,6 +181,7 @@ final class OverlayController {
     }
 
     private func show(_ view: NSView, size: NSSize, interactive: Bool, y: CGFloat = 24) {
+        if !interactive { promptID = nil }
         dismissal?.cancel()
         demo?.cancel()
         demo = nil
@@ -206,6 +208,7 @@ final class OverlayController {
         show(bars, size: VoiceBars.size, interactive: false)
     }
     func hide() {
+        promptID = nil
         dismissal?.cancel()
         demo?.cancel()
         demo = nil
@@ -250,6 +253,17 @@ final class OverlayController {
         DispatchQueue.main.asyncAfter(deadline: .now() + (error ? 6 : 2.2), execute: hideLater)
     }
 
+    // Replacing the panel for the same draft must invalidate the previous
+    // button, even if its click was already queued by the event loop.
+    func promptAction(for draft: UUID) -> (DraftAction) -> Void {
+        let id = UUID()
+        promptID = id
+        return { [weak self] action in
+            guard let self, self.promptID == id else { return }
+            self.onAction(draft, action)
+        }
+    }
+
     func prompt(_ draft: Draft, app: String?, hint: String? = nil) {
         guard enabled else { return }
         bars.stop()
@@ -258,7 +272,7 @@ final class OverlayController {
                 expires: draft.expires, allowsNote: draft.allowsNote,
                 needsReview: !draft.message.isEmpty, app: app, hint: hint ?? draft.message,
                 sample: draft.sample,
-                action: { [weak self, id = draft.id] in self?.onAction(id, $0) }))
+                action: promptAction(for: draft.id)))
         show(item, size: item.fittingSize, interactive: true)
         panel.invalidateShadow()
     }
@@ -327,12 +341,15 @@ struct PromptPanel: View {
     }
 
     private var instructions: String {
-        if !hint.isEmpty { return hint }
+        if !hint.isEmpty {
+            guard !needsReview, let app else { return hint }
+            return "\(hint) Ausgewähltes Feld in \(app)."
+        }
         if sample {
             return app.map {
                 "„Whisperless-Test“ in das leere Feld in \($0) einfügen? Die Nachricht bleibt ungesendet."
             }
-                ?? "Klicke in ein leeres Textfeld, zum Beispiel in ChatGPT. Dein Mikrofon bleibt aus."
+                ?? "Klicke in ein leeres Textfeld, zum Beispiel in ChatGPT. Bestätige den Test anschließend hier."
         }
         return app.map { "Ausgewähltes Feld in \($0)" }
             ?? "Klicke in das gewünschte Textfeld und bestätige hier."

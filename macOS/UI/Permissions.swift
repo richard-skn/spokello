@@ -24,10 +24,20 @@ struct PermissionControls: View {
             FineLine()
             PreferenceRow(
                 "Bedienungshilfen",
-                "Damit Whisperless das aktive Feld prüfen und Text einfügen kann.", icon: "text.cursor"
+                model.granted
+                    ? "Testtext einfügen, ganz ohne Ton."
+                    : "Damit Whisperless das aktive Feld prüfen und Text einfügen kann.", icon: "text.cursor"
             ) {
                 if model.granted {
-                    InfoBadge(name: "Erlaubt", good: true)
+                    HStack(spacing: 10) {
+                        InfoBadge(name: "Erlaubt", good: true)
+                        Button("Einfügen testen …") { model.startInsertionTest() }
+                            .disabled(!model.canStartInsertionTest)
+                            .accessibilityHint(
+                                "Wähle in einer anderen App ein leeres Feld und bestätige den Testtext."
+                            )
+                            .help("Der Testtext wird erst nach deiner Bestätigung eingefügt. Kein API-Aufruf.")
+                    }
                 } else {
                     Button("Öffnen …") { model.askAccessibility() }
                         .accessibilityLabel("Bedienungshilfen öffnen")

@@ -153,7 +153,7 @@ struct SetupView: View {
         case 1:
             title(
                 "Berechtigungen",
-                "Whisperless hört nur beim Aufnehmen oder Testen zu. Es fügt Text ein und sendet ihn nie ab.")
+                "Das Mikrofon ist nur beim Diktat und beim Pegeltest aktiv. Whisperless sendet deinen Text nie ab.")
             PermissionControls()
             SetupOptions(name: "Mikrofon und Sprachen") {
                 MicrophoneControl()

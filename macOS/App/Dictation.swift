@@ -292,8 +292,21 @@ extension AppModel {
                     self.deliver(reply, take: current)
                 case .failure(let error): self.showError(error)
                 }
-                if !current.probe { self.refresh() }
+                if !current.probe { self.refreshAfterDelivery() }
             }
+        }
+    }
+
+    // Don't block the first read-back with a synchronous history and statistics reload.
+    func refreshAfterDelivery() {
+        guard let check = insertionCheck else {
+            refresh()
+            return
+        }
+        Task { @MainActor [weak self] in
+            await check.value
+            guard let self, !check.isCancelled, !self.isLocked, !self.closing else { return }
+            self.refresh()
         }
     }
 

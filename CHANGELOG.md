@@ -1,5 +1,10 @@
 # Release notes
 
+## 0.1.0-alpha.3 · 16 December 2026
+
+- Improved field detection for multiline Mac editors that omit accessibility labels.
+- Made insertion checks available during setup.
+
 ## 0.1.0-alpha.2 · 16 December 2026
 
 - Added destination feedback to the recording bar and refined confirmation in empty text fields.
