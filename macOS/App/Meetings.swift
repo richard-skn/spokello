@@ -132,12 +132,15 @@ struct MeetingPlan: Equatable {
     let model: String
     let provider: String
     let languages: [String]
+    let automaticText: String
     var local: Bool { model.hasPrefix("local/") }
 
-    init(_ prefs: Preferences) {
+    init(_ configuration: Preferences) {
+        let prefs = configuration.forUse(.meeting)
         model = prefs.batchModel
         provider = prefs.providerName
         languages = prefs.recognitionLanguages
+        automaticText = configuration.automaticMeetingAnalysis ? configuration.textChoice(for: .meeting) : ""
     }
 
     func request(_ id: String) -> Fields {
@@ -209,6 +212,16 @@ final class MeetingSession: ObservableObject {
     }
     @Published private(set) var elapsed = 0
     @Published private(set) var sourceName: String?
+    @Published private(set) var sourceID: String?
+    @Published private(set) var armedFor: MeetingHint?
+    @Published private(set) var automaticSource: MeetingHint?
+    @Published var suggestion: MeetingHint?
+    let analysis = MeetingAnalysis()
+    var onTranscribed: ((String, MeetingPlan) -> Void)?
+    private var expires: DispatchWorkItem?
+    private var armedUntil: TimeInterval = 0
+    private var armedMicrophone: String?
+
     @Published private(set) var transcript = ""
     @Published private(set) var highlights: [MeetingHighlight] = []
     @Published private(set) var part = 0
@@ -292,6 +305,7 @@ final class MeetingSession: ObservableObject {
             case .selected(let name):
                 guard self.phase == .choosing else { return }
                 self.sourceName = name
+                self.sourceID = input.bundleID
                 self.phase = .idle
             case .cancelled: self.removeSource()
             case .started:
@@ -317,11 +331,79 @@ final class MeetingSession: ObservableObject {
         source?.close()
         source = nil
         sourceName = nil
+        sourceID = nil
+        disarm()
         if phase == .choosing { phase = .idle }
+    }
+
+    func disarm() {
+        expires?.cancel()
+        expires = nil
+        armedFor = nil
+        armedMicrophone = nil
+        armedUntil = 0
+    }
+
+    /// A one-shot authorization never survives sleep, a changed source, or a different call.
+    func arm(_ hint: MeetingHint, model: AppModel) {
+        guard consent, !hint.isBrowser, !model.prefs.excludes(hint.bundleID),
+            model.meetingHintsAllowed, canStart(model),
+            MeetingHint.automaticChoices(excluding: model.prefs.excluded, including: model.prefs.meetingApps)
+                .contains(where: { $0.group == hint.group }),
+            sourceID == nil || sourceID?.lowercased() == hint.bundleID.lowercased()
+        else {
+            consent = false
+            return
+        }
+        disarm()
+        consent = false
+        suggestion = nil
+        armedFor = hint
+        armedMicrophone = model.prefs.microphone.isEmpty ? model.defaultMicrophoneName : model.prefs.microphone
+        armedUntil = ProcessInfo.processInfo.systemUptime + 1800
+        let expire = DispatchWorkItem { [weak self] in self?.removeSource() }
+        expires = expire
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1800, execute: expire)
+    }
+
+    @discardableResult
+    func detected(_ hint: MeetingHint?, model: AppModel) -> Bool {
+        if let current = automaticSource, current != hint {
+            if recording { stop() } else if phase == .starting { cancelStart() }
+            automaticSource = nil
+        }
+        guard let hint else {
+            suggestion = nil
+            return false
+        }
+        guard let authorized = armedFor, authorized.group == hint.group, !hint.isBrowser else { return false }
+        let authorizedMic = armedMicrophone
+        let valid = ProcessInfo.processInfo.systemUptime < armedUntil
+        disarm()
+        guard valid, model.meetingHintsAllowed, phase == .idle, available(model), !model.metering,
+            model.pending.isEmpty,
+            model.reviewDraft == nil, !model.prefs.excludes(hint.bundleID),
+            authorizedMic == (model.prefs.microphone.isEmpty ? model.defaultMicrophoneName : model.prefs.microphone),
+            sourceID == nil || sourceID?.lowercased() == hint.bundleID.lowercased(),
+            model.hasMic, model.microphoneAvailable
+        else {
+            removeSource()
+            return false
+        }
+        consent = true
+        automaticSource = hint
+        sourceID = hint.bundleID
+        start(model)
+        return recording || phase == .starting
     }
 
     func start(_ model: AppModel) {
         guard canStart(model), !model.isolated else { return }
+        disarm()
+        if sourceID == nil, let suggestion, !model.prefs.excludes(suggestion.bundleID) {
+            sourceID = suggestion.bundleID
+        }
+        suggestion = nil
         model.stopPlayback()
         model.stopMeter()
         model.stopCandidate()
@@ -455,10 +537,12 @@ final class MeetingSession: ObservableObject {
     }
 
     private func finishRecording() {
+        automaticSource = nil
         closeCapture()
         audio.finish()
         elapsed = audio.seconds
         if audio.frames == 0 {
+            sourceID = nil
             sourceName = nil
             phase = .idle
         } else {
@@ -468,7 +552,7 @@ final class MeetingSession: ObservableObject {
 
     func transcribe(_ plan: MeetingPlan, model: AppModel) {
         guard phase == .stopped, available(model), plan == MeetingPlan(model.prefs),
-            model.speechReady
+            model.speechReady(for: .meeting)
         else { return }
         guard !model.isolated else { return }
         model.stopMeter()
@@ -523,6 +607,7 @@ final class MeetingSession: ObservableObject {
             if part == count {
                 if transcript.isEmpty { issue = "Es wurde keine Sprache erkannt." }
                 phase = .complete
+                if !plan.automaticText.isEmpty && !transcript.isEmpty { onTranscribed?(transcript, plan) }
             } else {
                 sendNext(plan)
             }
@@ -549,6 +634,19 @@ final class MeetingSession: ObservableObject {
         self[keyPath: field] += (self[keyPath: field].isEmpty ? "" : "\n") + item.sentence
     }
 
+    func accept(_ report: MeetingReport) {
+        guard !active else { return }
+        func add(_ list: [String], to current: String) -> String {
+            let extra = MeetingReport.bullets(list.filter { !current.contains($0) })
+            return [current, extra].filter { !$0.isEmpty }.joined(separator: "\n")
+        }
+        notes = add(report.points, to: notes)
+        decisions = add(report.decisions, to: decisions)
+        tasks = add(report.tasks, to: tasks)
+        highlights.removeAll { decisions.contains($0.sentence) || tasks.contains($0.sentence) }
+        analysis.clear()
+    }
+
     var noteBody: String {
         [("Stichpunkte", notes), ("Entscheidungen", decisions), ("Aufgaben", tasks), ("Transkript", transcript)]
             .compactMap { heading, text in
@@ -564,13 +662,22 @@ final class MeetingSession: ObservableObject {
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let fallback = "Meeting · \(Date.now.formatted(date: .abbreviated, time: .shortened))"
         do {
-            try Core.call("saveNote", ["title": name.isEmpty ? fallback : name, "text": text, "origin": "manual"])
+            var fields: Fields = ["title": name.isEmpty ? fallback : name, "text": text, "origin": "meeting"]
+            if let sourceID, sourceID.range(of: #"^[A-Za-z0-9_.-]{1,128}$"#, options: .regularExpression) != nil {
+                fields["sourceId"] = sourceID
+            }
+            try Core.call("saveNote", fields)
             discard()
             model.refreshAfterWrite(model.reloadNotes, message: "Meeting als Notiz gesichert.")
         } catch { issue = error.localizedDescription }
     }
 
     func discard() {
+        disarm()
+        automaticSource = nil
+        suggestion = nil
+        sourceID = nil
+        analysis.clear()
         closeCapture()
         cancelTranscription()
         sourceName = nil
@@ -596,6 +703,11 @@ extension AppModel {
     }
 
     func updateMeetingDetection() {
+        if !meetingHintsAllowed {
+            if meeting.armedFor != nil { meeting.removeSource() }
+            meeting.suggestion = nil
+            if meeting.automaticSource != nil { meeting.detected(nil, model: self) }
+        }
         guard !isolated, meetingHintsAllowed, !settings.isEmpty else {
             meetingDetection.stop()
             overlay.dismissMeetingHint()
@@ -603,6 +715,11 @@ extension AppModel {
         }
         meetingDetection.start(excluding: prefs.excluded, including: prefs.meetingApps) { [weak self] hint in
             guard let self else { return }
+            if self.meeting.detected(hint, model: self) {
+                self.overlay.dismissMeetingHint()
+                self.navigate(.meetings)
+                return
+            }
             guard let hint, self.maySuggestMeeting(hint) else {
                 self.overlay.dismissMeetingHint()
                 return
@@ -622,7 +739,8 @@ extension AppModel {
     // A click opens preparation only. Source selection and capture consent are always manual.
     func openMeetingSuggestion(_ hint: MeetingHint) {
         guard maySuggestMeeting(hint) else { return }
-        meeting.removeSource()
+        if meeting.armedFor == nil { meeting.removeSource() }
+        meeting.suggestion = hint
         navigate(.meetings)
     }
 }

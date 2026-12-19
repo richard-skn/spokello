@@ -35,6 +35,14 @@ fn run(
     key: Option<&[u8]>,
 ) -> Result<Option<Zeroizing<Vec<u8>>>, String> {
     let mut command = tool()?;
+    // Some posix_spawn implementations return a child with exit code 127
+    // instead of ENOENT. Only report a missing tool for a missing path.
+    if matches!(
+        std::path::Path::new(command.get_program()).try_exists(),
+        Ok(false)
+    ) {
+        return Err(MISSING.into());
+    }
     command.env("SECRET_BACKEND", "service").arg(action);
     let account = crate::vault::account(service);
     if key.is_some() {

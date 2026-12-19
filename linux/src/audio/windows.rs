@@ -107,15 +107,64 @@ pub fn devices() -> Result<Vec<(String, String)>> {
     Ok(microphones().map(|(_, device)| device).collect())
 }
 
-pub(super) struct Prepared {
-    index: u32,
-    selected: String,
+pub fn resolve_mic(input: &str) -> Result<(String, String)> {
+    if !input.is_empty() {
+        return microphones()
+            .map(|(_, device)| device)
+            .find(|(id, _)| id == input)
+            .ok_or_else(|| MISSING.into());
+    }
+    let mut index = 0u32;
+    let mut flags = 0u32;
+    // SAFETY: this mapper message writes the preferred device index and status into two DWORDs.
+    let ok = unsafe {
+        waveInMessage(
+            WAVE_MAPPER as usize as HWAVEIN,
+            windows_sys::Win32::Media::Multimedia::DRVM_MAPPER_PREFERRED_GET,
+            (&raw mut index) as usize,
+            (&raw mut flags) as usize,
+        )
+    };
+    if ok == 0
+        && let Some(d) = device(index)
+    {
+        return Ok(d);
+    }
+    Err("Wähle unter „Audio & Sprache“ ein festes Mikrofon.".into())
+}
+
+#[path = "wasapi.rs"]
+mod wasapi;
+pub use wasapi::active_capture;
+
+pub(super) enum Prepared {
+    Mic { index: u32, selected: String },
+    Output,
+}
+
+pub(super) enum Stream {
+    Mic(Microphone),
+    Output(wasapi::Monitor),
+}
+impl Stream {
+    pub(super) fn read(&mut self, buf: &mut [u8]) -> Result<Option<usize>> {
+        match self {
+            Self::Mic(m) => m.read(buf),
+            Self::Output(m) => m.read(buf),
+        }
+    }
+    pub(super) fn stop(&mut self) -> Result<()> {
+        match self {
+            Self::Mic(m) => m.stop(),
+            Self::Output(m) => m.stop(),
+        }
+    }
 }
 
 impl Prepared {
     pub(super) fn new(input: &str, monitor: bool) -> Result<Self> {
         if monitor {
-            return Err("Unter Windows ist nur die Aufnahme per Mikrofon verfügbar.".into());
+            return Ok(Self::Output);
         }
         let index = if input.is_empty() {
             WAVE_MAPPER
@@ -125,13 +174,16 @@ impl Prepared {
                 .ok_or(MISSING)?
                 .0
         };
-        Ok(Self {
+        Ok(Self::Mic {
             index,
             selected: input.to_owned(),
         })
     }
 
     pub(super) fn open(self) -> Result<Stream> {
+        let Self::Mic { index, selected } = self else {
+            return wasapi::Monitor::open().map(Stream::Output);
+        };
         let mut handle = ptr::null_mut();
         let mut rate = super::HZ as u32;
         loop {
@@ -149,7 +201,7 @@ impl Prepared {
             let rc = unsafe {
                 waveInOpen(
                     &mut handle,
-                    self.index,
+                    index,
                     &format,
                     on_packet as *const () as usize,
                     0,
@@ -164,7 +216,7 @@ impl Prepared {
             }
             rate = 48_000;
         }
-        let mut stream = Stream {
+        let mut stream = Microphone {
             handle,
             buffers: Box::new(std::array::from_fn(|_| Packet::default())),
             prepared: 0,
@@ -173,8 +225,7 @@ impl Prepared {
             stopping: false,
             rate,
         };
-        if self.index != WAVE_MAPPER && device(self.index).is_none_or(|(id, _)| id != self.selected)
-        {
+        if index != WAVE_MAPPER && device(index).is_none_or(|(id, _)| id != selected) {
             return Err(MISSING.into());
         }
         for buffer in stream.buffers.iter() {
@@ -198,7 +249,7 @@ impl Prepared {
         if unsafe { waveInStart(handle) } != 0 {
             return Err(UNAVAILABLE.into());
         }
-        Ok(stream)
+        Ok(Stream::Mic(stream))
     }
 }
 
@@ -231,7 +282,7 @@ unsafe extern "system" fn on_packet(_: HWAVEIN, msg: u32, _: usize, param: usize
     }
 }
 
-pub(super) struct Stream {
+pub(super) struct Microphone {
     handle: HWAVEIN,
     buffers: Box<[Packet; N]>,
     prepared: usize,
@@ -241,8 +292,8 @@ pub(super) struct Stream {
     rate: u32,
 }
 
-impl Stream {
-    pub(super) fn stop(&mut self) -> Result<()> {
+impl Microphone {
+    fn stop(&mut self) -> Result<()> {
         // SAFETY: Reset stops input and returns the final partial buffer along
         // with all other queued buffers. Drain them without requeuing.
         if unsafe { waveInReset(self.handle) } != 0 {
@@ -302,7 +353,7 @@ fn copy_pcm(data: &[u8], output: &mut [u8], rate: u32) -> usize {
     pairs.len() * 2
 }
 
-impl Drop for Stream {
+impl Drop for Microphone {
     fn drop(&mut self) {
         // SAFETY: No new queues can be submitted once Drop begins. Reset returns
         // outstanding buffers. Never release memory still owned by a failed driver.

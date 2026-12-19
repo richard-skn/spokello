@@ -1,334 +1,356 @@
+import AppKit
 import SwiftUI
+
+struct ProviderLogo: View {
+    let id: String
+    var size: CGFloat = 25
+    private static let images: [String: NSImage] = {
+        var result: [String: NSImage] = [:]
+        for id in SpeechCatalog.providers + ["huggingface"] {
+            var file = Bundle.main.url(forResource: id, withExtension: "svg", subdirectory: "Providers")
+            if let file, let image = NSImage(contentsOf: file) {
+                image.isTemplate = true
+                result[id] = image
+            }
+        }
+        return result
+    }()
+    var body: some View {
+        Group {
+            if let image = Self.images[id] {
+                Image(nsImage: image).resizable().renderingMode(.template).scaledToFit()
+            } else {
+                Image(systemName: "waveform").resizable().scaledToFit()
+            }
+        }.frame(width: size, height: size).accessibilityHidden(true)
+    }
+}
 
 struct AccessPanel: View {
     @EnvironmentObject private var model: AppModel
-    var editingCredential: Binding<Bool>? = nil
+    let id: String
+    @Binding var editing: Bool
     @UIState private var key = ""
     @UIState private var replacing = false
     @UIState private var confirmRemoval = false
     @FocusState private var focused: Bool
+    private var provider: String { SpeechCatalog.provider(id) }
+    private var name: String { SpeechCatalog.name(provider) }
+    private var connected: Bool { model.connected(provider) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
-            PanelGroup {
-                HStack(spacing: 12) {
-                    MiniIcon(name: model.keyPresent ? "lock.fill" : "key")
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(
-                            model.keyPresent
-                                ? "Schlüssel im Schlüsselbund" : "API-Schlüssel für \(model.prefs.providerName)"
-                        ).font(
-                            .system(size: 14, weight: .semibold))
-                        Text(
-                            model.setup
-                                ? "Ablage im macOS-Schlüsselbund nach erfolgreicher Prüfung."
-                                : "Nur auf diesem Mac. Kein Whisperless-Konto nötig."
-                        )
-                        .foregroundStyle(.secondary).font(.system(size: 12)).fixedSize(
-                            horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+                Text("API-Schlüssel").font(.system(size: 13, weight: .medium))
+                Spacer()
+                if connected && !replacing {
+                    Button("Prüfen") { model.checkKey(for: id) }
+                    Button("Ersetzen") {
+                        replacing = true
+                        focused = true
                     }
-                    Spacer(minLength: 4)
-                    if model.keyPresent && !replacing {
-                        Button("Ersetzen") {
-                            replacing = true
-                            focused = true
-                        }.disabled(model.keyBusy)
-                        Button("Entfernen", role: .destructive) { confirmRemoval = true }.disabled(model.keyBusy)
-                    } else if model.setup && model.prefs.supportsLive {
-                        ProviderHelp()
-                    }
-                }.padding(16)
-                FineLine()
-                if !model.keyPresent || replacing {
-                    HStack(spacing: 10) {
-                        SecureField("API-Schlüssel einfügen", text: $key)
-                            .textFieldStyle(.plain).focused($focused).onSubmit(submit)
-                            .padding(.horizontal, 10).frame(height: 35).background(
-                                Color.quiet, in: RoundedRectangle(cornerRadius: 8)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 8).stroke(
-                                    focused ? Color.whisper : .clear, lineWidth: 1.5))
-                        if replacing || !key.isEmpty {
-                            Button("Abbrechen") {
-                                key = ""
-                                replacing = false
-                            }
-                        }
-                        Button(model.prefs.provider == "elevenlabs" ? "Sichern" : "Prüfen & sichern", action: submit)
-                            .buttonStyle(PrimaryButton()).disabled(
-                                key.isEmpty || model.keyBusy)
-                    }.padding(15).disabled(model.keyBusy)
-                } else {
-                    HStack {
-                        Text(
-                            SpeechCatalog.verifiesModel(model.prefs.provider)
-                                ? "Modellzugriff prüfen" : "Zugang prüfen"
-                        ).foregroundStyle(.secondary)
-                        Spacer()
-                        Button(model.prefs.supportsLive ? "Sprache" : model.prefs.providerName) { model.checkKey() }
-                        if model.canEditText { Button("Text · OpenAI") { model.checkKey(textModel: true) } }
-                    }.padding(15).disabled(model.keyBusy)
-                }
-                if model.keyBusy || !model.keyResult.isEmpty {
-                    FineLine()
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        if model.keyBusy {
-                            ProgressView().controlSize(.small)
-                        } else {
-                            Image(systemName: model.keyProblem ? "exclamationmark.circle" : "checkmark.circle.fill")
-                                .foregroundStyle(model.keyProblem ? .orange : .green)
-                                .accessibilityHidden(true)
-                        }
-                        Text(model.keyBusy ? "Zugang wird geprüft …" : model.keyResult)
-                            .fixedSize(horizontal: false, vertical: true).font(.system(size: 12.5))
-                        Spacer()
-                    }.padding(14)
+                    Button("Entfernen", role: .destructive) { confirmRemoval = true }
+                } else if provider == "openai" {
+                    Link("Schlüssel erstellen", destination: URL(string: "https://platform.openai.com/api-keys")!)
+                        .font(.callout)
                 }
             }
-            if !model.setup {
-                HelpLine(
-                    SpeechCatalog.verifiesModel(model.prefs.provider)
-                        ? "Die Prüfung fragt das Modell ohne Audio ab. Für ein echtes Diktat nutze den Test unter „Audio & Sprache“."
-                        : "Teste das gewählte Sprachmodell unter „Audio & Sprache“. Dabei können Kosten entstehen.",
-                    icon: "lock.shield")
+            if !connected || replacing {
+                HStack(spacing: 10) {
+                    SecureField("Schlüssel für \(name)", text: $key)
+                        .textFieldStyle(.plain).focused($focused).onSubmit(submit)
+                        .disabled(model.isolated)
+                        .padding(.horizontal, 10).frame(height: 34)
+                        .background(Color.quiet, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .accessibilityLabel("API-Schlüssel für \(name)")
+                    if replacing || !key.isEmpty {
+                        Button("Abbrechen") {
+                            key = ""
+                            replacing = false
+                        }
+                    }
+                    Button("Verbinden", action: submit).buttonStyle(PrimaryButton())
+                        .disabled(key.isEmpty || model.keyBusy)
+                }
+            }
+            if model.keyProvider == provider && (model.keyBusy || !model.keyResult.isEmpty) {
+                HStack(spacing: 8) {
+                    if model.keyBusy {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: model.keyProblem ? "exclamationmark.circle" : "checkmark.circle.fill")
+                            .foregroundStyle(model.keyProblem ? .orange : .green).accessibilityHidden(true)
+                    }
+                    Text(model.keyBusy ? "Zugang wird geprüft …" : model.keyResult)
+                        .fixedSize(horizontal: false, vertical: true).font(.callout)
+                }
             }
         }
-        .disabled(model.busy || model.transformBusy)
+        .padding(.horizontal, 16).padding(.vertical, 13)
+        .disabled(model.busy || model.transformBusy || model.keyBusy)
         .onChange(of: model.keyBusy) { _, busy in if !busy && !model.keyProblem { replacing = false } }
-        .onChange(of: replacing || !key.isEmpty) { _, editing in
-            // Only a boolean can leave the secure form, never the field contents.
-            editingCredential?.wrappedValue = editing
-        }
+        .onChange(of: replacing || !key.isEmpty) { _, value in editing = value }
         .onDisappear {
             key = ""
-            editingCredential?.wrappedValue = false
+            editing = false
         }
-        .alert("Schlüssel von diesem Mac entfernen?", isPresented: $confirmRemoval) {
+        .onChange(of: model.isLocked) { _, locked in
+            if locked {
+                key = ""
+                replacing = false
+            }
+        }
+        .alert("Schlüssel für \(name) entfernen?", isPresented: $confirmRemoval) {
             Button("Abbrechen", role: .cancel) {}
-            Button("Entfernen", role: .destructive) { model.removeKey() }
+            Button("Entfernen", role: .destructive) { model.removeKey(for: id) }
         } message: {
             Text(
-                "Der Schlüssel bleibt bei \(model.prefs.providerName) gültig. Die Schlüssel anderer Anbieter bleiben auf diesem Mac."
+                "Der Schlüssel bleibt beim Anbieter gültig. Alle Aufgaben mit \(name) brauchen danach einen neuen Schlüssel."
             )
         }
     }
 
     private func submit() {
         guard !model.keyBusy, !key.isEmpty else { return }
-        model.checkKey(key)
+        model.checkKey(key, for: id)
         key = ""
         focused = false
     }
 }
 
-struct ProviderSelection: View {
+struct AssignModelMenu: View {
     @EnvironmentObject private var model: AppModel
-    var editing = false
-
+    let id: String
     var body: some View {
-        PreferenceRow("Spracherkennung", "Ein eigener Schlüssel je Anbieter", icon: "waveform") {
-            Picker(
-                "Spracherkennung",
-                selection: Binding(
-                    get: { model.prefs.provider },
-                    set: { provider in
-                        guard !editing, !model.busy, !model.keyBusy, !model.transformBusy else { return }
-                        model.prefs.selectProvider(provider)
-                    })
-            ) {
-                ForEach(SpeechCatalog.providers, id: \.self) { provider in
-                    Text(SpeechCatalog.name(provider)).tag(provider)
-                }
-            }.labelsHidden().frame(width: 236, alignment: .trailing)
-                .disabled(editing || model.busy || model.keyBusy || model.transformBusy)
-        }
-    }
-}
-
-struct ProviderNotice: View {
-    @EnvironmentObject private var model: AppModel
-    var body: some View {
-        switch model.prefs.provider {
-        case "deepgram":
-            HelpLine(
-                "Whisperless schließt Modelltraining bei Deepgram per Anfrage aus. Das kann je nach Tarif mehr kosten.",
-                icon: "info.circle")
-        case "elevenlabs":
-            HelpLine(
-                "Die Prüfung ruft nur die Modellliste ab. Erst ein kostenpflichtiges Diktat zeigt, ob dein Schlüssel für Scribe funktioniert. ElevenLabs kann Audio und Text speichern.",
-                icon: "info.circle")
-        default: EmptyView()
-        }
-    }
-}
-
-struct ModelSelection: View {
-    @EnvironmentObject private var model: AppModel
-    @UIState private var showCustom = false
-    @UIState private var candidate = ""
-    @UIState private var validation = ""
-    @UIState private var textMode = true
-    var showProvider = true
-    var editing = false
-    var speech: [String] {
-        SpeechCatalog.models.filter { SpeechCatalog.provider($0) == model.prefs.provider }
-    }
-
-    private func change(_ id: String, text: Bool) {
-        if text { model.prefs.textModel = id } else { model.prefs.selectModel(id) }
-        model.keyResult = ""
-    }
-
-    func menu(_ models: [String], active: String, text: Bool) -> some View {
         Menu {
-            if !text && model.prefs.supportsLive {
+            ForEach(SpeechUse.allCases) { use in
                 Button {
-                    change(SpeechCatalog.liveModel, text: false)
+                    model.prefs.assignSpeech(id, to: use)
                 } label: {
-                    if model.prefs.liveEnabled {
-                        Label("Live · \(SpeechCatalog.liveModel)", systemImage: "checkmark")
-                    } else {
-                        Text("Live · \(SpeechCatalog.liveModel)")
-                    }
-                }
-                Divider()
-                Text("Nach dem Diktat")
-            }
-            ForEach(models, id: \.self) { identifier in
-                Button {
-                    change(identifier, text: text)
-                } label: {
-                    if identifier == active {
-                        Label(SpeechCatalog.title(identifier), systemImage: "checkmark")
-                    } else {
-                        Text(SpeechCatalog.title(identifier))
-                    }
-                }
-            }
-            if text || model.prefs.supportsLive {
-                Divider()
-                Button("Eigene OpenAI-Modell-ID …") {
-                    candidate = ""
-                    validation = ""
-                    textMode = text
-                    showCustom = true
+                    Label(use.title, systemImage: model.prefs.forUse(use).batchModel == id ? "checkmark" : use.icon)
                 }
             }
         } label: {
-            Text(SpeechCatalog.title(active)).lineLimit(1).truncationMode(.middle)
-        }.frame(width: 236, alignment: .trailing)
+            Text(model.prefs.assignedUses(id).isEmpty ? "Verwenden für" : "Zuweisung")
+        }.fixedSize().accessibilityLabel("Modell zuweisen").help(
+            "Unter „Audio & Sprache“ lassen sich alle Aufgaben getrennt einstellen.")
+    }
+}
+
+private struct ProviderConfiguration: View {
+    @EnvironmentObject private var model: AppModel
+    let provider: String
+    @Binding var editing: Bool
+    @UIState private var preview: String?
+    @UIState private var customText = false
+    @UIState private var custom = false
+    @UIState private var candidate = ""
+    @UIState private var validation = ""
+
+    private var id: String { preview ?? model.prefs.preferredModel(provider) }
+    private var active: Bool { model.prefs.provider == provider }
+    private var connected: Bool { model.connected(provider) }
+    private var disabled: Bool { model.busy || model.keyBusy || model.transformBusy || editing }
+    private var label: String { SpeechCatalog.name(provider) }
+
+    private func select(_ choice: String, text: Bool) {
+        if text {
+            model.prefs.assignText(choice, to: .dictation)
+        } else {
+            preview = choice
+            if active { model.prefs.assignSpeech(choice, to: .dictation) } else { model.prefs.rememberModel(choice) }
+        }
+        model.keyResult = ""
+    }
+
+    private func menu(text: Bool) -> some View {
+        let catalog =
+            text ? SpeechCatalog.textModels : SpeechCatalog.models.filter { SpeechCatalog.provider($0) == provider }
+        let selected = text ? model.prefs.textModel : id
+        return SettingMenu(text ? "Textmodell" : "Sprachmodell", SpeechCatalog.title(selected), width: 248) {
+            ForEach(catalog.contains(selected) ? catalog : [selected] + catalog, id: \.self) { item in
+                Button {
+                    select(item, text: text)
+                } label: {
+                    if item == selected {
+                        Label(SpeechCatalog.title(item), systemImage: "checkmark")
+                    } else {
+                        Text(SpeechCatalog.title(item))
+                    }
+                }
+            }
+            if provider == "openai" {
+                Divider()
+                Button("Eigene Modell-ID …") {
+                    customText = text
+                    candidate = ""
+                    validation = ""
+                    custom = true
+                }
+            }
+        }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             PanelGroup {
-                if showProvider {
-                    ProviderSelection(editing: editing)
-                    FineLine()
-                }
-                if model.prefs.supportsLive {
-                    ProcessingChoice(showTempo: false)
-                    FineLine()
-                }
-                PreferenceRow(
-                    "Sprachmodell",
-                    model.prefs.liveEnabled
-                        ? "Meetings und Verlauf nutzen \(SpeechCatalog.title(model.prefs.batchModel))."
-                        : "Für Diktate und Meeting-Aufnahmen",
-                    icon: "mic"
-                ) {
-                    menu(speech, active: model.prefs.model, text: false)
-                }
+                HStack(spacing: 10) {
+                    ProviderLogo(id: provider, size: 21)
+                    Text(label).font(.headline)
+                    Spacer(minLength: 4)
+                    if connected {
+                        if model.setup {
+                            if !active {
+                                Button("Für Diktate verwenden") { model.prefs.assignSpeech(id, to: .dictation) }
+                            } else {
+                                Label("Aktiv", systemImage: "checkmark").foregroundStyle(Color.whisper)
+                            }
+                        } else {
+                            AssignModelMenu(id: id)
+                        }
+                    }
+                }.padding(.horizontal, 16).padding(.vertical, 13).disabled(disabled)
                 FineLine()
-                if model.prefs.supportsLive {
-                    PreferenceRow(
-                        "Textkorrektur",
-                        model.prefs.correctWithOpenAI
-                            ? "Eine zweite Anfrage kann das Einfügen verzögern."
-                            : "Absätze und Listen entstehen lokal. Die zweite Anfrage entfällt.",
-                        icon: "text.badge.checkmark"
-                    ) {
-                        ChoiceStrip(
-                            title: "Textkorrektur", selection: $model.prefs.correctWithOpenAI,
-                            choices: [(false, "Schnell"), (true, "Mit OpenAI")], compact: true
-                        ).frame(width: 248)
-                    }
-                }
-                if !model.prefs.supportsLive {
-                    PreferenceRow(
-                        "Text mit OpenAI korrigieren",
-                        model.prefs.allowOpenAIText
-                            ? (model.extraKeyPresent
-                                ? "OpenAI erhält Text und aktivierte Hinweise, kein Audio."
-                                : "Schlüsselbund wird geprüft. Ohne OpenAI-Schlüssel bleibt die Gliederung lokal.")
-                            : "Absätze und Listen entstehen lokal. An OpenAI geht kein Text.",
-                        icon: "text.badge.checkmark"
-                    ) {
-                        Toggle("Text mit OpenAI korrigieren", isOn: $model.prefs.allowOpenAIText)
-                            .labelsHidden().toggleStyle(.switch).controlSize(.small)
-                    }
-                }
-                if model.prefs.allowOpenAIText {
+                AccessPanel(id: id, editing: $editing).id(model.keyFieldID)
+                FineLine()
+                PreferenceRow("Sprachmodell", icon: "mic") { menu(text: false) }.disabled(disabled)
+                if active && provider == "openai" {
                     FineLine()
-                    PreferenceRow(
-                        "Textmodell",
-                        model.prefs.correctWithOpenAI
-                            ? "Für Korrekturen und Notizen" : "Nur für manuelle Notizaktionen", icon: "text.alignleft"
-                    ) {
-                        menu(SpeechCatalog.textModels, active: model.prefs.textModel, text: true)
+                    ProcessingChoice().disabled(disabled)
+                    if !model.prefs.textChoice(for: .dictation).contains("/") {
+                        FineLine()
+                        PreferenceRow("Textkorrektur", icon: "text.badge.checkmark") {
+                            ChoiceStrip(
+                                title: "Textkorrektur",
+                                selection: Binding(
+                                    get: { model.prefs.correctWithOpenAI },
+                                    set: { model.prefs.assignText($0 ? model.prefs.textModel : "", to: .dictation) }),
+                                choices: [(false, "Schnell"), (true, "Mit OpenAI")], compact: true
+                            )
+                            .frame(width: 248)
+                        }.disabled(disabled)
+                        if model.prefs.correctWithOpenAI {
+                            FineLine()
+                            PreferenceRow("Textmodell", icon: "text.alignleft") {
+                                menu(text: true)
+                            }.disabled(disabled)
+                        }
+                    } else {
+                        FineLine()
+                        TextModelChoice(use: .dictation).disabled(disabled)
                     }
+                } else if active && !model.setup {
+                    FineLine()
+                    TextModelChoice(use: .dictation).disabled(disabled)
                 }
             }
-            if showProvider { ProviderNotice() }
-            if model.prefs.supportsLive && !model.prefs.liveEnabled
-                && speech.dropFirst().contains(model.prefs.batchModel)
-            {
+            if provider == "deepgram" {
+                HelpLine(
+                    "Der Ausschluss von Modelltraining bei Deepgram kann je nach Tarif mehr kosten.",
+                    icon: "info.circle")
+            } else if provider == "elevenlabs" {
+                HelpLine(
+                    "Die Prüfung ruft die Modellliste ab. Der Scribe-Zugriff zeigt sich erst beim Diktieren. ElevenLabs kann Audio und Text speichern.",
+                    icon: "info.circle")
+            } else if provider == "openai" && SpeechCatalog.models.dropFirst().contains(id) {
                 HelpLine(
                     "Dieses Modell ist abgekündigt. OpenAI plant die Abschaltung zum 26. Februar 2027.",
                     icon: "exclamationmark.triangle")
             }
-        }.disabled(model.busy || model.keyBusy || model.transformBusy)
-            .sheet(isPresented: $showCustom) {
-                VStack(alignment: .leading, spacing: 15) {
-                    Text(textMode ? "Eigenes Textmodell" : "Eigenes Sprachmodell").font(.title2.bold())
-                    Text(
-                        "Gib ausschließlich die Modell-ID ein. Sie muss bei OpenAI für diesen Vorgang verfügbar sein."
-                    )
-                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    TextField("Modell-ID", text: $candidate).textFieldStyle(.roundedBorder)
-                    if !validation.isEmpty { Text(validation).foregroundStyle(.red) }
-                    HStack {
-                        Spacer()
-                        Button("Abbrechen", role: .cancel) { showCustom = false }.keyboardShortcut(.cancelAction)
-                        Button("Übernehmen") {
-                            let id = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
-                            do {
-                                try SpeechCatalog.validate(id, text: textMode)
-                            } catch {
-                                validation = error.localizedDescription
-                                return
-                            }
-                            change(id, text: textMode)
-                            candidate = ""
-                            showCustom = false
-                        }.keyboardShortcut(.defaultAction)
+        }
+        .sheet(isPresented: $custom) {
+            VStack(alignment: .leading, spacing: 15) {
+                Text(customText ? "Eigenes Textmodell" : "Eigenes Sprachmodell").font(.title2.bold())
+                TextField("OpenAI-Modell-ID", text: $candidate).textFieldStyle(.roundedBorder)
+                if !validation.isEmpty { Text(validation).foregroundStyle(.red) }
+                HStack {
+                    Spacer()
+                    Button("Abbrechen", role: .cancel) { custom = false }.keyboardShortcut(.cancelAction)
+                    Button("Übernehmen") {
+                        let value = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+                        do {
+                            try SpeechCatalog.validate(value, text: customText)
+                            select(value, text: customText)
+                            custom = false
+                        } catch { validation = error.localizedDescription }
+                    }.keyboardShortcut(.defaultAction).disabled(disabled || model.isLocked)
+                }
+            }.padding(24).frame(width: 430)
+                .protectedWhileLocked(model.isLocked)
+                .onDisappear {
+                    candidate = ""
+                    validation = ""
+                }
+                .onChange(of: model.isLocked) { _, locked in if locked { custom = false } }
+        }
+    }
+}
+
+struct ProviderCatalog: View {
+    @EnvironmentObject private var model: AppModel
+    @Binding var editing: Bool
+    @UIState private var browseLocal: Bool?
+    @UIState private var selection: String?
+    private var local: Bool { browseLocal ?? model.prefs.isLocal }
+    private var current: String { selection ?? (model.prefs.isLocal ? "openai" : model.prefs.provider) }
+    private var locked: Bool { editing || model.keyBusy || model.busy || model.transformBusy }
+
+    var body: some View {
+        ChoiceStrip(
+            title: "Spracherkennung", selection: Binding(get: { local }, set: { browseLocal = $0 }),
+            choices: [(false, "API"), (true, "Lokal · Open Source")], icon: { $0 ? "internaldrive" : "cloud" }
+        )
+        .disabled(locked)
+        if local {
+            LocalModelsPanel(setup: model.setup)
+        } else {
+            if model.setup {
+                SettingMenu("Anbieter", SpeechCatalog.name(current), width: 248) {
+                    ForEach(SpeechCatalog.providers, id: \.self) { service in
+                        Button(SpeechCatalog.name(service)) { selection = service }
                     }
-                }.padding(24).frame(width: 430)
-                    .protectedWhileLocked(model.isLocked)
-                    .interactiveDismissDisabled(model.isLocked)
-                    .onDisappear {
-                        candidate = ""
-                        validation = ""
+                }.disabled(locked)
+            } else {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
+                    ForEach(SpeechCatalog.providers, id: \.self) { service in
+                        serviceButton(service)
                     }
-                    .onChange(of: model.isLocked) { _, locked in
-                        if locked {
-                            candidate = ""
-                            validation = ""
-                            showCustom = false
-                        }
-                    }
+                }.disabled(locked)
             }
+            ProviderConfiguration(provider: current, editing: $editing).id(current)
+        }
+    }
+
+    private func serviceButton(_ service: String) -> some View {
+        let linked = model.connected(service)
+        let chosen = current == service
+        let state = linked ? "Verbunden" : "Nicht verbunden"
+        let name = SpeechCatalog.name(service)
+        return Button {
+            selection = service
+            model.keyResult = ""
+        } label: {
+            HStack(spacing: 11) {
+                ProviderLogo(id: service).foregroundStyle(chosen ? Color.whisper : .primary)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(name).font(.system(size: 13, weight: .semibold))
+                    HStack(spacing: 5) {
+                        Circle().fill(linked ? .green : Color.secondary.opacity(0.55)).frame(width: 6, height: 6)
+                        Text(state).foregroundStyle(Color.supportingText).font(.system(size: 11.5))
+                    }
+                }.lineLimit(1)
+                Spacer(minLength: 0)
+            }.padding(.horizontal, 13).frame(maxWidth: .infinity, minHeight: 68)
+                .background(
+                    chosen ? Color.selectedRow : .clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                )
+                .panelSurface().contentShape(Rectangle())
+        }.buttonStyle(.plain)
+            .accessibilityLabel(name).accessibilityValue(state).accessibilityAddTraits(chosen ? .isSelected : [])
+            .help(
+                linked
+                    ? "Schlüssel hinterlegt. Die Verbindung lässt sich mit „Prüfen“ testen."
+                    : "API-Schlüssel für \(name) einrichten")
     }
 }
 
@@ -336,60 +358,7 @@ struct AccountPage: View {
     @EnvironmentObject private var model: AppModel
     @UIState private var editing = false
     var body: some View {
-        PageColumn {
-            HStack {
-                PageTitle(
-                    "Anbieter",
-                    model.prefs.isLocal
-                        ? "Diktiere auf diesem Mac ohne API-Schlüssel."
-                        : "Wähle einen Dienst für dein Diktat. Die Kosten laufen über dein eigenes Konto.")
-                ProviderHelp()
-            }
-            SpeechSourcePicker(editing: editing)
-            if model.prefs.isLocal {
-                LocalModelsPanel()
-            } else {
-                ModelSelection(editing: editing)
-                AccessPanel(editingCredential: $editing).id(model.keyFieldID)
-            }
-        }
-    }
-}
-
-private struct ProviderHelp: View {
-    @EnvironmentObject private var model: AppModel
-    var body: some View {
-        HelpButton(title: "Spracherkennung") {
-            if model.prefs.isLocal {
-                Text(
-                    "Lade ein Modell einmal herunter. Whisperless prüft die Datei vor der ersten Verwendung. Für den Einstieg eignet sich Whisper Small."
-                )
-                Link(
-                    "Modelle auf Hugging Face",
-                    destination: URL(string: "https://huggingface.co/ggerganov/whisper.cpp")!)
-                Link(
-                    "Lizenz von Whisper",
-                    destination: URL(string: "https://github.com/openai/whisper/blob/main/LICENSE")!)
-            } else {
-                Text(
-                    "Unter „Audio & Sprache“ kannst du das gewählte Modell mit einem Beispielsatz testen und die Wartezeit nach dem Loslassen sehen."
-                )
-                if model.prefs.supportsLive {
-                    Text(
-                        "Live überträgt Ton sofort. Ein Abbruch stoppt nur weitere Übertragungen. Live und Datei können unterschiedlich viel kosten."
-                    )
-                    Text(
-                        "„Schnell“ spart bei allen Diktierkürzeln den zweiten Modellaufruf. Die lokale Gliederung bleibt verfügbar. Gesprächskontext wird nicht gelesen."
-                    )
-                    Link(
-                        "API-Schlüssel bei OpenAI", destination: URL(string: "https://platform.openai.com/api-keys")!)
-                    Link("Nutzung bei OpenAI", destination: URL(string: "https://platform.openai.com/usage")!)
-                } else {
-                    Text(
-                        "Die Erkennung startet nach dem Loslassen. Wenn du die zusätzliche Korrektur aktivierst, erhält OpenAI das Transkript."
-                    )
-                }
-            }
-        }
+        PageColumn { ProviderCatalog(editing: $editing) }
+            .onAppear { model.refreshKeyStatus(catalog: true) }
     }
 }

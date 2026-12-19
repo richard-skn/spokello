@@ -20,114 +20,98 @@ struct Overview: View {
     }
     var body: some View {
         GeometryReader { geometry in
-            dashboard(spacious: geometry.size.width >= 880 && geometry.size.height >= 735)
+            let compact = geometry.size.height < 635
+            let spacious = geometry.size.width >= 880 && geometry.size.height >= 735
+            let shortcuts = model.prefs.visibleShortcuts.filter(\.enabled)
+            let paused = model.privateMode || !model.settings.flag("stats")
+            let showStatus = !missing.isEmpty || paused
+            VStack(alignment: .leading, spacing: compact ? 13 : 20) {
+                if showStatus {
+                    HStack(spacing: 10) {
+                        if let next = missing.first {
+                            Label(next.0, systemImage: next.1.icon).fontWeight(.medium)
+                            Button("Einrichten") { model.navigate(next.1) }.buttonStyle(TextAction())
+                        }
+                        Spacer()
+                        if paused {
+                            Button(model.privateMode ? "Privatmodus aktiv" : "Statistik pausiert") {
+                                model.navigate(.privacy)
+                            }.buttonStyle(TextAction())
+                        }
+                    }
+                }
+                StatsPanel(stats: model.stats, spacious: spacious, compact: compact).fixedSize(
+                    horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 7) {
+                    heading("Tastenkürzel", "Anpassen", .shortcuts)
+                    PanelGroup {
+                        if shortcuts.isEmpty {
+                            PreferenceRow("Keine aktiven Kürzel", icon: "keyboard") {
+                                Button("Kürzel wählen") { model.navigate(.shortcuts) }
+                            }
+                        } else {
+                            ForEach(shortcuts) { key in
+                                if key.id != shortcuts.first?.id { FineLine() }
+                                HStack(spacing: 12) {
+                                    Image(systemName: key.icon).frame(width: 22).foregroundStyle(Color.whisper)
+                                    Text(key.name).font(.system(size: 14, weight: .medium))
+                                    Spacer()
+                                    Text((key.customStyle ?? model.prefs.style).name)
+                                        .foregroundStyle(.secondary).font(.callout)
+                                    KeyCaps(shortcut: key)
+                                }.padding(.horizontal, 18).padding(.vertical, compact ? 7 : 11)
+                            }
+                        }
+                    }
+                }
+                if !model.privateMode && !model.latest.isEmpty {
+                    // Fit the whole group, including its heading. A pending dictation can reduce the available height.
+                    ViewThatFits(in: .vertical) {
+                        if model.latest.count >= 3 { recent(3, compact: compact, spacious: spacious) }
+                        if model.latest.count >= 2 { recent(2, compact: compact, spacious: spacious) }
+                        recent(1, compact: compact, spacious: spacious)
+                        Color.clear.frame(height: 0).accessibilityHidden(true)
+                    }
+                    .layoutPriority(-1)
+                }
+            }
+            .frame(maxWidth: 1090, alignment: .leading).padding(.horizontal, 30).padding(.top, 7).padding(.bottom, 14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
     }
 
-    private func dashboard(spacious: Bool) -> some View {
-        PageColumn(maxWidth: 1090) {
-            HStack {
-                PageTitle("Übersicht")
-                Button {
-                    model.navigate(.audio)
-                } label: {
-                    Label("Mikrofon testen", systemImage: "mic")
-                }
-                .buttonStyle(SecondaryButton()).fixedSize()
-            }
-            if let next = missing.first {
-                HStack(spacing: 13) {
-                    MiniIcon(name: next.1.icon)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(model.permissionsReady ? "Einrichtung fortsetzen" : "Freigabe fehlt").font(.headline)
-                        Text(missing.map(\.0).joined(separator: "  ·  ")).font(.system(size: 12)).foregroundStyle(
-                            .secondary
-                        )
-                        .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Spacer()
-                    Button(model.permissionsReady ? "Einrichten" : "Berechtigungen") {
-                        model.navigate(model.permissionsReady ? next.1 : .permissions)
-                    }.buttonStyle(PrimaryButton())
-                }.padding(15)
-                    .background(
-                        Color.whisper.opacity(0.055), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            }
-            if model.privateMode || !model.settings.flag("stats") {
-                PanelGroup {
-                    PreferenceRow(
-                        model.privateMode ? "Privatmodus aktiv" : "Statistik pausiert",
-                        "Neue Diktate werden aktuell nicht gezählt.", icon: "hand.raised"
-                    ) {
-                        Button("Datenschutz") { model.navigate(.privacy) }
-                    }
-                }
-            }
-            StatsPanel(stats: model.stats, spacious: spacious)
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("Deine Kürzel").font(.system(size: 16, weight: .semibold)).accessibilityAddTraits(.isHeader)
-                    Spacer()
-                    Button("Anpassen") { model.navigate(.shortcuts) }.buttonStyle(TextAction())
-                }
-                PanelGroup {
-                    let enabled = model.prefs.visibleShortcuts.filter(\.enabled)
-                    if enabled.isEmpty {
-                        PreferenceRow(
-                            "Keine aktiven Kürzel", "Aktiviere ein Kürzel, um in anderen Apps zu diktieren.",
-                            icon: "keyboard"
-                        ) {
-                            Button("Kürzel wählen") { model.navigate(.shortcuts) }
-                        }
-                    } else {
-                        ForEach(enabled) { key in
-                            if key.id != enabled.first?.id { FineLine() }
-                            HStack(spacing: 12) {
-                                Image(systemName: key.icon).font(.system(size: 15, weight: .medium)).frame(width: 23)
-                                    .foregroundStyle(Color.whisper)
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(key.name).font(.system(size: 14, weight: .medium))
-                                    Text(key.detail(correcting: model.correctDictations)).font(.system(size: 13))
-                                        .foregroundStyle(Color.supportingText)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-                                Spacer()
-                                Text((key.customStyle ?? model.prefs.style).name).foregroundStyle(.secondary).font(
-                                    .callout)
-                                KeyCaps(shortcut: key)
-                            }.padding(.horizontal, 18).padding(.vertical, 15)
-                        }
-                    }
-                }
-            }
-            if !model.privateMode && !model.latest.isEmpty {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        Text("Zuletzt diktiert").font(.system(size: 16, weight: .semibold))
+    private func recent(_ rowCount: Int, compact: Bool, spacious: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            heading("Zuletzt diktiert", "Zum Verlauf", .history)
+            PanelGroup {
+                ForEach(model.latest.prefix(rowCount)) { entry in
+                    if entry.id != model.latest.first?.id { FineLine() }
+                    HStack(spacing: 12) {
+                        Text(entry.text.isEmpty ? "Aufnahme ohne Text" : entry.text)
+                            .lineLimit(1).font(.system(size: 14))
                         Spacer()
-                        Button("Zum Verlauf") { model.navigate(.history) }.buttonStyle(TextAction())
-                    }
-                    PanelGroup {
-                        ForEach(model.latest) { entry in
-                            if entry.id != model.latest.first?.id { FineLine() }
-                            HStack(spacing: 12) {
-                                Text(entry.text.isEmpty ? "Aufnahme ohne Text" : entry.text).lineLimit(1)
-                                    .font(.system(size: 14)).truncationMode(.tail)
-                                Spacer()
-                                Text(whenText(entry.time)).font(.caption).foregroundStyle(.secondary).fixedSize()
-                                if !entry.text.isEmpty {
-                                    Button {
-                                        model.copy(entry.text)
-                                    } label: {
-                                        Image(systemName: "doc.on.doc")
-                                    }
-                                    .buttonStyle(.borderless).accessibilityLabel("Diktat kopieren").help("Kopieren")
-                                }
-                            }.padding(.horizontal, 18).padding(.vertical, spacious ? 17 : 14)
+                        Text(whenText(entry.time)).font(.caption).foregroundStyle(.secondary)
+                            .fixedSize()
+                        if !entry.text.isEmpty {
+                            Button {
+                                model.copy(entry.text)
+                            } label: {
+                                Image(systemName: "doc.on.doc").frame(width: 24, height: 24)
+                            }
+                            .buttonStyle(.borderless).accessibilityLabel("Diktat kopieren")
+                            .help("Kopieren")
                         }
-                    }
+                    }.padding(.horizontal, 18).padding(.vertical, spacious ? 14 : compact ? 6 : 10)
                 }
             }
+        }.fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func heading(_ title: String, _ action: String, _ page: SectionID) -> some View {
+        HStack {
+            Text(title).font(.system(size: 15, weight: .semibold)).accessibilityAddTraits(.isHeader)
+            Spacer()
+            Button(action) { model.navigate(page) }.buttonStyle(TextAction())
         }
     }
 }
@@ -135,6 +119,7 @@ struct Overview: View {
 private struct StatsPanel: View {
     let stats: Fields
     let spacious: Bool
+    let compact: Bool
     @UIState private var today = false
     private var numbers: Fields { today ? stats.fields("today") : stats }
     private var week: [(name: String, day: String, words: Int)] {
@@ -157,7 +142,7 @@ private struct StatsPanel: View {
     }
 
     var body: some View {
-        let barHeight: CGFloat = spacious ? 105 : 77
+        let barHeight: CGFloat = spacious ? 105 : compact ? 60 : 77
         let days = week
         let most = max(1, days.map(\.words).max() ?? 0)
         PanelGroup {
@@ -169,7 +154,8 @@ private struct StatsPanel: View {
                     ).frame(width: 182)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(countText(numbers.int("words")))
-                            .font(.system(size: spacious ? 66 : 54, weight: .bold, design: .rounded)).tracking(-1.4)
+                            .font(.system(size: spacious ? 66 : compact ? 46 : 54, weight: .bold, design: .rounded))
+                            .tracking(-1.4)
                             .lineLimit(1).minimumScaleFactor(0.52).monospacedDigit().foregroundStyle(Color.primary)
                         Text("Wörter diktiert").font(.system(size: 15, weight: .semibold))
                     }.accessibilityElement(children: .combine)
@@ -196,7 +182,7 @@ private struct StatsPanel: View {
                         }
                     }
                 }.frame(minWidth: 234, maxWidth: spacious ? .infinity : 420)
-            }.padding(.horizontal, 22).padding(.vertical, 20)
+            }.padding(.horizontal, 22).padding(.vertical, compact ? 12 : 20)
             FineLine()
             HStack(spacing: 18) {
                 value("Diktate", countText(numbers.int("dictations")), icon: "waveform")
@@ -205,19 +191,15 @@ private struct StatsPanel: View {
                     .help(
                         "Tippdauer bei \(stats.int("typingWpm",45)) Wörtern pro Minute abzüglich der Diktierzeit. Wartezeit und Korrekturen sind nicht enthalten."
                     )
-            }.padding(.horizontal, 22).padding(.top, 16)
-            Text(
-                "Schätzung bei \(stats.int("typingWpm",45)) getippten Wörtern pro Minute, abzüglich deiner Sprechzeit."
-            )
-            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 22).padding(.top, 8).padding(.bottom, 15)
+            }.padding(.horizontal, 22).padding(.vertical, compact ? 11 : 16)
         }
     }
 
     private func value(_ label: String, _ text: String, icon: String) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Label(label, systemImage: icon).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1)
-            Text(text).font(.system(size: spacious ? 25 : 21, weight: .semibold, design: .rounded)).monospacedDigit()
+            Text(text).font(.system(size: spacious ? 25 : compact ? 19 : 21, weight: .semibold, design: .rounded))
+                .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.76)
         }.frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .combine)

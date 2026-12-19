@@ -1,140 +1,246 @@
 import SwiftUI
 
-struct SpeechSourcePicker: View {
-    @EnvironmentObject private var model: AppModel
-    let editing: Bool
-
-    var body: some View {
-        ChoiceStrip(
-            title: "Spracherkennung",
-            selection: Binding(
-                get: { model.prefs.isLocal },
-                set: { value in
-                    guard !locked else { return }
-                    model.prefs.setLocal(value)
-                }),
-            choices: [(false, "API"), (true, "Lokal · Open Source")],
-            icon: { $0 ? "internaldrive" : "cloud" }
-        )
-        .disabled(locked)
-    }
-
-    private var locked: Bool {
-        editing || model.busy || model.keyBusy || model.transformBusy || model.local.operation != nil
-    }
-}
-
 struct LocalModelsPanel: View {
     @EnvironmentObject private var model: AppModel
     @UIState private var removing: LocalModel?
+    @UIState private var setupChoice = "local/small"
+    @UIState private var query = ""
+    @UIState private var expanded = false
+    @UIState private var hubExpanded = true
+    @UIState private var lookup: UUID?
+    @UIState private var hubResults: [LocalItem]?
+    @UIState private var failure = ""
     var setup = false
+
+    private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var rows: [LocalModel] {
+        model.local.rows.filter {
+            if !term.isEmpty { return $0.matches(term) || $0.id == model.local.downloading }
+            return expanded || $0.featured || $0.installed || $0.id == model.local.downloading
+        }
+    }
+    private var locked: Bool { model.busy || model.keyBusy || model.transformBusy || model.local.operation != nil }
+    private var capacity: LocalCapacity { model.local.capacity }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if setup {
-                if let selected = model.local.rows.first(where: { $0.id == model.prefs.batchModel }) {
-                    PanelGroup {
-                        PreferenceRow("Modell auswählen", icon: "internaldrive") {
-                            Picker(
-                                "Modell auswählen",
-                                selection: Binding(
-                                    get: { model.prefs.batchModel }, set: { model.prefs.selectModel($0) })
-                            ) {
-                                ForEach(model.local.rows) { item in Text(item.name).tag(item.id) }
-                            }.labelsHidden().frame(width: 190).disabled(locked)
+                if let item = model.local.rows.first(where: { $0.id == setupChoice }) {
+                    SettingMenu("Modell auswählen", item.name, width: 248) {
+                        ForEach(model.local.rows) { row in
+                            Button(row.name) { setupChoice = row.id }
                         }
-                        FineLine()
-                        entry(selected)
-                    }
+                    }.disabled(locked)
+                    card(item)
                 }
             } else {
-                PanelGroup {
-                    ForEach(model.local.rows) { item in
-                        if item.id != model.local.rows.first?.id { FineLine() }
-                        entry(item)
+                HStack(spacing: 8) {
+                    SearchBox(hint: "Modell auf Hugging Face suchen", text: $query)
+                        .onSubmit(search)
+                    Button(action: search) {
+                        HStack(spacing: 6) {
+                            if lookup != nil {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                ProviderLogo(id: "huggingface", size: 17)
+                            }
+                            Text("Suchen")
+                        }
+                    }.buttonStyle(SecondaryButton()).disabled(term.count < 2 || lookup != nil)
+                        .help("Nur beim Suchen wird der Modellname an Hugging Face übermittelt.")
+                }
+                HStack(spacing: 6) {
+                    Text("\(capacity.memory / 1024) GB RAM · \(capacity.cores) Kerne")
+                    if let bytes = capacity.disk {
+                        Text("· \(ByteCountFormatter.string(fromByteCount:Int64(bytes), countStyle:.file)) frei")
                     }
+                    Spacer(minLength: 0)
+                    if term.isEmpty {
+                        Button(expanded ? "Empfehlungen" : "Alle \(model.local.rows.count) Modelle") {
+                            expanded.toggle()
+                        }
+                        .buttonStyle(.plain).foregroundStyle(Color.whisper)
+                    }
+                    HelpButton(title: "Geräteeignung") {
+                        Text(
+                            "Die Einschätzung nutzt Arbeitsspeicher, Kernzahl und freien Platz. Die tatsächliche Geschwindigkeit hängt auch von der Auslastung und der Aufnahme ab."
+                        )
+                        Text(
+                            "Whisperless unterstützt die geprüften mehrsprachigen GGML-Dateien von whisper.cpp. Andere Formate lassen sich auf Hugging Face ansehen."
+                        )
+                        Link(
+                            "Modelldateien und Lizenz",
+                            destination: URL(string: "https://huggingface.co/ggerganov/whisper.cpp")!)
+                    }
+                }.font(.system(size: 12)).foregroundStyle(Color.supportingText)
+                if !failure.isEmpty { HelpLine(failure, icon: "exclamationmark.circle") }
+                if rows.isEmpty && model.local.error.isEmpty {
+                    Text("Kein passendes Whisper-Modell im Katalog.").foregroundStyle(Color.supportingText)
+                }
+                if let hubResults, !hubResults.isEmpty { hubCards(hubResults) }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 242, maximum: 450), spacing: 12)], spacing: 12) {
+                    ForEach(rows) { item in card(item) }
                 }
             }
             if !model.local.error.isEmpty {
                 HelpLine(model.local.error, icon: "exclamationmark.triangle")
             } else if !model.local.runtime && !model.local.rows.isEmpty {
                 HelpLine(
-                    "Der lokale Sprachdienst fehlt. Installiere die vollständige Mac-App.",
+                    "Die lokale Erkennung fehlt. Installiere die vollständige Mac-App.",
                     icon: "exclamationmark.triangle")
             }
-            HelpLine(
-                "Die Modelle stammen von Hugging Face. Nach dem Download prüft Whisperless die Datei. Diktat und Text bleiben bei lokaler Erkennung auf diesem Mac.",
-                icon: "lock")
-        }.onAppear { model.loadLocalModels() }
-            .alert(
-                "Lokales Modell entfernen?",
-                isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
-                presenting: removing
-            ) { item in
-                Button("Abbrechen", role: .cancel) {}
-                Button("Entfernen", role: .destructive) { model.changeLocalModel(item, remove: true) }
-            } message: { item in
-                Text(
-                    "Nur \(item.name) wird entfernt. Deine Notizen bleiben erhalten. Die App wechselt nicht automatisch zu einem API-Anbieter."
-                )
+        }
+        .onAppear {
+            model.loadLocalModels()
+            model.local.capacity = .current()
+            if model.prefs.isLocal { setupChoice = model.prefs.batchModel }
+        }
+        .onChange(of: query) { _, _ in
+            lookup = nil
+            hubResults = nil
+            failure = ""
+        }
+        .onDisappear {
+            lookup = nil
+            query = ""
+            hubResults = nil
+        }
+        .onChange(of: model.isLocked) { _, locked in
+            if locked {
+                query = ""
+                lookup = nil
+                hubResults = nil
             }
+        }
+        .alert(
+            "Lokales Modell entfernen?",
+            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+            presenting: removing
+        ) { item in
+            Button("Abbrechen", role: .cancel) {}
+            Button("Entfernen", role: .destructive) { model.changeLocalModel(item, remove: true) }
+        } message: { item in
+            Text("Nur \(item.name) wird entfernt. Deine Notizen bleiben erhalten.")
+        }
     }
 
-    private var locked: Bool { model.busy || model.keyBusy || model.transformBusy || model.local.operation != nil }
-
-    private func entry(_ item: LocalModel) -> some View {
-        let active = model.prefs.batchModel == item.id
-        let verified = active && model.speechReady
+    private func card(_ item: LocalModel) -> some View {
         let downloading = model.local.downloading == item.id
-        return HStack(spacing: 13) {
-            Image(systemName: verified ? "checkmark.circle.fill" : (item.installed ? "internaldrive" : "waveform"))
-                .font(.system(size: 17, weight: .medium)).foregroundStyle(active ? Color.whisper : Color.secondary)
-                .frame(width: 22).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(item.name).font(.system(size: 13, weight: .semibold))
-                    Text(item.size).font(.caption.monospacedDigit()).foregroundStyle(Color.supportingText)
-                }
-                if downloading {
-                    ProgressView(value: model.local.progress).progressViewStyle(.linear).tint(Color.whisper)
-                    Text(model.local.progress, format: .percent.precision(.fractionLength(0))).font(.caption)
-                } else if item.installed && item.sizeOK && model.local.awaitingActivation == item.id {
-                    Text("Geladen. Zum Wechseln „Verwenden“ wählen.")
-                        .font(.system(size: 12)).foregroundStyle(Color.supportingText).fixedSize(
-                            horizontal: false, vertical: true)
-                } else {
-                    Text(item.installed && !item.sizeOK ? "Datei unvollständig. Bitte erneut laden." : item.detail)
-                        .font(.system(size: 12)).foregroundStyle(Color.supportingText).fixedSize(
-                            horizontal: false, vertical: true)
-                }
+        let uses = model.prefs.assignedUses(item.id)
+        let ready = model.local.ready(item.id)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: ready ? "checkmark.circle.fill" : "waveform").foregroundStyle(Color.whisper)
+                    .accessibilityHidden(true)
+                Text(item.displayName).font(.system(size: 14, weight: .semibold))
+                Spacer(minLength: 1)
+                Text(item.size).font(.caption.monospacedDigit()).foregroundStyle(Color.supportingText)
             }
-            Spacer(minLength: 2)
             if downloading {
-                Button("Abbrechen") { model.stopDownload() }.disabled(model.local.shouldStop)
-            } else if item.installed {
-                if verified {
-                    Text("Aktiv").font(.callout.weight(.medium)).foregroundStyle(Color.whisper)
-                } else if model.local.checking == item.id {
-                    ProgressView().controlSize(.small).accessibilityLabel("Datei prüfen")
-                } else {
-                    Button(active ? "Prüfen" : "Verwenden") {
-                        if active { model.checkLocalModel(item.id) } else { model.prefs.selectModel(item.id) }
-                    }.disabled(locked || !item.sizeOK).accessibilityLabel(item.name + " verwenden")
-                }
-                if !setup || !verified {
-                    Button {
-                        removing = item
-                    } label: {
-                        Image(systemName: "trash")
-                    }
-                    .buttonStyle(.borderless).disabled(locked)
-                    .accessibilityLabel(item.name + " entfernen").help("Modell entfernen")
-                }
+                ProgressView(value: model.local.progress).progressViewStyle(.linear).tint(Color.whisper)
             } else {
-                Button("Laden & nutzen") { model.changeLocalModel(item, remove: false) }
-                    .disabled(locked || !model.local.runtime)
-                    .accessibilityLabel(item.name + " laden und verwenden, " + item.size)
+                Text(ready && !uses.isEmpty ? uses.map(\.title).joined(separator: " · ") : capacity.advice(item))
+                    .font(.system(size: 12)).foregroundStyle(Color.supportingText).lineLimit(2)
             }
-        }.padding(.horizontal, 16).padding(.vertical, 14)
+            HStack(spacing: 9) {
+                if downloading {
+                    Text(model.local.progress, format: .percent.precision(.fractionLength(0))).font(
+                        .caption.monospacedDigit())
+                    Spacer()
+                    Button("Abbrechen") { model.stopDownload() }.disabled(model.local.shouldStop)
+                } else if item.installed {
+                    if !ready || uses.isEmpty {
+                        Button {
+                            removing = item
+                        } label: {
+                            Image(systemName: "trash")
+                        }
+                        .buttonStyle(.borderless).disabled(locked || model.local.checking.contains(item.id))
+                        .accessibilityLabel(item.name + " entfernen").help("Modell entfernen")
+                    }
+                    Spacer()
+                    if model.local.checking.contains(item.id) {
+                        ProgressView().controlSize(.small).accessibilityLabel("Datei prüfen")
+                    } else if ready {
+                        if setup {
+                            Button(uses.contains(.dictation) ? "Aktiv" : "Verwenden") {
+                                model.prefs.assignSpeech(item.id, to: .dictation)
+                            }
+                            .disabled(locked || uses.contains(.dictation))
+                        } else {
+                            AssignModelMenu(id: item.id).disabled(locked)
+                        }
+                    } else {
+                        Button("Prüfen") { model.checkLocalModel(item.id) }.disabled(locked || !item.sizeOK)
+                    }
+                } else {
+                    Text("Whisper").font(.caption).foregroundStyle(Color.supportingText)
+                    Spacer()
+                    Button(setup ? "Laden & nutzen" : "Laden") {
+                        model.changeLocalModel(item, remove: false, useAfterDownload: setup)
+                    }.disabled(locked || !model.local.runtime || !capacity.fits(item))
+                        .accessibilityLabel(item.name + " laden, " + item.size)
+                }
+            }.frame(height: 25)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16).padding(.vertical, 13)
+        .panelSurface()
+        .help("\(item.file) · geschätzter RAM-Bedarf bis etwa \(item.estimatedMemoryMB) MB für das Modell")
+    }
+
+    private func hubCards(_ results: [LocalItem]) -> some View {
+        DisclosureGroup(
+            "Hugging Face · \(results.count) Treffer",
+            isExpanded: $hubExpanded
+        ) {
+            VStack(spacing: 10) {
+                ForEach(results) { row in
+                    if let url = URL(string: "https://huggingface.co/" + row.id) {
+                        HStack {
+                            Link(destination: url) { Label(row.id, systemImage: "arrow.up.right").lineLimit(1) }
+                            Spacer()
+                            if let item = model.local.rows.first(where: {
+                                "openai/whisper-" + $0.family == row.id && $0.featured
+                            }) {
+                                if item.installed {
+                                    Text("Installiert")
+                                } else {
+                                    Button("GGML laden · " + item.size) {
+                                        model.changeLocalModel(item, remove: false)
+                                    }
+                                    .disabled(locked || !model.local.runtime || !capacity.fits(item))
+                                    .help("Die geprüfte Whisper.cpp-Version von \(item.name) laden.")
+                                }
+                            } else {
+                                Text("Anderes Format").foregroundStyle(Color.supportingText)
+                            }
+                        }
+                    }
+                }
+            }.padding(.top, 8).font(.callout)
+        }.padding(14).panelSurface()
+    }
+
+    private func search() {
+        guard term.count >= 2, !model.isLocked, !model.isolated, lookup == nil else { return }
+        let request = UUID()
+        lookup = request
+        let name = term
+        failure = ""
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = Result { try Core.list("searchHub", ["query": name]) }
+            DispatchQueue.main.async {
+                guard lookup == request, !model.isLocked, !model.closing else { return }
+                lookup = nil
+                switch result {
+                case .success(let matches):
+                    hubResults = matches
+                    hubExpanded = true
+                    if matches.isEmpty { failure = "Keine weiteren Treffer auf Hugging Face." }
+                case .failure(let error): failure = error.localizedDescription
+                }
+            }
+        }
     }
 }

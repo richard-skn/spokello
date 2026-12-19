@@ -61,7 +61,8 @@ struct Request {
     model: String,
     text_model: String,
     #[serde(rename = "allowOpenAIText")]
-    allow_openai_text: bool,
+    allow_text: bool,
+    text_provider: String,
     skip_rewrite: bool,
     languages: Vec<String>,
     project_id: Option<String>,
@@ -120,19 +121,27 @@ impl Request {
         if provider == "openai" && !q.live {
             speech::check_openai_choice(&q.model, false)?;
         }
-        // Secondary transmission is off for every non-OpenAI provider until explicitly enabled.
-        q.allow_openai_text = match provider {
+        // Older clients can authorize OpenAI only. A different text service needs its own
+        // explicit destination, even when speech and text use the same provider.
+        let chat = !q.text_provider.is_empty() && q.text_provider != "openai";
+        q.allow_text = match provider {
             _ if q.skip_rewrite => {
                 // A dictation opt-out overrides any previous consent, including for OpenAI speech.
                 q.excerpt.zeroize();
                 false
             }
             "local" => false,
+            _ if chat => true,
             "openai" => true,
-            _ => q.allow_openai_text,
+            _ => q.allow_text,
         };
-        if !q.allow_openai_text {
+        if !q.allow_text {
             q.text_model.clear();
+        } else if chat {
+            let slot = speech::text_credential_model(&q.text_model)?;
+            if speech::provider_for_model(slot)? != q.text_provider {
+                return Err(INVALID.into());
+            }
         } else if !q.text_model.is_empty() {
             speech::check_openai_choice(&q.text_model, true)?;
         }
@@ -547,15 +556,16 @@ impl Engine {
         let mut rewrite_ms = None;
         let mut warning = None;
         let mut rewrite = None;
-        if polish
-            && q.allow_openai_text
-            && profile != Some("terminal")
-            && !sensitive(&raw)
-            && (dictated == raw || !sensitive(&dictated))
-        {
+        let private_content = sensitive(&raw) || (dictated != raw && sensitive(&dictated));
+        if polish && q.allow_text && profile != Some("terminal") && !private_content {
             let started = Instant::now();
             lock(&self.slot)?.current(cancel)?;
-            match with_dictation_key("gpt-transcribe", |key| {
+            let credential = if q.text_model.is_empty() {
+                "gpt-transcribe"
+            } else {
+                speech::text_credential_model(&q.text_model)?
+            };
+            match with_dictation_key(credential, |key| {
                 {
                     let mut slot = lock(&self.slot)?;
                     slot.current(cancel)?;
@@ -690,6 +700,7 @@ impl Engine {
             "liveDelay": q.live.then(|| q.live_delay.as_deref().unwrap_or("medium")),
             "warning": warning,
             "needsReview": needs_review,
+            "sensitive": private_content || (text != dictated && sensitive(text)),
             "usedOriginal": used_original,
             "rewriteWarning": rewrite_warning,
             "saved": saved,
@@ -758,6 +769,7 @@ impl Engine {
             "localLanguages" => Ok(json!(speech::local_language_codes().collect::<Vec<_>>())),
             "batchModels" => Ok(json!(speech::BATCH_MODELS)),
             "textModels" => Ok(json!(speech::TEXT_MODELS)),
+            "chatModels" => Ok(json!(speech::CHAT_MODELS)),
             "checkModelChoice" => {
                 speech::check_openai_choice(
                     field(&data, "model")?,
@@ -766,6 +778,7 @@ impl Engine {
                 Ok(json!(true))
             }
             "localModels" => self.models.catalog(),
+            "searchHub" => models::search(field(&data, "query")?),
             "localReady" => {
                 self.models.ready(field(&data, "model")?)?;
                 Ok(json!(true))
@@ -805,7 +818,7 @@ impl Engine {
                 };
                 let action = field(&data, "action")?;
                 let text = field(&data, "text")?;
-                if !matches!(action, "summary" | "prompt" | "corrected") {
+                if !matches!(action, "summary" | "prompt" | "corrected" | "meeting") {
                     return Err(INVALID.into());
                 }
                 if sensitive(text) {
@@ -813,9 +826,10 @@ impl Engine {
                         "Mögliche Zugangsdaten erkannt. Der Text bleibt auf diesem Gerät.".into(),
                     );
                 }
-                Ok(json!(vault::with_key(|k| speech::rewrite(
-                    k, &config, action, text
-                ))?))
+                let credential = speech::text_credential_model(&config.text_model)?;
+                Ok(json!(vault::with_model_key(credential, |k| {
+                    speech::rewrite(k, &config, action, text)
+                })?))
             }
             other => lock(&self.library)?.call(other, data),
         }

@@ -26,15 +26,9 @@ pub fn label(text: &str) -> gtk::Label {
     l.set_wrap_mode(gtk::pango::WrapMode::WordChar);
     l
 }
-pub fn title(t: &str) -> gtk::Label {
-    let l = label(t);
-    l.add_css_class("page-title");
-    l.set_hexpand(true);
-    l.set_accessible_role(gtk::AccessibleRole::Heading);
-    l
-}
 pub fn heading(t: &str) -> gtk::Label {
     let l = label(t);
+    l.set_accessible_role(gtk::AccessibleRole::Heading);
     l.add_css_class("heading");
     l
 }
@@ -97,7 +91,7 @@ pub fn item(
         line(parent)
     }
     let r = row(13);
-    pad(&r, 16, 13);
+    pad(&r, 16, 10);
     if !icon.is_empty() {
         let image = gtk::Image::from_icon_name(icon);
         image.set_pixel_size(17);
@@ -127,6 +121,14 @@ pub fn switch(label: &str, active: bool, f: impl Fn(bool) + 'static) -> gtk::Swi
     s.connect_active_notify(move |s| f(s.is_active()));
     s
 }
+pub fn searchable(menu: &gtk::DropDown) {
+    menu.set_expression(Some(gtk::PropertyExpression::new(
+        gtk::StringObject::static_type(),
+        None::<gtk::Expression>,
+        "string",
+    )));
+    menu.set_enable_search(true);
+}
 pub fn select(
     label: &str,
     names: &[&str],
@@ -135,6 +137,7 @@ pub fn select(
 ) -> gtk::DropDown {
     let d = gtk::DropDown::from_strings(names);
     d.set_selected(chosen as u32);
+    d.set_size_request(174, -1);
     d.update_property(&[gtk::accessible::Property::Label(label)]);
     d.connect_selected_notify(move |d| {
         if d.selected() != gtk::INVALID_LIST_POSITION {
@@ -232,7 +235,7 @@ pub fn confirm(
     question: &str,
     details: &str,
     ok: &str,
-    f: impl Fn() + 'static,
+    f: impl FnOnce() + 'static,
 ) {
     let alert = gtk::AlertDialog::builder()
         .message(question)
@@ -254,19 +257,21 @@ pub fn theme(provider: &gtk::CssProvider, mode: &str) {
         .gtk_theme_name()
         .map(|s| s.to_lowercase())
         .unwrap_or_default();
-    let dark = mode == "dark"
-        || (mode != "light"
-            && (name.contains("dark") || settings.is_gtk_application_prefer_dark_theme()));
+    #[cfg(windows)]
+    let prefers_dark = settings.gtk_interface_color_scheme() == gtk::InterfaceColorScheme::Dark;
+    #[cfg(target_os = "linux")]
+    let prefers_dark = settings.is_gtk_application_prefer_dark_theme();
+    let dark = mode == "dark" || (mode != "light" && (name.contains("dark") || prefers_dark));
     let contrasting = name.contains("highcontrast") || name.contains("high-contrast");
     let colors = if dark {
         [
-            "#141416", "#1a1a1d", "#212124", "#f5f4f7", "#bbbac2", "#363639", "#c7b4ff", "#17161a",
-            "#2d2c30", "#393444",
+            "#18181f", "#212129", "#262530", "#f6f5fa", "#c3c0d2", "#3a3846", "#d5c5ff", "#20182d",
+            "#31303b", "#37314f",
         ]
     } else {
         [
-            "#f8f8f9", "#f0f0f2", "#ffffff", "#18181b", "#56555c", "#e2e1e5", "#6244a8", "#ffffff",
-            "#f3f3f5", "#eee9f7",
+            "#f6f6fd", "#ebebf7", "#ffffff", "#232327", "#505063", "#e3e3eb", "#6342b5", "#ffffff",
+            "#eeeef5", "#e8e0ff",
         ]
     };
     let tokens = [

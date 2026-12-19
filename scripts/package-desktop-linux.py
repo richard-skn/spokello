@@ -19,18 +19,19 @@ def main():
     if not nfpm or not shutil.which("bsdtar"):
         parser.error("Für DEB und RPM werden nFPM und bsdtar im PATH benötigt.")
     common = dict(name="whisperless", arch="amd64", platform="linux", version_schema="none",
-                  version=version.replace("-", "~"), release="1", maintainer="Whisperless", license="NOASSERTION",
+                  version=version.replace("-", "~"), release="1", maintainer="Whisperless", license="LicenseRef-Whisperless-Private-1.0",
                   section="sound", conflicts=["whisperless-cli"],
                   description="Whisperless – Diktat, Notizen und Meetings mit GTK 4, Hintergrunddienst und CLI")
     deb = dict(common, depends=[
         f"libc6 (>= {glibc})", "libgcc-s1", "libssl3t64", "ca-certificates", "libcairo2",
         "libglib2.0-0t64", "libgtk-4-1 (>= 4.12)", "libgtk4-layer-shell0 (>= 1.0)",
-        "pipewire-bin", "systemd", "dbus-user-session", "at-spi2-core", "libsecret-tools", "libnotify-bin",
-    ], recommends=["xdg-desktop-portal"], suggests=["wl-clipboard (>= 2.3)"])
+        "adwaita-icon-theme", "pipewire-bin", "systemd", "dbus-user-session", "at-spi2-core", "libsecret-tools", "libnotify-bin",
+        # Upgrades from Alpha 8 use dpkg, which does not fetch new dependencies.
+    ], recommends=["xdg-desktop-portal", "librsvg2-common"], suggests=["wl-clipboard (>= 2.3)"])
     rpm = dict(common, depends=[
         f"glibc >= {glibc}", "libgcc", "libssl.so.3()(64bit)", "libcrypto.so.3()(64bit)",
         "ca-certificates", "cairo", "glib2", "gtk4 >= 4.12", "gtk4-layer-shell >= 1.0",
-        "pipewire-utils", "systemd", "dbus", "at-spi2-core", "libsecret", "libnotify",
+        "adwaita-icon-theme", "librsvg2", "pipewire-utils", "systemd", "dbus", "at-spi2-core", "libsecret", "libnotify",
     ], recommends=["xdg-desktop-portal"], suggests=["wl-clipboard >= 2.3"])
     with tempfile.TemporaryDirectory() as tmp:
         for kind, name, config in [

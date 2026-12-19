@@ -8,7 +8,7 @@ builddate = {epoch}
 packager = Whisperless
 size = {size}
 arch = x86_64
-license = NOASSERTION
+license = LicenseRef-Whisperless-Private-1.0
 conflict = whisperless-cli
 depend = bash
 depend = glibc>={glibc}
@@ -18,6 +18,8 @@ depend = ca-certificates
 depend = glib2
 depend = gtk4>=1:4.12
 depend = gtk4-layer-shell
+depend = adwaita-icon-theme
+depend = librsvg
 depend = at-spi2-core
 depend = pipewire
 depend = pipewire-audio
@@ -25,7 +27,7 @@ depend = libsecret
 depend = libnotify
 depend = systemd
 depend = wl-clipboard>=1:2.3
-optdepend = whisper-cpp: Lokale Spracherkennung mit whisper-cli
+optdepend = whisper-cpp: Eigene whisper-cli für Builds ohne mitgelieferten Helfer
 optdepend = wireplumber: Sitzungsmanager für PipeWire
 optdepend = gnome-keyring: Secret Service für Cloud-Schlüssel
 optdepend = hyprland: Globale Kürzel und Sitzungsprüfung unter Hyprland

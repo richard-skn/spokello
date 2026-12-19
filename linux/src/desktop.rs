@@ -8,7 +8,7 @@ use crate::Result;
 use std::{env, sync::Mutex};
 
 pub use autostart::{autostart_enabled, set_autostart};
-pub use editable::insert;
+pub use editable::{Editor, editor_at_stop, insert};
 mod shared;
 use shared::{Binding, parse_bindings};
 pub use shared::{Shortcut, Target, on_shortcut, profile};

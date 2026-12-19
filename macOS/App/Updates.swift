@@ -236,10 +236,11 @@ final class MacUpdates: ObservableObject {
     }
 
     func setPrivateGitHub(_ enabled: Bool) {
-        guard started else { return }
+        guard started, privateGitHub != enabled else { return }
         privateGitHub = enabled
         UserDefaults.standard.set(enabled, forKey: "privateGitHubUpdates")
         configure()
+        if !automatic { check() }
     }
 
     private func configure() {
@@ -278,7 +279,10 @@ final class MacUpdates: ObservableObject {
             awaitingApproval = false
             switch result {
             case .failure:
-                status = "Prüfung fehlgeschlagen. Prüfe die Verbindung und deinen GitHub-Zugriff."
+                status =
+                    useLogin
+                    ? "Prüfung fehlgeschlagen. Prüfe Verbindung und GitHub-Anmeldung."
+                    : "Prüfung fehlgeschlagen. Prüfe Verbindung und GitHub-Zugriff."
             case .success(nil):
                 status = "Aktuell · \(Date().formatted(date: .abbreviated, time: .shortened))"
             case .success(let update?):

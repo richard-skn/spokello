@@ -29,11 +29,7 @@ impl App {
                 }
                 app.0.key_active.set(result.is_ok() && !before.is_empty());
                 app.0.key_error.replace(result.err().unwrap_or_default());
-                if matches!(
-                    app.0.page.get(),
-                    Page::Shortcuts | Page::Permissions | Page::Home
-                ) && !app.busy()
-                {
+                if matches!(app.0.page.get(), Page::Shortcuts | Page::Home) && !app.busy() {
                     app.refresh()
                 }
                 app.refresh_status()

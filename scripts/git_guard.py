@@ -11,21 +11,36 @@ import sys
 HERE = Path(__file__).resolve().parent
 SCANNER = HERE / "gitleaks"
 BINARY_SHA256 = "ba52fb1bfabbcde42f032afad3d6e0b19dff8ed105229a16e7caa338bbc0e84f"
+PUBLIC_ORIGIN = "https://github.com/richard-skn/whisperless.git"
+PUBLIC_REPOSITORY_ID = "1498245340"
 LIMIT = 8 * 1024 * 1024
 PRIVATE = re.compile(
-    rb"(?i)(?<![\w-])(?:sk-(?:proj-|svcacct-|admin-)?|gsk_|sk_|sutkn_|xai-|github_pat_|gh[porsu]_|"
+    rb"(?i)(?<![\w-])(?:sk-(?:proj-|svcacct-|admin-)?|gsk_|sk_|sutkn_|hf_|xai-|github_pat_|gh[porsu]_|"
     rb"gl(?:pat|oas|dt|rt|rtr|cbt|jsrt|ptt|ft|imt|agent|wt|soat|ffct)-)[a-z0-9_-]{20,}"
     rb"|-glpat-[a-z0-9_-]{20,}"
     rb"|-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----"
     rb"|/(?:Users|home)/[^/\s]+/"
     rb"|[\w.+-]+@(?!(?:[\w.-]+\.)?noreply\.github\.com\b|example\.(?:com|org|net)\b|[\w.-]+\.invalid\b)[\w.-]+\.[a-z]{2,}\b"
 )
+LOCAL_ONLY = re.compile(
+    rb"(?m)^[ \t]*(?:#\s*\[\s*(?:test\s*\]|cfg(?:_attr)?\s*\([^\n]*\btest\b)"
+    rb"|#(?:else)?if\b[^\n]*\b(?:TEST_RUNNER|[A-Z_]+_TEST)\b"
+    rb"|(?:@testable\s+)?import\s+(?:XCTest|Testing)\b|@Test\b)"
+)
+PUBLISHABLE = re.compile(
+    rb"(?:(?:android|crates|docs|linux|locales|macOS|scripts)/.+|updates/(?:publisher\.b64|android-cert\.sha256)"
+    rb"|\.cargo/config\.toml|\.gitignore|\.swift-format|Cargo\.(?:lock|toml)|rust-toolchain\.toml"
+    rb"|README\.md|CHANGELOG\.md|LICENSE)"
+)
 BLOCKED = re.compile(
     rb"(?i)(?:^|/)(?:\.env(?:\..*)?|\.envrc|\.netrc|\.npmrc|\.DS_Store|"
     rb"id_(?:ed25519|rsa|dsa|ecdsa)|(?:auth|credentials?|secrets?|tokens?)\.(?:json|plist|toml|ya?ml|ini))$"
+    rb"|(?:^|/)(?:[^/]*[._-]tests?\.[^/]+|tests?[._-][^/]+|[^/]+(?-i:Tests?)\.(?:swift|java)|specs?|androidTest)(?:/|$)"
+    rb"|(?:^|/)[^/]+\.spec\.[^/]+$"
+    rb"|^crates/core/src/engine/pipeline\.rs$|^crates/speech/examples/probe\.rs$|^scripts/film/|^docs/(?:en/)?tests\.md$"
     rb"|^(?:secrets|recordings|dictations|transcripts|notes|dictionaries|chats|exports|diagnostics|local-data)/"
-    rb"|(?:^|/)(?:tests?|__tests__|fixtures)/|(?:^|/)(?:tests?\.(?:rs|py|sh)|[^/]+[_.]tests?\.[^/]+)$"
-    rb"|^scripts/test[^/]*\.(?:py|sh)$|^docs/(?:ABNAHME|PREVIEW-CHECKS)\.md$"
+    rb"|(?:^|/)(?:tests?|__tests__|fixtures)/|(?:^|/)(?:tests?\.(?:rs|py|sh))$"
+    rb"|^scripts/test[^/]*\.(?:py|sh)$|^docs/(?:en/)?(?:ABNAHME|PREVIEW-CHECKS)\.md$"
     rb"|(?:^|/)(?:target|node_modules|\.build|DerivedData|xcuserdata|[^/]+\.(?:app|xcarchive|dSYM))/"
     rb"|(?:^|/)dist/|\.(?:apk|aab|jks|keystore|pass|p8|p12|pfx|pem|key|keychain(?:-db)?|provisionprofile|"
     rb"mobileprovision|sqlite[^/]*|db(?:-(?:shm|wal|journal))?|log|har|pcm|wav|aiff?|caf|"
@@ -77,18 +92,22 @@ def check_objects(revisions):
                 continue
             metadata, path = entry.split(b"\t", 1)
             mode, kind, oid, size = metadata.split()
-            if BLOCKED.search(path) or any(c < 32 for c in path):
+            if (not PUBLISHABLE.fullmatch(path) or BLOCKED.search(path)
+                    or any(c < 32 for c in path)):
                 stop("Geschützter oder mehrdeutiger Dateipfad im Git-Stand.")
             pending.extend(path + b"\n")
             if kind != b"blob" or mode not in (b"100644", b"100755") or int(size) > LIMIT:
                 stop("Dateityp oder Größe erfordert eine gesonderte Prüfung.")
-            if oid in blobs:
+            is_source = path.endswith((b".rs", b".swift", b".java"))
+            if (oid, is_source) in blobs:
                 continue
-            blobs.add(oid)
+            blobs.add((oid, is_source))
             content = git("cat-file", "blob", oid)
             if b"\0" in content:
                 stop("Binärdaten vor der Aufnahme ins Repository separat prüfen.")
             content.decode("utf-8")
+            if is_source and LOCAL_ONLY.search(content):
+                stop("Lokalen Prüfcode vor der Veröffentlichung auslagern.")
             pending.extend(content + b"\n")
             if len(pending) >= LIMIT:
                 scan(pending)
@@ -97,23 +116,42 @@ def check_objects(revisions):
         scan(pending)
 
 
-def private_origin():
-    expected = git("config", "--local", "--default", "", "--get", "whisperless.privateOrigin").strip().decode()
-    if not expected:
-        stop("Für diesen Klon ist kein privates Push-Ziel festgelegt.")
-    match = re.fullmatch(r"https://github\.com/([\w.-]+/[\w.-]+)\.git", expected)
-    if not match or sys.argv[1:] != ["origin", expected]:
-        stop("Das Push-Ziel entspricht nicht dem eingerichteten privaten Repository.")
+def check_origin():
+    if len(sys.argv) != 3 or sys.argv[1] != "origin" or (
+        git("remote", "get-url", "--push", "--all", "origin") != os.fsencode(sys.argv[2]) + b"\n"
+    ):
+        stop("Genau ein Push-Ziel für origin ist erforderlich.")
+    try:
+        bindings = git("config", "--local", "--null", "--get-regexp",
+                       r"^whisperless\.(privateorigin|publicorigin)$")
+    except subprocess.CalledProcessError as error:
+        if error.returncode != 1 or error.output:
+            raise
+        stop("Für diesen Klon ist kein Push-Ziel festgelegt.")
+    # Git --null emits key LF value NUL. Match the whole output to reject duplicate bindings.
+    binding = re.fullmatch(
+        r"whisperless\.(private|public)origin\n(https://github\.com/([\w-]+/[\w.-]+)\.git)\0",
+        bindings.decode(), re.ASCII
+    )
+    if not binding:
+        stop("Genau eine gültige lokale Zielbindung ist erforderlich.")
+    visibility, expected, repository = binding.groups()
+    if sys.argv[2] != expected or repository.endswith(("/.", "/..")) or (
+        visibility == "public" and expected != PUBLIC_ORIGIN
+    ):
+        stop("Das Push-Ziel entspricht nicht dem eingerichteten GitHub-Repository.")
     gh = shutil.which("gh", path="/opt/homebrew/bin:/usr/local/bin:/usr/bin")
     if not gh:
         stop("GitHub-CLI zur Sichtbarkeitsprüfung nicht gefunden.")
-    state = subprocess.check_output(
-        [gh, "api", "--hostname", "github.com", "repos/" + match[1],
-         "--jq", '.full_name + " " + .visibility'],
+    name, state, repo_id = subprocess.check_output(
+        [gh, "api", "--hostname", "github.com", "repos/" + repository,
+         "--jq", '.full_name + " " + .visibility + " " + (.id | tostring)'],
         stderr=subprocess.DEVNULL, timeout=25
-    ).decode().strip()
-    if state != match[1] + " private":
-        stop("Das Ziel konnte nicht als privat bestätigt werden.")
+    ).decode().removesuffix("\n").split(" ")
+    if name != repository or state != visibility or not re.fullmatch("[1-9][0-9]*", repo_id) or (
+        visibility == "public" and repo_id != PUBLIC_REPOSITORY_ID
+    ):
+        stop("GitHub bestätigt Ziel und Sichtbarkeit nicht.")
 
 
 def outgoing():
@@ -149,7 +187,7 @@ def main():
         scan(Path(sys.argv[1]).read_bytes())
     elif hook == "pre-push":
         check_objects(outgoing())
-        private_origin()
+        check_origin()
     elif sys.argv[1:] == ["audit"]:
         check_objects(c.decode() for c in git("rev-list", "--all").splitlines())
     else:

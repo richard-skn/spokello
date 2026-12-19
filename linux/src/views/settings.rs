@@ -23,11 +23,7 @@ impl App {
                     app.0.input_error.replace(e);
                 }
             }
-            if matches!(
-                app.0.page.get(),
-                Page::Setup(1) | Page::Audio | Page::Permissions
-            ) && !app.busy()
-            {
+            if matches!(app.0.page.get(), Page::Setup(1) | Page::Audio) && !app.busy() {
                 app.refresh()
             }
         })
@@ -94,120 +90,15 @@ impl App {
         card.set_sensitive(!self.busy());
         card
     }
-    pub(crate) fn audio_page(&self) -> gtk::Box {
-        let page = column(15);
-        page.append(&title("Audio & Sprache"));
-        page.append(&self.microphone());
-        page.append(&self.meter_controls());
-        let p = self.prefs();
-        let card = panel();
-        let app = self.clone();
-        let options = [
-            vec![],
-            vec!["de", "en"],
-            vec!["de"],
-            vec!["en"],
-            vec!["fr"],
-            vec!["es"],
-            vec!["it"],
-            vec!["nl"],
-            vec!["pt"],
-            vec!["pl"],
-            vec!["tr"],
-        ];
-        let names = [
-            "Automatisch",
-            "Deutsch & Englisch",
-            "Deutsch",
-            "Englisch",
-            "Français",
-            "Español",
-            "Italiano",
-            "Nederlands",
-            "Português",
-            "Polski",
-            "Türkçe",
-        ];
-        let selected = options
-            .iter()
-            .position(|values| *values == p.languages)
-            .unwrap_or_default();
-        item(
-            &card,
-            "preferences-desktop-locale-symbolic",
-            "Sprache",
-            "Gibt dem Modell einen Hinweis.",
-            &select("Sprache", &names, selected, move |i| {
-                app.save(|p| p.languages = options[i].iter().map(|s| s.to_string()).collect());
-            }),
-        );
-        let app = self.clone();
-        item(
-            &card,
-            "",
-            "Verarbeitung",
-            if p.model == preferences::LIVE {
-                "Live-Vorschau während des Sprechens."
-            } else {
-                "Erkennung nach dem Diktat."
-            },
-            &button("Modell wählen", move || app.go(Page::Account)),
-        );
-        card.set_sensitive(!self.busy());
-        page.append(&card);
-        page
-    }
-    pub(crate) fn permissions(&self) -> gtk::Box {
-        let page = column(15);
-        page.append(&title("Berechtigungen"));
-        page.append(&self.microphone());
-        page.append(&self.meter_controls());
-        page.append(&self.binding_status());
-        let list = panel();
-        let app = self.clone();
-        let p = self.prefs();
-        item(
-            &list,
-            "edit-paste-symbolic",
-            "Direkt einfügen",
-            if cfg!(windows) {
-                "Für klassische Windows-Textfelder. Andere Texte bleiben zum Kopieren bereit."
-            } else {
-                "Über die Bedienungshilfen (AT-SPI). Bei unklarem Fokus bleibt das Diktat in der Übersicht."
-            },
-            &switch("Direkt einfügen", p.insert, move |v| {
-                app.save(|p| p.insert = v);
-            }),
-        );
-        let app = self.clone();
-        item(
-            &list,
-            "dialog-password-symbolic",
-            "Schlüsselbund",
-            if cfg!(windows) {
-                "Windows-Anmeldeinformationsverwaltung"
-            } else {
-                "Secret Service des angemeldeten Benutzers"
-            },
-            &button("Anbieter", move || app.go(Page::Account)),
-        );
-        page.append(&list);
-        let state = hint("Sitzung wird geprüft …");
-        page.append(&state);
-        work(audio::session_ready, move |ok| {
-            state.set_text(if ok {
-                "Sitzung entsperrt. Mikrofonzugriff nur während einer Aufnahme."
-            } else {
-                "Die Sitzung ist gesperrt oder nicht erkennbar. Die Aufnahme bleibt aus."
-            })
-        });
-        page
-    }
-
     pub(super) fn set_retention(&self, patch: Value, reduces: bool) {
         let app = self.clone();
         let apply = move || match app.call("setSettings", patch.clone()) {
-            Ok(_) => app.refresh(),
+            Ok(_) => {
+                if patch["privateMode"] == true {
+                    app.disarm()
+                }
+                app.refresh()
+            }
             Err(e) => {
                 app.refresh();
                 app.notice(&e)
@@ -255,7 +146,6 @@ impl App {
     pub(crate) fn privacy(&self) -> gtk::Box {
         let s = self.settings();
         let page = column(15);
-        page.append(&title("Datenschutz"));
         let card = panel();
         let app = self.clone();
         item(
@@ -275,7 +165,7 @@ impl App {
             &list,
             "document-open-recent-symbolic",
             "Textverlauf",
-            "Auf diesem Gerät.",
+            "",
             &self.retention("Textverlauf", "historyDays", &s),
         );
         let modes = ["off", "failures", "all"];
@@ -284,7 +174,7 @@ impl App {
             &list,
             "audio-input-microphone-symbolic",
             "Audio aufbewahren",
-            "Für eine erneute Transkription.",
+            "",
             &select(
                 "Audio aufbewahren",
                 &["Aus", "Nur bei Fehlern", "Immer"],
@@ -302,7 +192,7 @@ impl App {
         if active > 0 {
             item(
                 &list,
-                "",
+                "preferences-system-time-symbolic",
                 "Aufbewahrung von Audio",
                 "",
                 &self.retention("Aufbewahrung von Audio", "audioDays", &s),
@@ -311,7 +201,7 @@ impl App {
         let app = self.clone();
         item(
             &list,
-            "",
+            "view-list-symbolic",
             "Statistik",
             "Nur Anzahl, Wortzahl und Dauer.",
             &switch("Statistik", s["stats"] == true, move |v| {
@@ -351,7 +241,7 @@ impl App {
             &list,
             "system-run-symbolic",
             "Im Hintergrund aktiv",
-            "Beim Schließen bleiben die Kürzel verfügbar.",
+            "",
             &switch("Im Hintergrund aktiv", self.prefs().background, move |v| {
                 if !app.save(|p| p.background = v) {
                     app.refresh()
@@ -363,7 +253,7 @@ impl App {
             &list,
             "system-log-out-symbolic",
             "Bei Anmeldung starten",
-            "Ohne Fenster im Hintergrund.",
+            "",
             &switch(
                 "Bei Anmeldung starten",
                 desktop::autostart_enabled(),
@@ -379,10 +269,6 @@ impl App {
     }
     pub(crate) fn general(&self) -> gtk::Box {
         let page = column(15);
-        let header = row(10);
-        header.append(&title("Allgemein"));
-        header.append(&hint(&format!("Whisperless {VERSION} · Build {BUILD}")));
-        page.append(&header);
         let card = panel();
         let p = self.prefs();
         let app = self.clone();
@@ -406,18 +292,53 @@ impl App {
         let app = self.clone();
         item(
             &card,
-            "",
+            "audio-volume-high-symbolic",
             "Aufnahmeanzeige",
             if cfg!(windows) {
-                "Zeigt die Wellenform beim Diktieren."
+                ""
             } else {
-                "Auf Wayland-Desktops mit Layer Shell."
+                "Benötigt Wayland mit Layer Shell."
             },
             &switch("Aufnahmeanzeige", p.overlay, move |v| {
                 app.save(|p| p.overlay = v);
             }),
         );
+        let app = self.clone();
+        item(
+            &card,
+            "edit-paste-symbolic",
+            "Direkt einfügen",
+            if cfg!(windows) {
+                "In klassischen Windows-Textfeldern."
+            } else {
+                "Über die Bedienungshilfen (AT-SPI)."
+            },
+            &switch("Direkt einfügen", p.insert, move |v| {
+                app.save(|p| p.insert = v);
+            }),
+        );
+        let app = self.clone();
+        let copy = switch(
+            "Diktate automatisch kopieren",
+            p.copy_dictations && !self.private(),
+            move |v| {
+                app.save(|p| p.copy_dictations = v);
+            },
+        );
+        copy.set_sensitive(!self.private() && !self.busy());
+        copy.set_tooltip_text(Some(
+            "Ersetzt nach dem Diktat die Zwischenablage. Im Privatmodus aus.",
+        ));
+        item(
+            &card,
+            "edit-copy-symbolic",
+            "Automatisch kopieren",
+            "",
+            &copy,
+        );
         let speed = gtk::SpinButton::with_range(1., 500., 1.);
+        speed.set_numeric(true);
+        speed.set_width_chars(3);
         speed.set_value(self.settings()["typingWpm"].as_f64().unwrap_or(45.));
         speed.update_property(&[gtk::accessible::Property::Label(
             "Getippte Wörter pro Minute",
@@ -430,9 +351,9 @@ impl App {
         });
         item(
             &card,
-            "",
+            "input-keyboard-symbolic",
             "Tippgeschwindigkeit",
-            "Wörter pro Minute als Grundlage der Zeitersparnis.",
+            "Wörter pro Minute",
             &speed,
         );
         page.append(&card);
@@ -442,9 +363,9 @@ impl App {
         let app = self.clone();
         item(
             &list,
-            "",
+            "preferences-other-symbolic",
             "Einrichtung",
-            "Deine bisherigen Einstellungen bleiben erhalten.",
+            "",
             &button("Erneut öffnen", move || {
                 if app.busy() {
                     app.notice("Bitte beende zuerst die laufende Aktion.");
@@ -456,9 +377,9 @@ impl App {
         let app = self.clone();
         item(
             &list,
-            "",
+            "application-exit-symbolic",
             "Whisperless beenden",
-            "Schließt auch den Hintergrunddienst.",
+            &format!("Version {VERSION} · Build {BUILD}"),
             &button("Beenden", move || app.quit()),
         );
         page.append(&list);

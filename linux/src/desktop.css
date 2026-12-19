@@ -1,37 +1,47 @@
-/* Alpha 6 · same metrics for every page, focus still belongs to GTK. */
+/* Iris uses a filled selection. A separate indicator follows keyboard focus. */
 window.whisperless, .whisperless .canvas {background:@wl_bg; color:@wl_text; font-size:14px;}
 .whisperless headerbar {background:@wl_bg; border:0; box-shadow:none; color:@wl_text; min-height:32px; padding:0 8px;}
 .whisperless .sidebar { background:@wl_nav;border-right:1px solid @wl_line; }
 .whisperless .wordmark {font-size:17px;font-weight:800;letter-spacing:-.5px;}
-.whisperless .page-title {font-size:28px;letter-spacing:-.85px;font-weight:800;}
 .whisperless .heading {font-size:16px;font-weight:700;}
 .whisperless .label-strong {font-weight:600;}
 .whisperless .hint {font-size:12.5px;color:@wl_muted;}
 .whisperless .section {font-size:12px;color:@wl_muted;font-weight:600;}
 .whisperless .accent {color:@wl_accent;}
-.whisperless .panel {background:@wl_panel;border:1px solid @wl_line; border-radius:16px;box-shadow:0 1px 2px rgba(0,0,0,.04);}
+.whisperless .panel {background:@wl_panel;border:1px solid @wl_line; border-radius:14px;box-shadow:0 2px 8px rgba(17,16,35,.055);}
 .whisperless .callout {background:alpha(@wl_accent,.068);padding:15px;border-radius:14px;}
 .whisperless separator {background:@wl_line;color:@wl_line;min-height:1px;min-width:1px;}
 .whisperless button {background:@wl_subtle;color:@wl_text;border:1px solid @wl_line;min-height:32px;border-radius:9px;box-shadow:none;text-shadow:none;font-weight:500;font-size:13px;padding:0 13px;}
 .whisperless button.primary {color:@wl_inverse;background:@wl_text;border:1px solid @wl_text;font-weight:600;}
 .whisperless button.flat,.whisperless button.nav {background:transparent; border:1px solid transparent;box-shadow:none;padding:0 8px;}
 .whisperless button.nav {font-size:13.5px;min-height:33px;font-weight:400;padding:0 11px;}
+.whisperless .compact button.nav {min-height:28px;}
 .whisperless button:hover {background:alpha(@wl_accent,.11);}
 .whisperless button.primary:hover {background:alpha(@wl_text,.85);}
 .whisperless button:active {opacity:.72;}
-.whisperless button.nav.current {background:alpha(@wl_text,.085);font-weight:600;}
+.whisperless button.nav.current {background:@wl_selected;color:@wl_accent;box-shadow:inset 3px 0 @wl_accent;font-weight:600;}
 .whisperless button.nav.current image,.whisperless button.text-action {color:@wl_accent;}
 .whisperless button:disabled {opacity:.46;}
 .whisperless entry, .whisperless passwordentry,.whisperless searchentry {color:@wl_text; background:@wl_subtle;min-height:32px;border:1px solid @wl_line;border-radius:9px; box-shadow:none;caret-color:@wl_accent;}
 .whisperless entry,.whisperless passwordentry {padding:0 9px;}
 .whisperless entry text {background:transparent;}
+.whisperless selection,.wl-library-dialog selection {background:@wl_accent;color:@wl_inverse;}
 .whisperless textview,.whisperless textview text {background:transparent; color:@wl_text;caret-color:@wl_accent;}
 .whisperless .segments {border-radius:10px;background:alpha(@wl_text,.075);padding:3px;}
-.whisperless .segments button {border:1px solid transparent;background:transparent;border-radius:8px;padding:0 9px;min-height:27px;color:@wl_muted;}
-.whisperless .segments button:checked {background:@wl_panel; border:1px solid @wl_line;color:@wl_text;box-shadow:0 1px 2px rgba(0,0,0,.08);font-weight:600;}
-.whisperless .segments button:hover {background:alpha(@wl_accent,.10);}
-.whisperless button:focus-visible,.whisperless entry:focus-within,.whisperless passwordentry:focus-within,.whisperless switch:focus-visible {outline:2px solid @wl_accent;outline-offset:1px;}
-.whisperless switch:checked,.whisperless check:checked {background:@wl_accent; color:@wl_inverse;}
+.whisperless .segments button {border:1px solid transparent;background:transparent;border-radius:8px;padding:0 9px;min-height:27px;color:@wl_muted;font-weight:600;}
+.whisperless .segments button:checked {background:@wl_selected; border:1px solid transparent;color:@wl_accent;box-shadow:0 1px 3px rgba(0,0,0,.09);}
+.whisperless .segments button:not(:checked):hover {background:alpha(@wl_accent,.10);}
+.whisperless .segments button:focus-visible {outline:none;box-shadow:inset 0 -2px @wl_text;}
+.whisperless dropdown > button {min-height:30px; padding:0 10px; border:1px solid transparent;}
+.whisperless button:focus-visible,.whisperless spinbutton:focus-within,.whisperless entry:focus-within,.whisperless passwordentry:focus-within,.whisperless switch:focus-visible {outline:2px solid @wl_muted;outline-offset:1px;}
+.whisperless spinbutton {color:@wl_text;background:@wl_subtle;border:1px solid @wl_line;border-radius:9px;box-shadow:none;}
+.whisperless spinbutton text {color:@wl_text;background:transparent;padding:0 8px;caret-color:@wl_accent;}
+.whisperless spinbutton button {background:transparent;border:0;border-left:1px solid @wl_line;border-radius:0;padding:0 8px;}
+.whisperless spinbutton button:hover {background:alpha(@wl_accent,.12);}
+.whisperless switch {background:alpha(@wl_text,.18);border-color:transparent;box-shadow:none;}
+.whisperless switch slider {background:white;box-shadow:0 1px 3px rgba(0,0,0,.2);border-color:alpha(black,.10);}
+.whisperless switch:checked,.whisperless check:checked {background:@wl_accent; border-color:transparent; color:@wl_inverse;}
+.whisperless switch:checked slider {background:@wl_inverse;}
 .whisperless .cap {background:@wl_panel; border:1px solid @wl_line;border-radius:7px;min-height:28px;min-width:22px;padding:0 6px;box-shadow:0 1px 0 alpha(@wl_text,.22);font-weight:600;font-size:13px;}
 .whisperless .practice .cap {min-width:48px;min-height:46px;font-size:20px;border-radius:11px;}
 .whisperless .practice.active .cap {background:@wl_selected;color:@wl_accent;}
@@ -66,3 +76,12 @@ window.whisperless, .whisperless .canvas {background:@wl_bg; color:@wl_text; fon
 .whisperless headerbar windowcontrols button.close:hover {background:#c33540;color:white;}
 .whisperless button.text-action {font-weight:600;}
 .whisperless .practice {padding:3px;}
+.whisperless button.provider {background:@wl_panel; border-color:@wl_line; padding:12px 11px; border-radius:13px;}
+.whisperless button.provider:hover,.whisperless button.provider.selected {background:@wl_selected; border-color:transparent;}
+.whisperless .brand {background:#f7f6fc;color:#272332;border-radius:8px;padding:3px;}
+.whisperless .call-icon {min-width:34px;min-height:34px;background:@wl_subtle;color:@wl_text;border-radius:10px;}
+.whisperless .call-icon.zoom {color:white;background:#1765cf;}
+.whisperless .call-icon.teams {color:white;background:#5656b5;}
+.whisperless .call-icon.webex {color:white;background:#06736f;}
+.whisperless .call-icon.jitsi {color:white;background:#16436b;}
+.whisperless .call-icon.gotomeeting {color:white;background:#ae4e14;}

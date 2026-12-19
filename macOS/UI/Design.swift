@@ -39,15 +39,15 @@ struct InterfaceTone {
             })
     }
 
-    // Iris keeps the original violet accent and separates selected rows from hover.
-    static let whisper = InterfaceTone(normal: (0x6244A8, 0xC7B4FF), increased: (0x442780, 0xE4DBFF))
+    // Keep Iris surfaces stable and give the selected text more contrast in Dark Mode.
+    static let whisper = InterfaceTone(normal: (0x6546AC, 0xDACBFF), increased: (0x442780, 0xE4DBFF))
     static let whisperAction = InterfaceTone(normal: (0x2D233E, 0xE9E1FF), increased: (0x000000, 0xFFFFFF))
     static let actionLabel = InterfaceTone(normal: (0xFFFFFF, 0x171324), increased: (0xFFFFFF, 0x000000))
     static let supportingText = InterfaceTone(normal: (0x4E4B5D, 0xC1BECF), increased: (0x303034, 0xEAE9EF))
     static let page = InterfaceTone(normal: (0xF7F6FD, 0x17161E), increased: (0xFAFAFA, 0x0A0A0C))
     static let navigation = InterfaceTone(normal: (0xEBE9FA, 0x1F1D2A), increased: (0xF6F6F7, 0x161617))
     static let surface = InterfaceTone(normal: (0xFEFEFF, 0x26242F), increased: (0xFFFFFF, 0x1C1C1F))
-    static let selectedRow = InterfaceTone(normal: (0xDED6FE, 0x393152), increased: (0xDED6FE, 0x393152))
+    static let selectedRow = InterfaceTone(normal: (0xE6DFFF, 0x393152), increased: (0xE6DFFF, 0x393152))
     static let edge = InterfaceTone(normal: (0xDAD7E8, 0x43414F), increased: (0x838189, 0x93929A))
 }
 
@@ -157,29 +157,12 @@ enum NoteStyle {
     static let body = Font.system(size: 15)
 }
 
-struct PageTitle: View {
-    let title: String
-    var subtitle: String = ""
-    init(_ title: String, _ subtitle: String = "") {
-        self.title = title
-        self.subtitle = subtitle
-    }
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.system(size: 28, weight: .bold)).tracking(-0.85).accessibilityAddTraits(.isHeader)
-            if !subtitle.isEmpty {
-                Text(subtitle).foregroundStyle(Color.supportingText).fixedSize(horizontal: false, vertical: true)
-            }
-        }.frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
 struct PageColumn<Content: View>: View {
     var maxWidth: CGFloat = 930
     @ViewBuilder let content: () -> Content
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 23) { content() }
+            VStack(alignment: .leading, spacing: 19) { content() }
                 .frame(maxWidth: maxWidth, alignment: .leading)
                 .padding(.horizontal, 30).padding(.top, 7).padding(.bottom, 34)
                 .frame(maxWidth: .infinity, alignment: .center)
@@ -188,14 +171,14 @@ struct PageColumn<Content: View>: View {
 }
 
 extension View {
-    func panelSurface(radius: CGFloat = 17) -> some View {
+    func panelSurface(radius: CGFloat = 14) -> some View {
         let outline = RoundedRectangle(cornerRadius: radius, style: .continuous)
         return background {
             outline.fill(Color.surface)
-                .shadow(color: .black.opacity(0.018), radius: 1, y: 1)
-                .shadow(color: .black.opacity(0.018), radius: 7, y: 3)
+                .shadow(color: .black.opacity(0.055), radius: 1.5, y: 1)
+                .shadow(color: .black.opacity(0.04), radius: 9, y: 4)
         }
-        .overlay(outline.strokeBorder(Color.edge, lineWidth: 1).allowsHitTesting(false))
+        .overlay(outline.strokeBorder(Color.edge.opacity(0.78), lineWidth: 0.7).allowsHitTesting(false))
     }
 }
 
@@ -252,8 +235,38 @@ struct PreferenceRow<Accessory: View>: View {
     }
 }
 
+struct SettingMenu<Content: View>: View {
+    let title: String
+    let value: String
+    let width: CGFloat
+    @ViewBuilder let content: () -> Content
+    init(_ title: String, _ value: String, width: CGFloat = 214, @ViewBuilder content: @escaping () -> Content) {
+        self.title = title
+        self.value = value
+        self.width = width
+        self.content = content
+    }
+
+    var body: some View {
+        Menu(content: content) {
+            HStack(spacing: 6) {
+                Text(verbatim: value).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 2)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .medium))
+            }
+            .foregroundStyle(.primary).font(.system(size: 13))
+            .padding(.horizontal, 10).frame(width: width, height: 29)
+            .background(Color.quiet, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .menuIndicator(.hidden).menuStyle(.button).buttonStyle(.plain)
+        .frame(width: width, alignment: .trailing)
+        .accessibilityLabel(title).accessibilityValue(value).help(value)
+    }
+}
+
 struct FineLine: View {
-    var body: some View { Rectangle().fill(Color.edge).frame(height: 1).padding(.horizontal, 16) }
+    var body: some View { Divider().padding(.horizontal, 16) }
 }
 
 struct MiniIcon: View {
@@ -287,7 +300,7 @@ struct ChoiceStrip<Value: Hashable>: View {
                 } label: {
                     HStack(spacing: 6) {
                         if let symbol = icon(value) { Image(systemName: symbol).accessibilityHidden(true) }
-                        Text(name).lineLimit(1)
+                        Text(name).lineLimit(1).underline(focus == value, color: .primary)
                     }
                     .font(.system(size: compact ? 12 : 13, weight: selected ? .semibold : .medium))
                     .foregroundStyle(selected ? Color.whisper : Color.supportingText)
@@ -295,19 +308,14 @@ struct ChoiceStrip<Value: Hashable>: View {
                     .background {
                         if selected {
                             RoundedRectangle(cornerRadius: compact ? 7 : 9, style: .continuous)
-                                .fill(scheme == .dark ? Color.whisper.opacity(0.12) : Color.selectedRow)
-                                .shadow(color: .black.opacity(0.1), radius: 1.5, y: 1)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: compact ? 7 : 9, style: .continuous)
-                                        .strokeBorder(
-                                            scheme == .dark ? Color.whisper.opacity(0.24) : Color.edge, lineWidth: 0.8
-                                        ))
+                                .fill(scheme == .dark ? Color.selectedRow : Color.surface)
+                                .shadow(color: .black.opacity(0.10), radius: 2, y: 1)
                         }
                     }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .focusable().focused($focus, equals: value)
+                .focusable().focused($focus, equals: value).focusEffectDisabled()
                 .accessibilityLabel(name).accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
@@ -367,7 +375,7 @@ struct HelpButton<Content: View>: View {
 struct SecondaryButton: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
-        let outline = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let outline = RoundedRectangle(cornerRadius: 9, style: .continuous)
         configuration.label
             .font(.system(size: 13, weight: .medium))
             .foregroundStyle(Color.primary)
@@ -409,7 +417,7 @@ struct SearchBox: View {
         .background(Color.quiet, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(
-                focused ? Color.whisper : .clear, lineWidth: 1.5))
+                focused ? Color.supportingText : .clear, lineWidth: 1))
     }
 }
 
@@ -425,8 +433,10 @@ struct EmptyMessage: View {
                 .background(Color.whisper.opacity(0.08), in: Circle())
                 .padding(.bottom, 4)
             Text(title).font(.system(size: 16, weight: .semibold))
-            Text(hint).foregroundStyle(.secondary).multilineTextAlignment(.center).lineSpacing(2).frame(maxWidth: 350)
-                .fixedSize(horizontal: false, vertical: true)
+            if !hint.isEmpty {
+                Text(hint).foregroundStyle(.secondary).multilineTextAlignment(.center).lineSpacing(2)
+                    .frame(maxWidth: 350).fixedSize(horizontal: false, vertical: true)
+            }
         }.padding(.vertical, 28).frame(maxWidth: .infinity)
     }
 }
@@ -483,7 +493,7 @@ struct PrimaryButton: ButtonStyle {
         configuration.label.font(.system(size: 13, weight: .semibold))
             .padding(.horizontal, 17).frame(minHeight: 36)
             .foregroundStyle(Color.actionLabel)
-            .background(Color.whisperAction, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .background(Color.whisperAction, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .opacity(enabled ? (configuration.isPressed ? 0.79 : 1) : 0.45).contentShape(Rectangle())
     }
 }
@@ -559,3 +569,24 @@ func whenText(_ date: Date) -> String {
 }
 
 func countText(_ value: Int) -> String { value.formatted(.number.locale(Locale(identifier: "de_DE"))) }
+
+extension LocalItem {
+    var monthKey: String {
+        let parts = Calendar(identifier: .gregorian).dateComponents([.year, .month], from: time)
+        return String(format: "%04d-%02d", parts.year ?? 0, parts.month ?? 0)
+    }
+
+    var monthLabel: String {
+        time.formatted(.dateTime.month(.wide).year().locale(Locale(identifier: "de_DE")))
+    }
+}
+
+struct SortChoices: View {
+    @Binding var oldest: Bool
+    var body: some View {
+        Picker("Sortierung", selection: $oldest) {
+            Text("Neueste zuerst").tag(false)
+            Text("Älteste zuerst").tag(true)
+        }.pickerStyle(.inline)
+    }
+}

@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="286" height="98" viewBox="0 0 286 98" role="img" aria-labelledby="title desc">
+  <title id="title">Download Whisperless for macOS</title>
+  <desc id="desc">14+ · Apple silicon · DMG</desc>
+  <defs>
+    <linearGradient id="surface" x2="0" y2="1">
+      <stop stop-color="#202023"/><stop offset="1" stop-color="#0c0c0e"/>
+    </linearGradient>
+  </defs>
+  <style>
+    .compact, .tiny { display: none }
+    @media (max-width: 230px) {
+      .name { font-size: 29px }
+      .full { display: none }
+      .compact { display: inline }
+      .tux { transform: translate(10px, -3px) }
+    }
+    @media (max-width: 156px) {
+      .name { font-size: 33px }
+      .compact { display: none }
+      .tiny { display: inline }
+      .tux { transform: translate(20px, -4px) }
+    }
+  </style>
+  <rect x="1" y="1" width="284" height="96" rx="19" fill="url(#surface)" stroke="#49494e" stroke-width="1.4"/>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif">
+    <text class="name" x="20" y="43" fill="#fff" font-size="25" font-weight="630" letter-spacing="-.47">macOS</text>
+    <g fill="#cdccd4" font-weight="475">
+      <text class="full" x="20" y="71" font-size="15">14+ · Apple silicon · DMG</text>
+      <text class="compact" x="20" y="74" font-size="20.5">14+ · Apple silicon</text>
+      <text class="tiny" x="20" y="76" font-size="24">14+ · ARM64</text>
+    </g>
+  </g>
+  <g transform="translate(244 49) scale(1.16) translate(-244 -41)">
+    <circle cx="244" cy="41" r="21" fill="#fafafa"/>
+    <path d="M244 30v15m-6.5-6.5 6.5 6.5 6.5-6.5m-16.5 7.5v2a2.6 2.6 0 0 0 2.6 2.6h14.8A2.6 2.6 0 0 0 254 48v-2" stroke="#151518" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" fill="none"/>
+  </g>
+</svg>

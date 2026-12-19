@@ -1,23 +1,26 @@
+[Dokumentation](README.md) · [Einstieg](INSTALLATION.md) · [Projekt](../README.md) · [English](en/ARCH-PAKET.md)
+
 # Whisperless für Arch Linux und Omarchy
 
-**[Pacman-Paket für Arch und Omarchy](https://github.com/richard-skn/whisperless/releases/download/v0.1.0-alpha.8/whisperless-0.1.0alpha.8-1-x86_64.pkg.tar.zst)** · [Installationsanleitung](GITHUB-INSTALLATION.md)
+Die Desktop-Ausgabe für x86_64 enthält die grafische App, die Kommandozeile (CLI) und den Helfer für die lokale Spracherkennung. Modelle kannst du nach der Installation einzeln herunterladen.
 
 ## Mit Pacman oder im Benutzerkonto
 
-Für den Desktop brauchst du das **Pacman-Paket mit GTK**. Die älteren CLI-Pakete und das Archiv für `~/.local/bin` enthalten kein Fenster und keine systemd-Unit. Prüfe bei einem erhaltenen Paket die SHA-256-Summe über einen unabhängigen, vertrauenswürdigen Weg. Die lokale `.sha256`-Datei allein belegt die Herkunft nicht. Zeigt die folgende Liste kein `usr/bin/whisperless-gtk` oder keine `whisperless.service`, hast du die CLI-Ausgabe vor dir.
+Lade das [Pacman-Paket für Alpha 9](https://github.com/richard-skn/whisperless/releases/download/v0.1.0-alpha.9/whisperless-0.1.0alpha.9-1-x86_64.pkg.tar.zst) herunter. Mit dem folgenden Befehl kannst du die enthaltenen Dateien auflisten. Achte auf `usr/bin/whisperless-gtk` und `whisperless.service`.
 
 ```sh
-pacman -Qlp ./whisperless-0.1.0alpha.8-1-x86_64.pkg.tar.zst
-sudo pacman -U ./whisperless-0.1.0alpha.8-1-x86_64.pkg.tar.zst
+pacman -Qlp ./whisperless-0.1.0alpha.9-1-x86_64.pkg.tar.zst
 ```
 
-[Pacman](https://man.archlinux.org/man/pacman.8.en) installiert oder aktualisiert das Paket `whisperless`. Es aktiviert keinen Autostart. Das lokale Paket ist unsigniert. Lass die Signaturregeln deines Systems unverändert. Öffne danach **Whisperless** im App-Menü oder starte `/usr/bin/whisperless` als normaler Benutzer. Eine frühere Datei unter `~/.local/bin/whisperless` kann im Suchpfad Vorrang haben. Prüfe das mit `command -v whisperless`. Der Menüeintrag ruft direkt `/usr/bin/whisperless-gtk` auf.
+[Prüfsumme vergleichen und mit Pacman installieren](GITHUB-INSTALLATION.md#arch-linux-oder-omarchy). Das Paket ist unsigniert. Ein Prüfsummenvergleich erkennt eine abweichende Datei. Eine gemeinsam mit der Datei bezogene Prüfsumme allein belegt deren Herkunft nicht. Behalte die [Signaturregeln von Pacman](https://man.archlinux.org/man/pacman.8.en) bei.
 
-**Aus dem vollständigen Quellcode** kannst du im Projektordner als normaler Benutzer auch `./scripts/install.sh` ausführen. Das Skript fragt [Pacman nach fehlenden Paketen](https://man.archlinux.org/man/pacman.8.en) und lässt die Installation bestätigen. Ist Rustup über Pacman installiert, kann es die [fehlende Projektversion von Rust nachladen](https://rust-lang.github.io/rustup/environment-variables.html). Für die fertige Paketdatei brauchst du keinen Compiler.
+Starte **Whisperless** über das App-Menü oder öffne `/usr/bin/whisperless` als normaler Benutzer. Das Menü ruft direkt `/usr/bin/whisperless-gtk` auf. Sollte im Terminal noch die ältere Kommandozeile starten, prüfe mit `command -v whisperless`, welcher Pfad Vorrang hat.
+
+Du kannst den [Desktop aus dem Quellcode bauen](ARCH-LINUX.md#desktop-paket-selbst-bauen) oder die [separate Kommandozeile](#kommandozeile-und-separates-cli-archiv) nur für dein Benutzerkonto einrichten. Für das fertige Desktop-Paket brauchst du keinen Compiler.
 
 ## Ohne offenes Fenster diktieren
 
-Schließe zuerst die Einrichtung im Fenster ab. Wähle unter **Tastenkürzel** freie Tasten und prüfe Anzeige und Abbruch mit einem unverfänglichen Test. Aktiviere unter **Allgemein** die Option **Im Hintergrund aktiv**. Jetzt bleibt Whisperless nach dem Schließen des Fensters für Diktate erreichbar. Sichere oder verwirf ein laufendes Meeting zuerst. Das App-Menü öffnet dieselbe Instanz wieder. **Whisperless beenden** oder `Strg+Q` beendet auch die Hintergrundarbeit.
+Schließe zuerst die Einrichtung im Fenster ab. Wähle unter **Tastenkürzel** freie Tasten und prüfe Anzeige und Abbruch mit einem kurzen Satz. Aktiviere unter **Allgemein** die Option **Im Hintergrund aktiv**. Jetzt bleibt Whisperless nach dem Schließen des Fensters für Diktate erreichbar. Sichere oder verwirf ein laufendes Meeting zuerst. Das App-Menü öffnet dieselbe Instanz wieder. **Whisperless beenden** oder `Strg+Q` beendet auch die Hintergrundarbeit.
 
 Ein direkter Start mit `whisperless-gtk --background` öffnet kein Hauptfenster. Ein erneuter Aufruf blendet ein bereits offenes Fenster nicht aus. Das ist der GTK-Prozess der angemeldeten Sitzung. Ohne grafische Sitzung und Benutzer-D-Bus ist dieser Dienst nicht für den Systemstart vorgesehen. Der Start allein nimmt kein Diktat auf. Die Option **Updates automatisch laden** gilt auch für den Hintergrundbetrieb.
 
@@ -33,7 +36,7 @@ Ein direkter Start mit `whisperless-gtk --background` öffnet kein Hauptfenster.
 
 Wähle **genau einen** der drei Wege. Für den manuellen Start über das App-Menü kannst du alle drei weglassen.
 
-**1. In der App.** Aktiviere **Allgemein → Bei Anmeldung starten**, wenn deine Sitzung [XDG-Autostart](https://specifications.freedesktop.org/autostart/latest/) verarbeitet. Whisperless verwaltet dafür nur den eigenen Eintrag `app.whisperless.Background.desktop` im persönlichen Autostart-Verzeichnis. Das ist üblicherweise `~/.config/autostart/`. Der Schalter steuert weder die systemd-Unit noch Hyprland-Dateien. Zum Rückgängigmachen den Schalter wieder ausschalten.
+**1. In der App.** Aktiviere **Allgemein → Bei Anmeldung starten**, wenn deine Sitzung [XDG-Autostart](https://specifications.freedesktop.org/autostart/latest/) verarbeitet. Whisperless verwaltet dafür nur den eigenen Eintrag `app.whisperless.Background.desktop` im persönlichen Autostart-Verzeichnis. Der Schalter steuert weder die systemd-Unit noch Hyprland-Dateien. Zum Rückgängigmachen den Schalter wieder ausschalten.
 
 **2. Als systemd-Benutzerdienst.** [Aktuelles Hyprland und UWSM](https://wiki.hypr.land/configuring/extra/systemd/) können `graphical-session.target` bereitstellen. Prüfe im angemeldeten Desktop mit `systemctl --user is-active graphical-session.target`, ob das Target aktiv ist. Der Benutzermanager braucht die Anzeige und unter Hyprland die aktuelle Instanzkennung. Beende eine manuell gestartete App zuerst vollständig. Speichere laufende Arbeit. Führe dann ohne `sudo` aus.
 
@@ -45,7 +48,7 @@ systemctl --user is-active whisperless.service
 
 Bei `active` ist der Dienst gestartet. Für einen einzelnen Start ohne Autostart genügt `systemctl --user start whisperless.service`. Eine bereits manuell geöffnete App bleibt eigenständig. In diesem Fall kann die Unit inaktiv sein, obwohl Whisperless läuft. Bei Problemen prüfe `systemctl --user status whisperless.service` und die Sitzung. Unter Hyprland müssen `WAYLAND_DISPLAY` und `HYPRLAND_INSTANCE_SIGNATURE` auch für den Dienst verfügbar sein. Verwende bei fehlender Sitzungsumgebung den direkten Start unten. Zum Abschalten nach dem Sichern offener Arbeit `systemctl --user disable --now whisperless.service` ausführen.
 
-**3. Direkt in Hyprland.** Ergänze bei einer [Lua-Konfiguration](https://wiki.hypr.land/configuring/core/autostart/) diesen Block einmal in deiner geladenen persönlichen Startdatei. Bei [Omarchy mit dem Modul `hypr.autostart`](https://github.com/omacom/omarchy/blob/v4.6.1/config/hypr/hyprland.lua#L16-L23) ist das `~/.config/hypr/autostart.lua`. Sichere die Datei vorher.
+**3. Direkt in Hyprland.** Sichere die persönliche Startdatei, die deine [Lua-Konfiguration](https://wiki.hypr.land/configuring/core/autostart/) lädt. Bei Omarchy kann dies das Modul `hypr.autostart` sein. Ergänze den folgenden Block genau einmal.
 
 ```lua
 hl.on("hyprland.start", function()
@@ -57,7 +60,7 @@ Nur bei einer älteren Hyprlang-Konfiguration mit `.conf` verwende stattdessen `
 
 ### Desktop aktualisieren oder entfernen
 
-**[GitHub-Updates](UPDATES.md)** sind ab dieser Ausgabe verfügbar.
+Ab Alpha 8 sucht die App bei aktivierter Automatik beim Start und etwa alle sechs Stunden nach [Updates](UPDATES.md). Du kannst unter **Allgemein** auch **Prüfen** wählen. Für öffentliche Downloads ist keine Anmeldung bei GitHub erforderlich. Bei einer neueren Ausgabe prüft die App das signierte Manifest und lädt das passende Paket. Wähle **Installieren** und bestätige den Systemdialog. Dafür müssen Polkit und ein grafischer Anmeldeagent verfügbar sein.
 
 Beende Aufnahmen und sichere offene Notizen sowie Meetings. Für ein manuelles Update beende Whisperless, installiere das nächste geprüfte Desktop-Paket mit `sudo pacman -U ./DATEI.pkg.tar.zst` und starte es wieder über denselben Weg. Ältere reine CLI-Pakete mit dem Namen `whisperless` würden den Desktop ersetzen. Das aktuelle separate CLI-Paket heißt `whisperless-cli`. Für die Deinstallation schalte zuerst den gewählten Autostart aus, beende die App und führe `sudo pacman -R whisperless` aus. Benutzerdateien und Schlüsselbund bleiben separat erhalten.
 
@@ -69,23 +72,21 @@ Die folgenden Abschnitte beschreiben die CLI. Mit dem Desktop-Paket kannst du `w
 
 ### Arch-Archiv ohne Compiler
 
-1. Vergleiche vor dem Entpacken die SHA-256-Prüfsumme des Archivs mit dem unabhängig erhaltenen Wert der Vorabversion. Verwende nur eine vertrauenswürdige Kopie. Eine beigelegte Prüfsummendatei allein bestätigt die Herkunft nicht.
-2. Entpacke das Archiv als normaler Benutzer und öffne im entpackten Ordner ein Terminal. Lies bei Bedarf `Build.txt` und die beiden Skripte. Die Hinweise zu den Rust-Paketen liegen in `ThirdPartyNotices.txt`.
-3. Installiere ohne `sudo`. Du brauchst weder Rust noch Python auf dem Zielrechner.
+Wenn du das [CLI-Archiv selbst erstellt hast](ARCH-LINUX.md#arch-archiv-einzeln-erzeugen), brauchst du auf dem Zielrechner weder Rust noch Python. Vergleiche vor dem Entpacken die SHA-256-Prüfsumme mit dem Wert vom Build-Rechner. Entpacke das Archiv im eigenen Benutzerkonto. Die Lizenzhinweise für die Rust-Pakete findest du in `ThirdPartyNotices.txt`. Öffne im entpackten Ordner ein Terminal und installiere ohne `sudo`.
 
 ```sh
 ./scripts/install.sh --prebuilt
 ```
 
-Der Befehl prüft die Systemdateien und kopiert das Programm nach `~/.local/bin/whisperless`. Falls dieser Ordner nicht im Suchpfad liegt, verwende unten jeweils `"$HOME/.local/bin/whisperless"` anstelle von `whisperless`. Für eine Probe ohne Installation kannst du mit `./scripts/check-arch.sh --prebuilt` die Dateien prüfen und dann `./bin/whisperless` aufrufen.
+Die CLI liegt anschließend unter `$HOME/.local/bin/whisperless`. Ist der Ordner nicht im Suchpfad, verwende in den folgenden Befehlen `"$HOME/.local/bin/whisperless"` statt `whisperless`.
 
 ### Benötigte Pakete
 
-Ein aktuelles Arch Linux mit glibc ab 2.39 und OpenSSL 4 ist vorgesehen. Benötigt werden `pipewire-audio` mit einer laufenden PipeWire-Sitzung, ein Sitzungsmanager wie WirePlumber, `openssl` und `ca-certificates`. Für Cloud-Schlüssel benötigst du zusätzlich `libsecret` mit entsperrbarem Secret Service. Whisperless prüft die Sitzung über `loginctl` aus `systemd` und unter Hyprland zusätzlich über [`hyprctl` aus dem Paket `hyprland`](https://archlinux.org/packages/extra/x86_64/hyprland/files/). Zum Kopieren unter Wayland brauchst du `wl-clipboard` ab 2.3. Für sichtbare Desktopmeldungen sind `libnotify` und ein Benachrichtigungsdienst nötig. Auf Omarchy ist vieles davon vorinstalliert. Der Installer verändert keine Systempakete oder Tastenbelegungen.
+Ein aktuelles Arch Linux mit glibc ab 2.39 und OpenSSL 4 ist vorgesehen. Benötigt werden `pipewire-audio` mit einer laufenden PipeWire-Sitzung, ein Sitzungsmanager wie WirePlumber, `openssl` und `ca-certificates`. Für Cloud-Schlüssel benötigst du zusätzlich `libsecret` mit entsperrbarem Secret Service. Whisperless prüft die Sitzung über `loginctl` aus `systemd` und unter Hyprland zusätzlich über [`hyprctl` aus dem Paket `hyprland`](https://archlinux.org/packages/extra/x86_64/hyprland/files/). Zum Kopieren unter Wayland brauchst du `wl-clipboard` ab 2.3. Für sichtbare Desktopmeldungen sind `libnotify` und ein Benachrichtigungsdienst nötig. Auf Omarchy ist vieles davon vorinstalliert. Der Desktop benötigt außerdem GTK 4 und GTK4 Layer Shell.
 
 Fehlt eine Bibliothek, nutze die reguläre Systemaktualisierung oder den nativen Bau aus dem Quellcode. Keine älteren Bibliotheken durch Umbenennen oder Links ersetzen.
 
-Für `--copy` prüft Whisperless vorab, ob der Wayland-Socket vorhanden ist und `/usr/bin/wl-copy --help` die [Option `--sensitive`](https://github.com/bugaevc/wl-clipboard/blob/v2.3.0/src/wl-copy.c#L104-L123) aufführt. Scheitert das Kopieren später trotzdem, gibt es in Whisperless keinen Textverlauf zur Wiederherstellung. Wähle `--note` nur, wenn du das Ergebnis dauerhaft ablegen möchtest.
+Für `--copy` prüft Whisperless vorab, ob der Wayland-Socket vorhanden ist und `/usr/bin/wl-copy --help` die [Option `--sensitive`](https://github.com/bugaevc/wl-clipboard/blob/v2.3.0/src/wl-copy.c#L104-L123) aufführt. Scheitert das Kopieren später trotzdem, gibt es in der CLI keinen Textverlauf zur Wiederherstellung. Wähle `--note` nur, wenn du das Ergebnis dauerhaft ablegen möchtest.
 
 ## Erst das Mikrofon testen
 
@@ -109,7 +110,7 @@ Erwartet werden eine Kennung, `Active=yes`, `LockedHint=no` und bei [`hyprctl lo
 
 ## Lokal und ohne Schlüssel diktieren
 
-Verwende das separate [Arch-Paket whisper-cpp](https://archlinux.org/packages/extra/x86_64/whisper-cpp/files/). Whisperless sucht den ausführbaren Helfer zuerst unter `/usr/bin/whisper-cli` und danach unter `/usr/local/bin/whisper-cli`. Die Modelle sind separat erhältlich.
+Das öffentliche Desktop-Paket für Alpha 9 enthält den Helfer `/usr/lib/whisperless/whisper-cli`. Für eigene Builds oder die separate Kommandozeile ohne integrierten Helfer eignet sich das [Arch-Paket whisper-cpp](https://archlinux.org/packages/extra/x86_64/whisper-cpp/files/). Als weitere Pfade prüft Whisperless `/usr/bin/whisper-cli` und `/usr/local/bin/whisper-cli`. Die Modelle lädst du nach Bedarf.
 
 ```sh
 whisperless models
@@ -131,7 +132,7 @@ whisperless key set
 
 Zur Auswahl stehen außerdem Groq, Mistral, Deepgram, ElevenLabs und xAI. `whisperless --help` zeigt alle Modell-IDs. Für Deepgram etwa `whisperless key set deepgram/nova-3` verwenden. Alle Modelle eines Anbieters teilen sich einen Eintrag im Secret Service. Eine neue Eingabe ersetzt den bisherigen Schlüssel dieses Anbieters nach erfolgreicher Leseanfrage.
 
-**Bei ElevenLabs** prüft Whisperless vor dem Speichern lediglich, ob es die Modellliste abrufen kann. Das kann auch mit einem ungültigen Schlüssel gelingen. Erst ein kostenpflichtiges Diktat prüft die Gültigkeit des Schlüssels für Scribe. Bei Deepgram und xAI fragt Whisperless den Schlüsselstatus ab, bei OpenAI, Groq und Mistral das gewählte Modell.
+**Bei ElevenLabs** prüft Whisperless vor dem Speichern lediglich, ob es die Modellliste abrufen kann. Das kann auch mit einem ungültigen Schlüssel gelingen. Ob Scribe den Schlüssel akzeptiert, zeigt erst ein Diktat. Dabei können Kosten entstehen. Bei Deepgram und xAI fragt Whisperless den Schlüsselstatus ab, bei OpenAI, Groq und Mistral das gewählte Modell.
 
 **Die Mikrofonwahl gilt nur für einen Aufruf.** Für das zuvor getestete Gerät ergänze hier und bei jedem weiteren Start wieder `--input NODE`. Ohne diese Option gilt die Standardquelle.
 
@@ -139,7 +140,7 @@ Zur Auswahl stehen außerdem Groq, Mistral, Deepgram, ElevenLabs und xAI. `whisp
 whisperless dictate --copy
 ```
 
-Warte auf **Aufnahme läuft.** Sprich einen kurzen Beispielsatz, etwa „Verschiebe den Termin auf Freitag um 14 Uhr. Bitte den alten Eintrag nicht löschen.“ Drücke **Enter auf leerer Zeile**. Mit **Strg+C** brichst du ab. Nach der Erfolgsmeldung in ein leeres Textfeld klicken und den Text selbst einfügen. Prüfe besonders Freitag, 14 Uhr und das Wort „nicht“.
+Warte auf **Aufnahme läuft.** Sprich einen kurzen Satz ohne vertrauliche Angaben. Drücke **Enter auf leerer Zeile**. Mit **Strg+C** brichst du ab. Nach der Erfolgsmeldung in ein leeres Textfeld klicken und den Text selbst einfügen. Kontrolliere Namen, Zahlen und Verneinungen, bevor du den Text verwendest.
 
 | Wunsch | Befehl |
 | --- | --- |
@@ -150,7 +151,6 @@ Warte auf **Aufnahme läuft.** Sprich einen kurzen Beispielsatz, etwa „Verschi
 | Bereits während des Sprechens übertragen | `whisperless dictate --copy --live` |
 | Aktivität und lokalen OpenAI-Eintrag prüfen | `whisperless status` |
 | Aktivität und lokalen Deepgram-Eintrag prüfen | `whisperless status --model deepgram/nova-3` |
-| Leseanfrage beim Anbieter wiederholen | `whisperless key test` für OpenAI, `whisperless key test deepgram/nova-3` für Deepgram |
 | Laufendes Diktat von einem zweiten Terminal aus abbrechen | `whisperless cancel` |
 | Notizen ansehen oder Statistik abrufen | `whisperless notes` oder `whisperless stats` |
 
@@ -158,7 +158,7 @@ Bei `dictate` bleiben Eingabe, Ausgabe und Fehlerausgabe am aktiven Terminal. Fr
 
 ### Optionen für ein einzelnes Diktat
 
-Ohne Modusangabe gilt für `dictate`, `press`, `toggle` und `release` der Modus `standard`. Ist die Textbearbeitung fehlgeschlagen oder könnte sie Inhalte verändern, bleibt das ursprüngliche Diktat mit möglicher lokaler Gliederung erhalten. `raw` behält den erkannten Wortlaut. Die bisherigen Modi `corrected` und `prompt` bleiben verfügbar.
+Ohne Modusangabe gilt für `dictate`, `press`, `toggle` und `release` der Modus `standard`. Ist die Textbearbeitung fehlgeschlagen oder könnte sie Inhalte verändern, bleibt das ursprüngliche Diktat mit möglicher lokaler Gliederung erhalten. `raw` behält den erkannten Wortlaut. Die Modi `corrected` und `prompt` bleiben verfügbar.
 
 Bei `dictate`, `press` und `toggle` gelten die Optionen vom Start bis zum Ende dieses Diktats. Beim zweiten Druck auf eine Umschalttaste lässt sich der Privatmodus für die laufende Aufnahme nicht nachholen.
 
@@ -175,7 +175,7 @@ Bei `dictate`, `press` und `toggle` gelten die Optionen vom Start bis zum Ende d
 Ein Beispiel für ein deutsches Diktat ohne Statistik mit bewusst gewähltem Dateimodell.
 
 ```sh
-whisperless dictate raw --copy --private --languages de --model whisper-1
+whisperless dictate raw --copy --private --languages de --model gpt-transcribe
 ```
 
 ## Tastenkürzel unter Omarchy und Hyprland
@@ -197,18 +197,18 @@ Bleibt die Meldung aus, verwende vorerst `dictate`. Die vorgeschlagenen Tasten w
 | F10 | Halten für einen KI-Auftrag |
 | F11 | Abbrechen |
 
-Die Beispiele kopieren das Ergebnis und nutzen ohne Modellangabe OpenAI. Für lokale Kürzel ersetze den Wert von `options` durch `" --copy --model local/tiny"`. Im älteren Format ergänze dazu jede Zeile mit `--copy` um `--model local/tiny`. Nach einer Pacman-Installation ersetze in beiden Varianten den Pfad `$HOME/.local/bin/whisperless` bzw. `~/.local/bin/whisperless` durch `/usr/bin/whisperless`.
+Die Beispiele verwenden `/usr/bin/whisperless-cli` aus dem Pacman-Paket. Bei einer Installation im Benutzerkonto passe den Programmpfad an. Mit `--copy` landet der Text in der Zwischenablage. Ohne Modellangabe geht der Ton an OpenAI. Für lokale Erkennung ändere `options` in `" --copy --model local/tiny"`. In der älteren Konfiguration ergänze jede Zeile mit `--copy` um `--model local/tiny`.
 
 **Beim Loslassen oder zweiten Druck beginnt die Verarbeitung.** Bleibt das Stoppsignal aus, verarbeiten diese Kürzel nach acht Minuten automatisch. Bei Unsicherheit gleich F11 drücken oder im Terminal `whisperless cancel` eingeben und mit `whisperless status` prüfen, ob die Aufnahme beendet ist.
 
 ### Aktuelle Lua-Konfiguration
 
-Wenn [`~/.config/hypr/hyprland.lua`](https://github.com/omacom/omarchy/blob/v4.6.1/config/hypr/hyprland.lua#L19-L22) deine persönlichen Belegungen lädt, ergänze den folgenden Block einmal am Ende von `~/.config/hypr/bindings.lua`. Sichere die Datei vorher. Für ein festes Mikrofon ändere nur den Wert von `options` in `" --copy --input NODE"` mit deinem geprüften Gerätenamen. Behalte das führende Leerzeichen bei. [`release = true`](https://wiki.hypr.land/configuring/core/binds/flags/) beendet das Halten beim Loslassen.
+Sichere die von deiner Konfiguration geladene Datei für Tastenkürzel, zum Beispiel `bindings.lua`. Füge den Block am Ende ein. Für ein festes Mikrofon ergänze `options` um ` --input NODE` mit deinem Gerätenamen. Behalte das führende Leerzeichen bei. [`release = true`](https://wiki.hypr.land/configuring/core/binds/flags/) beendet das Halten beim Loslassen.
 
 ```lua
 -- Whisperless
 do
-    local app = '"$HOME/.local/bin/whisperless" '
+    local app = '/usr/bin/whisperless-cli '
     local options = " --copy"
     local function hold(key, mode)
         hl.bind(key, hl.dsp.exec_cmd(app .. "press " .. mode .. options))
@@ -226,18 +226,18 @@ end
 <details>
 <summary>Ältere Konfiguration mit bindings.conf</summary>
 
-Nur wenn [deine Hyprland-Konfiguration](https://github.com/omacom/omarchy/blob/v3.5.0/config/hypr/hyprland.conf#L13-L17) tatsächlich `~/.config/hypr/bindings.conf` lädt, ergänze dort ausschließlich diesen [Hyprlang-Block](https://wiki.hypr.land/0.54.0/configuring/binds/). Sichere die Datei vorher. Passe beim Umbelegen beide Zeilen jeder Halte-Taste an. Für ein festes Mikrofon hänge `--input NODE` mit dem gewählten Namen an jede Zeile mit `--copy` an.
+Verwendest du eine ältere Konfiguration, die `bindings.conf` lädt, sichere diese Datei und ergänze dort ausschließlich den folgenden [Hyprlang-Block](https://wiki.hypr.land/0.54.0/configuring/binds/). Ändere bei jeder Halte-Taste beide Zeilen. Für ein festes Mikrofon hänge `--input NODE` an jede Zeile mit `--copy` an.
 
 ```ini
 # Whisperless
-bind  = , F7,  exec, ~/.local/bin/whisperless press standard --copy
-bindr = , F7,  exec, ~/.local/bin/whisperless release standard
-bind  = , F8,  exec, ~/.local/bin/whisperless press raw --copy
-bindr = , F8,  exec, ~/.local/bin/whisperless release raw
-bind  = , F9,  exec, ~/.local/bin/whisperless toggle standard --copy
-bind  = , F10, exec, ~/.local/bin/whisperless press prompt --copy
-bindr = , F10, exec, ~/.local/bin/whisperless release prompt
-bind  = , F11, exec, ~/.local/bin/whisperless cancel
+bind  = , F7,  exec, /usr/bin/whisperless-cli press standard --copy
+bindr = , F7,  exec, /usr/bin/whisperless-cli release standard
+bind  = , F8,  exec, /usr/bin/whisperless-cli press raw --copy
+bindr = , F8,  exec, /usr/bin/whisperless-cli release raw
+bind  = , F9,  exec, /usr/bin/whisperless-cli toggle standard --copy
+bind  = , F10, exec, /usr/bin/whisperless-cli press prompt --copy
+bindr = , F10, exec, /usr/bin/whisperless-cli release prompt
+bind  = , F11, exec, /usr/bin/whisperless-cli cancel
 # Ende Whisperless
 ```
 
@@ -246,14 +246,14 @@ bind  = , F11, exec, ~/.local/bin/whisperless cancel
 ### Prüfen und zurücknehmen
 
 1. Speichere die Datei. Lade bei Bedarf mit [`hyprctl reload`](https://wiki.hypr.land/configuring/core/advanced-configuration/using-hyprctl/) neu. Prüfe `hyprctl configerrors` und `hyprctl binds`. Hinterlege weder Schlüssel noch private Texte in der Konfiguration.
-2. Teste zuerst den Abbruch. Drücke F9 einmal, warte auf **Aufnahme läuft.** und drücke F11. Kontrolliere mit `whisperless status`, dass das Diktat inaktiv ist. Ein unbestätigter Abbruch kann neue Starts für zwei Sekunden sperren.
-3. Halte F8 und sprich nach der Meldung einen unkritischen Beispielsatz. Lass die Taste los und prüfe die Kopiermeldung. Teste danach F7 und F10 sowie zweimaliges Drücken von F9. Bei fehlender Rückmeldung brich im Terminal ab.
+2. Prüfe zuerst den Abbruch. Drücke F9 einmal, warte auf **Aufnahme läuft.** und drücke F11. Kontrolliere mit `whisperless status`, dass das Diktat inaktiv ist. Ein unbestätigter Abbruch kann neue Starts für zwei Sekunden sperren.
+3. Halte F8 und sprich nach der Meldung einen kurzen Satz. Lass die Taste los und prüfe die Kopiermeldung. Prüfe danach F7 und F10 sowie zweimaliges Drücken von F9. Bei fehlender Rückmeldung brich im Terminal ab.
 4. **Zum Entfernen** beende zuerst jede Aufnahme. Lösche nur deine eigenen Zeilen von `Whisperless` bis `Ende Whisperless`. Lade die Konfiguration erneut und kontrolliere die Belegungen.
 
 ## Lokale Daten und Entfernen
 
-Die CLI zählt standardmäßig Wörter und Diktate. Mit `--private` entfällt die Zählung für dieses Diktat. Es gibt keinen automatischen Textverlauf und keine Tondateien. `--note` speichert die Notiz dauerhaft in der lokalen SQLite-Datei. Diese ist durch Dateirechte geschützt und nicht zusätzlich verschlüsselt. Sie liegt unter `$XDG_DATA_HOME/whisperless/` oder `~/.local/share/whisperless/`. Zwischenablageverwalter können kopierten Text aufbewahren. Verwende eine eigene Linux-Bibliothek. GTK und CLI teilen sich diese Bibliothek. Die App kann nach deiner Wahl Verlauf und Audio aufbewahren. Bei abweichender Aufbewahrung oder vorhandenem Verlauf verweigert die CLI den Bibliothekszugriff und lässt diese Einstellungen bestehen.
+Die CLI zählt standardmäßig Wörter und Diktate. Mit `--private` entfällt die Zählung für dieses Diktat. Es gibt keinen automatischen Textverlauf und keine Tondateien. `--note` speichert die Notiz dauerhaft in der lokalen SQLite-Datei. Diese ist durch Dateirechte geschützt und nicht zusätzlich verschlüsselt. Sie liegt unter `$XDG_DATA_HOME/whisperless/` oder `$HOME/.local/share/whisperless/`. Zwischenablageverwalter können kopierten Text aufbewahren. GTK und CLI nutzen dieselbe lokale Linux-Bibliothek. Die App kann nach deiner Wahl Verlauf und Audio aufbewahren. Bei abweichender Aufbewahrung oder vorhandenem Verlauf verweigert die CLI den Bibliothekszugriff und lässt diese Einstellungen bestehen.
 
 Beende laufende Diktate vor einem Update. Die folgenden Dateischritte gelten nur für das Arch-Archiv. Verwende im neuen vertrauenswürdigen Paket `./scripts/install.sh --prebuilt --update`. Bei abweichender lokaler Prüfsumme bleibt die vorhandene Installation erhalten.
 
-Zum Entfernen des lokalen OpenAI-Schlüssels zuerst `whisperless key remove` ausführen. Für andere Anbieter jeweils eine zugehörige Modell-ID angeben, zum Beispiel `whisperless key remove --model deepgram/nova-3`. Das entfernt den gemeinsamen Eintrag aller Modelle dieses Anbieters. Den Schlüssel bei Bedarf zusätzlich beim jeweiligen Anbieter widerrufen. Entferne danach nur die eigenen Dateien `whisperless` und `.whisperless.sha256` aus `~/.local/bin/`. Sichere zuvor benötigte Notizen. Das Datenverzeichnis bleibt separat erhalten.
+Zum Entfernen des lokalen OpenAI-Schlüssels zuerst `whisperless key remove` ausführen. Für andere Anbieter jeweils eine zugehörige Modell-ID angeben, zum Beispiel `whisperless key remove --model deepgram/nova-3`. Das entfernt den gemeinsamen Eintrag aller Modelle dieses Anbieters. Den Schlüssel bei Bedarf zusätzlich beim jeweiligen Anbieter widerrufen. Bei der Installation aus dem separaten Archiv entferne danach nur die eigenen Dateien `whisperless` und `.whisperless.sha256` aus `$HOME/.local/bin/`. Sichere zuvor benötigte Notizen. Das Datenverzeichnis bleibt separat erhalten.

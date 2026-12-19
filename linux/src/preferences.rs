@@ -5,7 +5,7 @@ use std::{
     io::{Read, Write},
     path::{Path, PathBuf},
 };
-use whisperless_core::{BATCH_MODELS, LOCAL_MODELS, TEXT_MODELS};
+use whisperless_core::{BATCH_MODELS, CHAT_MODELS, LOCAL_MODELS, TEXT_MODELS};
 pub const LIVE: &str = "gpt-live-transcribe";
 pub const MODES: [(&str, &str); 5] = [
     ("standard", "Diktieren"),
@@ -37,6 +37,11 @@ pub struct Prefs {
     pub updates: bool,
     pub private_github: bool,
     pub detect_meetings: bool,
+    pub copy_dictations: bool,
+    pub note_settings: TaskSettings,
+    pub meeting_settings: TaskSettings,
+    pub analyze_meetings: bool,
+    pub file_model: Option<String>,
 }
 impl Default for Prefs {
     fn default() -> Self {
@@ -61,9 +66,63 @@ impl Default for Prefs {
             updates: true,
             private_github: false,
             detect_meetings: false,
+            copy_dictations: false,
+            note_settings: TaskSettings::default(),
+            meeting_settings: TaskSettings::default(),
+            analyze_meetings: false,
+            file_model: None,
         }
     }
 }
+#[derive(Default, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct TaskSettings {
+    pub speech: Option<String>,
+    pub text: Option<String>,
+    pub languages: Option<Vec<String>>,
+    pub delay: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Task {
+    #[default]
+    Dictation,
+    Note,
+    Meeting,
+}
+
+fn valid_speech(id: &str) -> bool {
+    BATCH_MODELS.contains(&id) || LOCAL_MODELS.iter().any(|m| m.id == id)
+}
+
+fn valid_text(id: &str) -> bool {
+    TEXT_MODELS.contains(&id) || CHAT_MODELS.contains(&id)
+}
+
+fn valid_languages(codes: &[String]) -> bool {
+    codes.len() <= 8
+        && codes.iter().all(|l| {
+            !l.is_empty() && l.len() <= 8 && l.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')
+        })
+}
+
+impl TaskSettings {
+    fn valid(&self, live: bool) -> bool {
+        self.speech
+            .as_deref()
+            .is_none_or(|id| valid_speech(id) || (live && id == LIVE))
+            && self
+                .text
+                .as_deref()
+                .is_none_or(|id| id.is_empty() || valid_text(id))
+            && self.languages.as_deref().is_none_or(valid_languages)
+            && self
+                .delay
+                .as_deref()
+                .is_none_or(|s| live && matches!(s, "low" | "medium" | "high"))
+    }
+}
+
 pub fn provider(id: &str) -> &'static str {
     match id.split_once('/').map(|(p, _)| p) {
         Some("local") => "Lokal",
@@ -89,18 +148,142 @@ impl Prefs {
     pub fn openai(&self) -> bool {
         provider(&self.model) == "OpenAI"
     }
-    pub fn set_model(&mut self, model: &str) {
-        if provider(&self.model) != provider(model) {
-            self.share_text = false
-        }
-        self.model = model.into();
+    pub fn multiple_languages(&self) -> bool {
+        matches!(
+            self.model.as_str(),
+            LIVE | "gpt-transcribe" | "elevenlabs/scribe_v3" | "deepgram/nova-3"
+        )
     }
-    pub fn text(&self) -> String {
-        if self.local() || !self.correction || (!self.openai() && !self.share_text) {
-            String::new()
+    pub fn recognition_languages(&self) -> &[String] {
+        if self.languages.len() > 1 && !self.multiple_languages() {
+            &[]
         } else {
-            self.text_model.clone()
+            &self.languages
         }
+    }
+    pub fn file_model(&self) -> &str {
+        if self.model == LIVE {
+            self.file_model.as_deref().unwrap_or(BATCH_MODELS[0])
+        } else {
+            &self.model
+        }
+    }
+    pub fn set_model(&mut self, id: &str) {
+        if self.model == id {
+            return;
+        }
+        if provider(&self.model) != provider(id) {
+            self.share_text = false;
+            self.correction = false;
+            self.text_model = TEXT_MODELS[0].into();
+            if self.meeting_settings.speech.is_none() {
+                self.analyze_meetings = false;
+            }
+        }
+        if id == LIVE {
+            self.file_model = (self.openai() && self.model != LIVE).then(|| self.model.clone());
+        }
+        self.model = id.into();
+    }
+    pub fn options(&self, task: Task) -> Option<&TaskSettings> {
+        match task {
+            Task::Dictation => None,
+            Task::Note => Some(&self.note_settings),
+            Task::Meeting => Some(&self.meeting_settings),
+        }
+    }
+    fn options_mut(&mut self, task: Task) -> Option<&mut TaskSettings> {
+        match task {
+            Task::Dictation => None,
+            Task::Note => Some(&mut self.note_settings),
+            Task::Meeting => Some(&mut self.meeting_settings),
+        }
+    }
+    pub fn assign_speech(&mut self, task: Task, id: Option<&str>) {
+        if let Some(route) = self.options_mut(task) {
+            if route.speech.as_deref() == id {
+                return;
+            }
+            route.speech = id.map(String::from);
+            route.delay = None;
+            route.text = None;
+            if task == Task::Meeting {
+                self.analyze_meetings = false;
+            }
+        } else if let Some(id) = id {
+            self.set_model(id)
+        }
+    }
+    pub fn assign_text(&mut self, task: Task, id: &str) {
+        if self.text_for(task) == id {
+            return;
+        }
+        if let Some(route) = self.options_mut(task) {
+            route.text = Some(id.into());
+            if task == Task::Meeting {
+                self.analyze_meetings = false;
+            }
+        } else {
+            self.correction = !id.is_empty();
+            self.share_text = !id.is_empty() && !self.openai();
+            if !id.is_empty() {
+                self.text_model = id.into();
+            }
+        }
+    }
+    pub fn assign_languages(&mut self, task: Task, languages: Option<Vec<String>>) {
+        if let Some(route) = self.options_mut(task) {
+            route.languages = languages
+        } else {
+            self.languages = languages.unwrap_or_default()
+        }
+    }
+    pub fn assign_delay(&mut self, task: Task, delay: &str) {
+        if let Some(route) = self.options_mut(task) {
+            route.delay = Some(delay.into())
+        } else {
+            self.live_delay = delay.into()
+        }
+    }
+    pub fn speech_for(&self, task: Task) -> &str {
+        self.options(task)
+            .and_then(|v| v.speech.as_deref())
+            .unwrap_or_else(|| {
+                if task == Task::Meeting {
+                    self.file_model()
+                } else {
+                    &self.model
+                }
+            })
+    }
+    pub fn text_for(&self, task: Task) -> &str {
+        if let Some(settings) = self.options(task) {
+            if let Some(id) = &settings.text {
+                return id;
+            }
+            return "";
+        }
+        if self.local() || !self.correction || (!self.openai() && !self.share_text) {
+            ""
+        } else {
+            &self.text_model
+        }
+    }
+    /// Snapshot at capture start. A manual summary never authorizes automatic correction.
+    pub fn for_task(&self, task: Task) -> Self {
+        let mut p = self.clone();
+        if let Some(route) = self.options(task) {
+            p.model = self.speech_for(task).into();
+            if let Some(codes) = &route.languages {
+                p.languages.clone_from(codes);
+            }
+            if let Some(delay) = &route.delay {
+                p.live_delay.clone_from(delay);
+            }
+            p.correction = false;
+            p.share_text = false;
+        }
+        p
     }
     pub fn visible_keys(&self) -> Vec<usize> {
         let mut indices = if self.advanced {
@@ -127,10 +310,15 @@ impl Prefs {
             .collect()
     }
     fn valid(&self) -> bool {
-        (BATCH_MODELS.contains(&self.model.as_str())
-            || self.model == LIVE
-            || LOCAL_MODELS.iter().any(|m| m.id == self.model))
-            && TEXT_MODELS.contains(&self.text_model.as_str())
+        (valid_speech(&self.model) || self.model == LIVE)
+            && valid_text(&self.text_model)
+            && self.note_settings.valid(true)
+            && self.meeting_settings.valid(false)
+            && (!self.analyze_meetings || !self.text_for(Task::Meeting).is_empty())
+            && self
+                .file_model
+                .as_deref()
+                .is_none_or(|id| BATCH_MODELS.contains(&id) && provider(id) == "OpenAI")
             && matches!(self.theme.as_str(), "system" | "dark" | "light")
             && matches!(self.style.as_str(), "hold" | "toggle" | "hybrid")
             && matches!(self.live_delay.as_str(), "low" | "medium" | "high")
@@ -138,29 +326,58 @@ impl Prefs {
                 .keys
                 .iter()
                 .all(|k| !k.is_empty() && k.len() < 100 && !k.chars().any(char::is_control))
-            && self.languages.len() <= 8
-            && self
-                .languages
-                .iter()
-                .all(|l| l.len() <= 8 && l.bytes().all(|b| b.is_ascii_lowercase() || b == b'-'))
+            && valid_languages(&self.languages)
             && self.input.len() < 1024
             && !self.input.chars().any(char::is_control)
     }
     fn load(dir: &Path) -> Result<Self> {
         let path = dir.join("desktop.json");
         let unsafe_file = "Die Einstellungen lassen sich nicht sicher öffnen. Die Datei desktop.json bleibt erhalten.";
-        let meta = match path.symlink_metadata() {
-            Ok(m) => m,
+        let mut file = fs::OpenOptions::new();
+        file.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            file.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC);
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            file.custom_flags(0x0020_0000); // FILE_FLAG_OPEN_REPARSE_POINT
+        }
+        let file = match file.open(&path) {
+            Ok(file) => file,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Self::default()),
             Err(_) => return Err(unsafe_file.into()),
         };
+        let meta = file.metadata().map_err(|_| unsafe_file)?;
         if !meta.is_file() || meta.len() > 32768 {
             return Err(unsafe_file.into());
         }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if meta.nlink() != 1
+                || meta.uid() != unsafe { libc::geteuid() }
+                || meta.mode() & 0o022 != 0
+            {
+                return Err(unsafe_file.into());
+            }
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            if meta.file_attributes() & 0x0400 != 0 {
+                return Err(unsafe_file.into());
+            }
+        }
         let mut data = Vec::new();
-        fs::File::open(path)
-            .and_then(|f| f.take(32769).read_to_end(&mut data))
+        file.take(32769)
+            .read_to_end(&mut data)
             .map_err(|_| unsafe_file)?;
+        if data.len() > 32768 {
+            return Err(unsafe_file.into());
+        }
         serde_json::from_slice::<Self>(&data)
             .ok()
             .filter(Self::valid)
@@ -173,7 +390,14 @@ impl Prefs {
         }
         let bytes = serde_json::to_vec(self).map_err(|_| error)?;
         let temp = dir.join(format!(".settings-{}.tmp", gtk::glib::uuid_string_random()));
-        let mut file = fs::File::create_new(&temp).map_err(|_| error)?;
+        let mut file = fs::OpenOptions::new();
+        file.create_new(true).write(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            file.mode(0o600);
+        }
+        let mut file = file.open(&temp).map_err(|_| error)?;
         let result = file
             .write_all(&bytes)
             .and_then(|_| file.sync_all())

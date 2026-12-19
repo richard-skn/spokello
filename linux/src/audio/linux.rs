@@ -110,7 +110,7 @@ fn sources(graph: &[u8]) -> Result<Vec<(String, String)>> {
     Ok(inputs)
 }
 
-pub fn devices() -> Result<Vec<(String, String)>> {
+fn graph() -> Result<Vec<u8>> {
     let mut cmd = command("/usr/bin/pw-dump");
     cmd.arg("--no-colors");
     // Read concurrently with the child; an ordinary graph exceeds the pipe capacity.
@@ -121,7 +121,7 @@ pub fn devices() -> Result<Vec<(String, String)>> {
     while Instant::now() < deadline && graph.len() <= 8 * 1024 * 1024 {
         match child.0.stdout.as_mut().expect("piped").read(&mut buf) {
             Ok(0) => match child.0.try_wait().map_err(|_| INPUTS)? {
-                Some(status) if status.success() => return sources(&graph),
+                Some(status) if status.success() => return Ok(graph),
                 Some(_) => break,
                 None => {}
             },
@@ -135,6 +135,64 @@ pub fn devices() -> Result<Vec<(String, String)>> {
         thread::sleep(Duration::from_millis(4));
     }
     Err(INPUTS.into())
+}
+
+pub fn devices() -> Result<Vec<(String, String)>> {
+    sources(&graph()?)
+}
+
+pub fn resolve_mic(input: &str) -> Result<(String, String)> {
+    let data = graph()?;
+    let devices = sources(&data)?;
+    if input.is_empty() && devices.len() == 1 {
+        return Ok(devices[0].clone());
+    }
+    let mut selected = input.to_owned();
+    if selected.is_empty() {
+        let nodes: Vec<Value> = serde_json::from_slice(&data).map_err(|_| INPUTS)?;
+        selected = nodes
+            .iter()
+            .filter(|n| n["type"] == "PipeWire:Interface:Metadata")
+            .flat_map(|n| n["metadata"].as_array().into_iter().flatten())
+            .find(|v| v["key"] == "default.audio.source" && v["subject"] == 0)
+            .and_then(|v| v["value"]["name"].as_str())
+            .ok_or("Wähle unter „Audio & Sprache“ ein festes Mikrofon.")?
+            .into()
+    }
+    devices
+        .into_iter()
+        .find(|(id, _)| id == &selected)
+        .ok_or_else(|| MISSING.into())
+}
+
+fn active_input(data: &[u8], pid: u32) -> bool {
+    let Ok(nodes) = serde_json::from_slice::<Vec<Value>>(data) else {
+        return false;
+    };
+    let number = |n: &Value| n.as_u64().or_else(|| n.as_str()?.parse().ok());
+    // Client identity comes from PipeWire's peer credentials, never from an app name
+    // or a freely set application.process.id attribute.
+    let clients = nodes
+        .iter()
+        .filter(|node| {
+            node["type"] == "PipeWire:Interface:Client"
+                && number(&node["info"]["props"]["pipewire.sec.pid"]) == Some(u64::from(pid))
+        })
+        .filter_map(|node| number(&node["id"]))
+        .collect::<std::collections::HashSet<_>>();
+    nodes.iter().any(|node| {
+        let props = &node["info"]["props"];
+        node["type"] == "PipeWire:Interface:Node"
+            && node["info"]["state"] == "running"
+            && props["media.class"] == "Stream/Input/Audio"
+            && props["stream.capture.sink"] != true
+            && props["stream.capture.sink"] != "true"
+            && number(&props["client.id"]).is_some_and(|id| clients.contains(&id))
+    })
+}
+
+pub fn active_capture(pid: u32) -> bool {
+    pid > 1 && pid != std::process::id() && graph().is_ok_and(|data| active_input(&data, pid))
 }
 
 pub(super) struct Prepared(Command);

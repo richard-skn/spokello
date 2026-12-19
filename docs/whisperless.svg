@@ -1,0 +1,122 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1180" height="220" viewBox="0 0 1180 220" role="img" aria-labelledby="title description">
+  <title id="title">Whisperless</title>
+  <desc id="description">Silver waveforms follow the spoken example in the dictation demo.</desc>
+  <defs>
+    <radialGradient id="room" cx=".51" cy="-.04" r=".95">
+      <stop stop-color="#1e1e23"/><stop offset=".48" stop-color="#0e0e11"/><stop offset="1" stop-color="#050506"/>
+    </radialGradient>
+    <radialGradient id="light">
+      <stop stop-color="#cbc7dc" stop-opacity=".16"/><stop offset="1" stop-color="#9a9aaf" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="silver" x2="0" y2="1">
+      <stop stop-color="#75747d"/><stop offset=".32" stop-color="#c4c3cf"/><stop offset=".49" stop-color="#fdfdff"/>
+      <stop offset=".66" stop-color="#c7c6d1"/><stop offset="1" stop-color="#73727b"/>
+    </linearGradient>
+    <linearGradient id="tile" x1=".1" x2=".8" y1=".02" y2="1">
+      <stop stop-color="#635f6c"/><stop offset=".19" stop-color="#3a393f"/><stop offset="1" stop-color="#09090a"/>
+    </linearGradient>
+    <linearGradient id="edge" x1=".22" x2=".4" y1="0" y2="1">
+      <stop stop-color="#c4c1ce"/><stop offset="1" stop-color="#353438"/>
+    </linearGradient>
+    <g id="wave" fill="url(#silver)">
+      <rect x="2" y="108.1" width="3.5" height="3.8" rx="1.75" opacity="0.13" style="--t:-250ms"/>
+      <rect x="7.25" y="104.23" width="3.5" height="11.54" rx="1.75" opacity="0.21" style="--t:-267ms"/>
+      <rect x="12.5" y="97.21" width="3.5" height="25.58" rx="1.75" opacity="0.25" style="--t:-284ms"/>
+      <rect x="17.75" y="90.54" width="3.5" height="38.92" rx="1.75" opacity="0.3" style="--t:-301ms"/>
+      <rect x="23" y="88.29" width="3.5" height="43.42" rx="1.75" opacity="0.33" style="--t:-318ms"/>
+      <rect x="28.25" y="90.48" width="3.5" height="39.03" rx="1.75" opacity="0.37" style="--t:-335ms"/>
+      <rect x="33.5" y="92.58" width="3.5" height="34.85" rx="1.75" opacity="0.41" style="--t:-352ms"/>
+      <rect x="38.75" y="91.44" width="3.5" height="37.12" rx="1.75" opacity="0.44" style="--t:-369ms"/>
+      <rect x="44" y="83" width="3.5" height="54" rx="1.75" opacity="0.48" style="--t:-386ms"/>
+      <rect x="49.25" y="68.83" width="3.5" height="82.34" rx="1.75" opacity="0.51" style="--t:-403ms"/>
+      <rect x="54.5" y="58.38" width="3.5" height="103.24" rx="1.75" opacity="0.55" style="--t:-420ms"/>
+      <rect x="59.75" y="55.55" width="3.5" height="108.91" rx="1.75" opacity="0.58" style="--t:-437ms"/>
+      <rect x="65" y="57.94" width="3.5" height="104.13" rx="1.75" opacity="0.61" style="--t:-454ms"/>
+      <rect x="70.25" y="60.85" width="3.5" height="98.29" rx="1.75" opacity="0.64" style="--t:-471ms"/>
+      <rect x="75.5" y="57.13" width="3.5" height="105.74" rx="1.75" opacity="0.67" style="--t:-488ms"/>
+      <rect x="80.75" y="53.87" width="3.5" height="112.26" rx="1.75" opacity="0.71" style="--t:-505ms"/>
+      <rect x="86" y="53.3" width="3.5" height="113.39" rx="1.75" opacity="0.73" style="--t:-522ms"/>
+      <rect x="91.25" y="54.1" width="3.5" height="111.79" rx="1.75" opacity="0.76" style="--t:-539ms"/>
+      <rect x="96.5" y="53.86" width="3.5" height="112.28" rx="1.75" opacity="0.79" style="--t:-556ms"/>
+      <rect x="101.75" y="53.35" width="3.5" height="113.3" rx="1.75" opacity="0.82" style="--t:-573ms"/>
+      <rect x="107" y="54.73" width="3.5" height="110.53" rx="1.75" opacity="0.84" style="--t:-590ms"/>
+      <rect x="112.25" y="59.39" width="3.5" height="101.22" rx="1.75" opacity="0.87" style="--t:-607ms"/>
+      <rect x="117.5" y="68.3" width="3.5" height="83.4" rx="1.75" opacity="0.89" style="--t:-624ms"/>
+      <rect x="122.75" y="80.63" width="3.5" height="58.74" rx="1.75" opacity="0.91" style="--t:-641ms"/>
+      <rect x="128" y="88.66" width="3.5" height="42.68" rx="1.75" opacity="0.93" style="--t:-658ms"/>
+      <rect x="133.25" y="83.62" width="3.5" height="52.76" rx="1.75" opacity="0.95" style="--t:-675ms"/>
+      <rect x="138.5" y="67" width="3.5" height="86.01" rx="1.75" opacity="0.96" style="--t:-692ms"/>
+      <rect x="143.75" y="54.9" width="3.5" height="110.2" rx="1.75" opacity="0.98" style="--t:-709ms"/>
+      <rect x="149" y="53.72" width="3.5" height="112.57" rx="1.75" opacity="0.99" style="--t:-726ms"/>
+      <rect x="154.25" y="57.47" width="3.5" height="105.07" rx="1.75" opacity="1" style="--t:-743ms"/>
+      <rect x="159.5" y="56.86" width="3.5" height="106.28" rx="1.75" opacity="1.01" style="--t:-760ms"/>
+      <rect x="164.75" y="51.74" width="3.5" height="116.51" rx="1.75" opacity="1.02" style="--t:-777ms"/>
+      <rect x="170" y="47.98" width="3.5" height="124.03" rx="1.75" opacity="1.02" style="--t:-794ms"/>
+      <rect x="175.25" y="50.48" width="3.5" height="119.04" rx="1.75" opacity="1.02" style="--t:-811ms"/>
+      <rect x="180.5" y="55.48" width="3.5" height="109.04" rx="1.75" opacity="1.03" style="--t:-828ms"/>
+      <rect x="185.75" y="58.4" width="3.5" height="103.21" rx="1.75" opacity="1.02" style="--t:-845ms"/>
+      <rect x="191" y="54.63" width="3.5" height="110.74" rx="1.75" opacity="1.02" style="--t:-862ms"/>
+      <rect x="196.25" y="53.74" width="3.5" height="112.51" rx="1.75" opacity="1.02" style="--t:-879ms"/>
+      <rect x="201.5" y="61.29" width="3.5" height="97.42" rx="1.75" opacity="1.01" style="--t:-896ms"/>
+      <rect x="206.75" y="74.9" width="3.5" height="70.2" rx="1.75" opacity="1" style="--t:-913ms"/>
+      <rect x="212" y="79.33" width="3.5" height="61.35" rx="1.75" opacity="0.99" style="--t:-930ms"/>
+      <rect x="217.25" y="72.17" width="3.5" height="75.66" rx="1.75" opacity="0.97" style="--t:-947ms"/>
+      <rect x="222.5" y="63.3" width="3.5" height="93.41" rx="1.75" opacity="0.96" style="--t:-964ms"/>
+      <rect x="227.75" y="60.85" width="3.5" height="98.29" rx="1.75" opacity="0.94" style="--t:-981ms"/>
+      <rect x="233" y="64.28" width="3.5" height="91.45" rx="1.75" opacity="0.92" style="--t:-998ms"/>
+      <rect x="238.25" y="71.87" width="3.5" height="76.27" rx="1.75" opacity="0.9" style="--t:-1015ms"/>
+      <rect x="243.5" y="79.94" width="3.5" height="60.13" rx="1.75" opacity="0.88" style="--t:-1032ms"/>
+      <rect x="248.75" y="79.02" width="3.5" height="61.96" rx="1.75" opacity="0.85" style="--t:-1049ms"/>
+      <rect x="254" y="70.72" width="3.5" height="78.57" rx="1.75" opacity="0.83" style="--t:-1066ms"/>
+      <rect x="259.25" y="64.24" width="3.5" height="91.52" rx="1.75" opacity="0.8" style="--t:-1083ms"/>
+      <rect x="264.5" y="65.25" width="3.5" height="89.51" rx="1.75" opacity="0.77" style="--t:-1100ms"/>
+      <rect x="269.75" y="70.6" width="3.5" height="78.8" rx="1.75" opacity="0.74" style="--t:-1117ms"/>
+      <rect x="275" y="77.75" width="3.5" height="64.49" rx="1.75" opacity="0.71" style="--t:-1134ms"/>
+      <rect x="280.25" y="84.75" width="3.5" height="50.5" rx="1.75" opacity="0.67" style="--t:-1151ms"/>
+      <rect x="285.5" y="88.19" width="3.5" height="43.61" rx="1.75" opacity="0.63" style="--t:-1168ms"/>
+      <rect x="290.75" y="90.36" width="3.5" height="39.29" rx="1.75" opacity="0.6" style="--t:-1185ms"/>
+      <rect x="296" y="93.62" width="3.5" height="32.76" rx="1.75" opacity="0.56" style="--t:-1202ms"/>
+      <rect x="301.25" y="97.16" width="3.5" height="25.67" rx="1.75" opacity="0.51" style="--t:-1219ms"/>
+      <rect x="306.5" y="100.34" width="3.5" height="19.33" rx="1.75" opacity="0.47" style="--t:-1236ms"/>
+      <rect x="311.75" y="103.09" width="3.5" height="13.81" rx="1.75" opacity="0.42" style="--t:-1253ms"/>
+      <rect x="317" y="105.45" width="3.5" height="9.09" rx="1.75" opacity="0.37" style="--t:-1270ms"/>
+      <rect x="322.25" y="106.92" width="3.5" height="6.17" rx="1.75" opacity="0.3" style="--t:-1287ms"/>
+      <rect x="327.5" y="108.1" width="3.5" height="3.8" rx="1.75" opacity="0.2" style="--t:-1304ms"/>
+    </g>
+  </defs>
+  <style>
+    text { font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; font-weight:710; letter-spacing:-3px; }
+    @media (prefers-reduced-motion: no-preference) {
+      #wave rect {
+        transform-box:fill-box; transform-origin:center;
+        animation:level 2.9s ease-in-out var(--t) infinite;
+      }
+      @keyframes level {
+        0%, 62%, 100% { transform:scaleY(0.86) }
+        10% { transform:scaleY(1.08) }
+        19% { transform:scaleY(0.55) }
+        28% { transform:scaleY(1) }
+        39% { transform:scaleY(0.72) }
+        51% { transform:scaleY(1.04) }
+      }
+    }
+  </style>
+  <rect x=".7" y=".7" width="1178.6" height="218.6" rx="26" fill="url(#room)" stroke="#888891" stroke-opacity=".28" stroke-width="1.4"/>
+  <ellipse cx="154" cy="110" rx="260" ry="104" fill="url(#light)"/>
+  <ellipse cx="1026" cy="110" rx="260" ry="104" fill="url(#light)"/>
+  <use xlink:href="#wave"/>
+  <use xlink:href="#wave" transform="translate(1180 0) scale(-1 1)"/>
+  <g transform="translate(-4 0)">
+    <path d="M411 62c40 0 48 8 48 48s-8 48-48 48-48-8-48-48 8-48 48-48" fill="url(#tile)" stroke="url(#edge)" stroke-width="1.5"/>
+    <g fill="white">
+      <rect x="379.9" y="105" rx="3" width="5.8" height="10"/>
+      <rect x="389.3" y="99" rx="3" width="5.8" height="22"/>
+      <rect x="398.7" y="92" rx="3" width="5.8" height="36"/>
+      <rect x="408.1" y="84" rx="3" width="5.8" height="52"/>
+      <rect x="417.5" y="92" rx="3" width="5.8" height="36"/>
+      <rect x="426.9" y="99" rx="3" width="5.8" height="22"/>
+      <rect x="436.3" y="105" rx="3" width="5.8" height="10"/>
+    </g>
+    <text x="480" y="133" font-size="65" textLength="346" lengthAdjust="spacingAndGlyphs" fill="#fcfcff">Whisperless</text>
+  </g>
+</svg>

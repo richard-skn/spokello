@@ -53,6 +53,28 @@ def read_input(path):
     return data
 
 
+def local_whisper(folder):
+    if folder.is_symlink():
+        raise SystemExit("Verlinkter Whisper-Ordner.")
+    files = {name: read_input(folder / name) for name in ("whisper-cli", "WhisperNotices.txt")}
+    if read_input(folder / "SHA256SUMS") != b"".join(ARCH["checksum"](n, v) for n, v in files.items()):
+        raise SystemExit("Abweichende Whisper-Prüfsummen.")
+    cli = files["whisper-cli"]
+    if (cli[:7] != b"\x7fELF\x02\x01\x01" or cli[16:20] != b"\x02\x00\x3e\x00"
+            or b"whisper.cpp version: %s" not in cli or b"\x001.9.6\x00" not in cli):
+        raise SystemExit("Falscher Whisper-Helfer für Linux.")
+    info = subprocess.check_output(["/usr/bin/objdump", "-p", (folder / "whisper-cli").resolve()],
+                                  text=True, env=dict(os.environ, LC_ALL="C"))
+    if any(tag in info for tag in ("NEEDED", "INTERP", "RPATH", "RUNPATH")):
+        raise SystemExit("Der Whisper-Helfer muss statisch gelinkt sein.")
+    if not all(label in files["WhisperNotices.txt"] for label in (
+            b"whisper.cpp 1.9.6", b"The ggml authors", b"OpenAI", b"David Reid", b"Sean Barrett",
+            b"Zig contributors", b"Rich Felker", b"LLVM Exceptions")):
+        raise SystemExit("Die Whisper-Lizenzhinweise sind unvollständig.")
+    return {"usr/lib/whisperless/whisper-cli": cli,
+            "usr/share/doc/whisperless/WhisperNotices.txt": files["WhisperNotices.txt"]}
+
+
 def executable(path, version, gtk, ssl=4):
     data = read_input(path)
     if (data[:7] != b"\x7fELF\x02\x01\x01" or data[16:20] != b"\x03\x00\x3e\x00"
@@ -81,7 +103,7 @@ def notices(path):
         data = read_input(path)
     if b"gtk4 " not in data or b"gtk4-layer-shell " not in data or b"\0" in data:
         raise SystemExit("Die Lizenzhinweise für die GTK-Anwendung fehlen.")
-    return data
+    return data + b"\n\n" + read_input(ROOT / "macOS/Resources/Providers/LICENSE.txt")
 
 
 def archive(files, epoch):
@@ -94,7 +116,7 @@ def archive(files, epoch):
         for name, data in sorted(entries.items()):
             item = tarfile.TarInfo(name)
             item.mtime = epoch
-            item.mode = 0o755 if data is None or name.startswith("usr/bin/") else 0o644
+            item.mode = 0o755 if data is None or name.startswith("usr/bin/") or name == "usr/lib/whisperless/whisper-cli" else 0o644
             line = f"./{name} time={epoch}.0 mode={item.mode:o} "
             if data is None:
                 item.type = tarfile.DIRTYPE
@@ -121,6 +143,7 @@ def desktop_inputs(parser, arch):
     parser.add_argument("--gtk", type=Path, help="Vorgebautes whisperless-gtk")
     parser.add_argument("--cli", type=Path, help="Vorgebautes whisperless aus crates/arch-cli")
     parser.add_argument("--notices", type=Path, help="Geprüfte Rust-Hinweise für beide Programme")
+    parser.add_argument("--local-whisper", type=Path, help="Geprüfter x86_64-Helfer für lokale Transkription")
     parser.add_argument("--out", type=Path, default=ROOT / ("target/arch-desktop" if arch else "target/linux-desktop"))
     args = parser.parse_args()
     if bool(args.gtk) != bool(args.cli):
@@ -150,7 +173,10 @@ def desktop_inputs(parser, arch):
         "usr/share/doc/whisperless/README.md": read_input(ROOT / ("docs/ARCH-PAKET.md" if arch else "docs/LINUX.md")),
         "usr/share/doc/whisperless/Build.txt": f"Whisperless {version}\nGTK 4 + CLI\n{TRIPLE}\n".encode(),
         "usr/share/doc/whisperless/ThirdPartyNotices.txt": notices(args.notices),
+        "usr/share/licenses/whisperless/LICENSE": read_input(ROOT / "LICENSE"),
     }
+    if args.local_whisper:
+        files.update(local_whisper(args.local_whisper))
     glibc = ".".join(map(str, max(gtk_libc, cli_libc)))
     return args, version, epoch, files, glibc
 

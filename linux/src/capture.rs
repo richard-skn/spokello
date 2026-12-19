@@ -1,6 +1,7 @@
 //! A single recorder is shared between the window, the background shortcut and the meter.
 use super::*;
 use audio::{Event, Kind};
+mod meetings;
 use gtk::Align;
 use std::sync::mpsc::TryRecvError;
 use zeroize::Zeroizing;
@@ -9,8 +10,23 @@ use zeroize::Zeroizing;
 enum Purpose {
     Meter,
     Probe,
-    Dictation { insert: bool, note: bool },
+    Dictation(Destination),
     Meeting,
+}
+
+/// The destination type cannot change just because another window or note gained focus.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Destination {
+    Draft,
+    External,
+    Note,
+    Editor(u64),
+}
+
+impl Destination {
+    fn copyable(self) -> bool {
+        matches!(self, Self::Draft | Self::External)
+    }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Phase {
@@ -26,13 +42,16 @@ struct Active {
     purpose: Purpose,
     phase: Phase,
     began: Instant,
+    recorded: Option<Duration>,
     sample: f64,
     system: f64,
     partial: String,
     warning: String,
     target: Option<desktop::Target>,
+    recipient: Option<Box<audio::Insertion>>,
     target_at: Option<Instant>,
     pending: bool,
+    auto_copy: bool,
 }
 #[derive(Default)]
 pub(super) struct Controller {
@@ -40,6 +59,7 @@ pub(super) struct Controller {
     serial: Cell<u64>,
     signal: RefCell<Option<gtk::DrawingArea>>,
     note_mic: glib::WeakRef<gtk::Button>,
+    editor: Cell<u64>,
     hud: RefCell<Option<gtk::Window>>,
     hud_icon: RefCell<Option<gtk::Image>>,
     level: RefCell<Option<gtk::Label>>,
@@ -50,6 +70,7 @@ pub(super) struct Controller {
     transcript: RefCell<Zeroizing<String>>,
     meter: RefCell<String>,
     meeting_title: RefCell<String>,
+    meetings: meetings::MeetingState,
 }
 impl Controller {
     pub(super) fn clear_probe(&self) {
@@ -81,6 +102,7 @@ impl Controller {
     fn close(&self) {
         self.serial.set(self.serial.get().wrapping_add(1));
         self.session.take();
+        self.meetings.automatic.set(None);
         if let Some(w) = self.hud.take() {
             w.destroy()
         }
@@ -95,14 +117,32 @@ impl Controller {
         self.reason.take();
         self.transcript.take();
         self.meeting_title.take();
+        self.meetings.clear();
     }
 }
+fn safe_to_copy(result: &Value) -> bool {
+    result["sensitive"] == false
+        && result["needsReview"] == false
+        && ["warning", "rewriteWarning"]
+            .iter()
+            .all(|k| result[*k].as_str().is_none_or(str::is_empty))
+}
+
 fn request(p: &Prefs, mode: &str, private: bool, test: bool) -> Value {
     let note = mode == "note";
-    let text = p.text();
+    let text = if mode == "raw" || note {
+        ""
+    } else {
+        p.text_for(Task::Dictation)
+    };
+    let recipient = if text.is_empty() {
+        ""
+    } else {
+        text.split_once('/').map_or("openai", |(name, _)| name)
+    };
     json!({"model":p.model,"mode":if note{"standard"}else{mode},"note":note,
-        "live":p.model==preferences::LIVE,"liveDelay":p.live_delay,"languages":p.languages,
-        "textModel":text,"skipRewrite":text.is_empty()||mode=="raw","allowOpenAIText":p.share_text,
+        "live":p.model==preferences::LIVE,"liveDelay":p.live_delay,"languages":p.recognition_languages(),
+        "textModel":text,"textProvider":recipient,"skipRewrite":text.is_empty(),"allowOpenAIText":recipient=="openai",
         "test":test,"privateMode":private,"useDictionary":false,"learn":false,"originalOnWarning":true})
 }
 impl App {
@@ -129,6 +169,9 @@ impl App {
         self.0.audio.phase(Purpose::Meeting).is_some()
     }
     pub(super) fn cancel_capture(&self) {
+        if self.meeting_active() {
+            self.disarm();
+        }
         if let Some(s) = self.0.audio.session.borrow().as_ref() {
             s.task.cancel()
         }
@@ -147,6 +190,10 @@ impl App {
         if matches!(self.0.page.get(), Page::Setup(_)) {
             self.reset_keys()
         }
+    }
+    pub(crate) fn note_changed(&self) {
+        let editor = &self.0.audio.editor;
+        editor.set(editor.get().wrapping_add(1));
     }
     pub(super) fn note_mic(&self, text: &gtk::TextView) -> gtk::Button {
         let view = text.downgrade();
@@ -213,21 +260,29 @@ impl App {
         if self.busy() {
             return;
         }
-        let p = self.prefs();
-        let purpose = if probe {
+        let prefs = self.prefs();
+        let (purpose, task) = if probe {
             self.0.audio.test.take();
-            Purpose::Probe
+            (Purpose::Probe, Task::Dictation)
+        } else if mode == "note" {
+            (Purpose::Dictation(Destination::Note), Task::Note)
+        } else if direct && self.0.page.get() == Page::Notes && self.window().is_active() {
+            (
+                Purpose::Dictation(Destination::Editor(self.0.audio.editor.get())),
+                Task::Note,
+            )
+        } else if direct && prefs.insert && !self.window().is_active() {
+            (Purpose::Dictation(Destination::External), Task::Dictation)
         } else {
-            Purpose::Dictation {
-                insert: direct
-                    && mode != "note"
-                    && (p.insert || self.0.page.get() == Page::Notes && self.window().is_active()),
-                note: mode == "note",
-            }
+            (Purpose::Dictation(Destination::Draft), Task::Dictation)
         };
+        let p = prefs.for_task(task);
         self.begin_audio(
             purpose,
-            Kind::Dictation(request(&p, mode, self.private(), probe)),
+            Kind::Dictation {
+                request: request(&p, mode, self.private(), probe),
+                external: purpose == Purpose::Dictation(Destination::External),
+            },
         );
     }
     pub(super) fn finish_dictation(&self) {
@@ -241,7 +296,20 @@ impl App {
             return;
         }
         let prefs = self.prefs();
-        let task = match audio::start(self.engine(), prefs.input, kind) {
+        let auto_copy = matches!(purpose, Purpose::Dictation(destination) if destination.copyable())
+            && prefs.copy_dictations
+            && !self.private();
+        let input = if purpose == Purpose::Meeting {
+            self.0
+                .audio
+                .meetings
+                .microphone
+                .take()
+                .unwrap_or(prefs.input)
+        } else {
+            prefs.input
+        };
+        let task = match audio::start(self.engine(), input, kind) {
             Ok(h) => h,
             Err(e) => {
                 self.reset_keys();
@@ -256,44 +324,48 @@ impl App {
             purpose,
             phase: Phase::Starting,
             began: Instant::now(),
+            recorded: None,
             sample: 0.,
             system: 0.,
             partial: String::new(),
             warning: String::new(),
             target: None,
             target_at: None,
+            recipient: None,
             pending: false,
+            auto_copy,
         }));
-        if prefs.overlay
-            && matches!(purpose, Purpose::Dictation { .. })
-            && !self.window().is_active()
-        {
+        if prefs.overlay && matches!(purpose, Purpose::Dictation(_)) && !self.window().is_active() {
             self.show_hud()
         }
         self.capture_redraw();
-        let serial = a.serial.get();
+        self.poll_later(a.serial.get());
+    }
+    fn poll_later(&self, serial: u64) {
+        let delay = match self.0.audio.session.borrow().as_ref().map(|s| s.phase) {
+            Some(Phase::Review) => 250,
+            Some(Phase::Listening) => 35,
+            Some(_) => 75,
+            None => return,
+        };
         let app = self.clone();
-        glib::timeout_add_local(Duration::from_millis(35), move || {
-            if app.0.audio.serial.get() != serial {
-                return glib::ControlFlow::Break;
-            }
-            app.poll_audio(serial);
+        glib::timeout_add_local_once(Duration::from_millis(delay), move || {
             if app.0.audio.serial.get() == serial {
-                glib::ControlFlow::Continue
-            } else {
-                glib::ControlFlow::Break
+                app.poll_audio(serial);
+                if app.0.audio.serial.get() == serial {
+                    app.poll_later(serial)
+                }
             }
         });
     }
-    fn capture_redraw(&self) {
+    pub(crate) fn capture_redraw(&self) {
         self.sync_note_mic();
         if matches!(
             self.0.page.get(),
             Page::Home
                 | Page::Meetings
                 | Page::Audio
-                | Page::Permissions
-                | Page::Setup(1 | 3)
+                | Page::Setup(1..=3)
                 | Page::Account
                 | Page::Privacy
                 | Page::Shortcuts
@@ -345,12 +417,20 @@ impl App {
                     });
                     self.refresh_status()
                 }
-                Event::Processing => {
-                    a.change(|s| s.phase = Phase::Transcribing);
+                Event::Processing(recipient) => {
+                    a.change(|s| {
+                        s.phase = Phase::Transcribing;
+                        s.recipient = recipient;
+                    });
                     self.capture_redraw()
                 }
-                Event::Recorded => {
-                    a.change(|s| s.phase = Phase::Review);
+                Event::Recorded(duration) => {
+                    self.disarm();
+                    a.meetings.automatic.set(None);
+                    a.change(|s| {
+                        s.recorded = Some(duration);
+                        s.phase = Phase::Review;
+                    });
                     self.capture_redraw()
                 }
                 Event::Partial(text) => a.change(|s| s.partial = text),
@@ -396,15 +476,29 @@ impl App {
         let status = self.audio_status();
         a.change(|s| {
             if let Some(label) = a.level.borrow().as_ref() {
-                let secs = s.began.elapsed().as_secs();
-                label.set_text(&format!("{status} · {}:{:02}", secs / 60, secs % 60));
+                let elapsed = s
+                    .recorded
+                    .or_else(|| (s.phase == Phase::Listening).then(|| s.began.elapsed()));
+                let caption = if let Some(duration) = elapsed {
+                    let secs = duration.as_secs();
+                    format!("{status} · {}:{:02}", secs / 60, secs % 60)
+                } else {
+                    status
+                };
+                if label.text().as_str() != caption {
+                    label.set_text(&caption);
+                }
             }
             if let Some(preview) = a.preview.borrow().as_ref()
                 && preview.text().as_str() != s.partial
             {
-                preview.set_text(&s.partial)
+                preview.set_text(&s.partial);
+                preview.set_visible(!s.partial.is_empty())
             }
-            if let Some(area) = a.signal.borrow().as_ref() {
+            if let Some(area) = a.signal.borrow().as_ref()
+                && area.is_mapped()
+                && (s.phase == Phase::Listening || area.settings().is_gtk_enable_animations())
+            {
                 area.queue_draw()
             }
             if a.hud.borrow().is_some()
@@ -419,28 +513,33 @@ impl App {
         });
         if target {
             let app = self.clone();
-            work(desktop::target, move |target| {
-                let a = &app.0.audio;
-                if a.serial.get() != serial {
-                    return;
-                }
-                a.change(|s| {
-                    s.pending = false;
-                    if target != s.target {
-                        if let Some(icon) = a.hud_icon.borrow().as_ref() {
-                            let found = target.as_ref().filter(|t| {
-                                gtk::IconTheme::for_display(&icon.display()).has_icon(&t.icon)
-                            });
-                            icon.set_icon_name(Some(
-                                found
-                                    .map_or("audio-input-microphone-symbolic", |t| t.icon.as_str()),
-                            ));
-                            icon.set_tooltip_text(target.as_ref().map(|t| t.name.as_str()));
-                        }
-                        s.target = target
+            work(
+                || Ok(desktop::target()),
+                move |result| {
+                    let target = result.unwrap_or_default();
+                    let a = &app.0.audio;
+                    if a.serial.get() != serial {
+                        return;
                     }
-                })
-            })
+                    a.change(|s| {
+                        s.pending = false;
+                        if target != s.target {
+                            if let Some(icon) = a.hud_icon.borrow().as_ref() {
+                                let found = target.as_ref().filter(|t| {
+                                    gtk::IconTheme::for_display(&icon.display()).has_icon(&t.icon)
+                                });
+                                icon.set_icon_name(Some(
+                                    found.map_or("audio-input-microphone-symbolic", |t| {
+                                        t.icon.as_str()
+                                    }),
+                                ));
+                                icon.set_tooltip_text(target.as_ref().map(|t| t.name.as_str()));
+                            }
+                            s.target = target
+                        }
+                    })
+                },
+            )
         }
     }
     fn captured(&self, result: Value, serial: u64) {
@@ -454,6 +553,15 @@ impl App {
             .as_str()
             .or_else(|| result["rewriteWarning"].as_str())
             .unwrap_or_default();
+        if a.session.borrow().as_ref().is_some_and(|s| s.auto_copy)
+            && safe_to_copy(&result)
+            && !self.locked()
+            && !self.private()
+            && self.prefs().copy_dictations
+            && !text.trim().is_empty()
+        {
+            self.window().clipboard().set_text(&text);
+        }
         match kind {
             Purpose::Meter => {
                 a.meter.replace(
@@ -469,37 +577,58 @@ impl App {
             Purpose::Meeting => {
                 a.transcript.replace(text);
             }
-            Purpose::Dictation { note: true, .. }
-                if result["saved"]["noteId"].is_string() && !review =>
+            Purpose::Dictation(Destination::Note)
+                if !review && let Some(id) = result["saved"]["noteId"].as_str() =>
             {
-                self.explain("Notiz gespeichert.")
+                a.close();
+                self.reset_keys();
+                self.capture_redraw();
+                if self.window().is_active() && self.can_leave() {
+                    library::open_note(id);
+                    self.go(Page::Notes);
+                } else if self.0.page.get() != Page::Notes {
+                    library::open_note(id);
+                }
+                self.explain("Notiz gespeichert.");
+                return;
             }
-            Purpose::Dictation { insert: true, .. } if !review && !text.trim().is_empty() => {
-                if self.insert_into_note(&text) {
-                    a.close();
-                    self.reset_keys();
-                    self.capture_redraw();
-                    if !warning.is_empty() {
-                        self.notice(warning)
-                    }
-                    return;
-                }
-                if self.window().is_active() || !self.prefs().insert {
-                    a.close();
-                    self.reset_keys();
-                    self.capture_redraw();
+            Purpose::Dictation(Destination::Editor(editor))
+                if !review && !text.trim().is_empty() =>
+            {
+                if a.editor.get() != editor || !self.insert_into_note(&text) {
                     self.keep_draft(text, warning);
-                    return;
                 }
+            }
+            Purpose::Dictation(Destination::External) if !review && !text.trim().is_empty() => {
+                let recipient = a
+                    .session
+                    .borrow_mut()
+                    .as_mut()
+                    .and_then(|s| s.recipient.take());
+                let Some(recipient) =
+                    recipient.filter(|_| !self.window().is_active() && self.prefs().insert)
+                else {
+                    a.close();
+                    self.reset_keys();
+                    self.keep_draft(
+                        text,
+                        if warning.is_empty() {
+                            "Kein eindeutiges Textfeld. Du kannst das Diktat kopieren."
+                        } else {
+                            warning
+                        },
+                    );
+                    self.capture_redraw();
+                    return;
+                };
                 a.change(|s| s.phase = Phase::Inserting);
                 let app = self.clone();
                 let caution = warning.to_string();
+                let draft = Arc::new(text);
+                let payload = draft.clone();
                 work(
-                    move || {
-                        let result = desktop::insert(&text);
-                        (text, result)
-                    },
-                    move |(text, result)| {
+                    move || recipient.insert(&payload),
+                    move |result| {
                         if app.0.audio.serial.get() != serial || app.locked() {
                             return;
                         }
@@ -509,7 +638,7 @@ impl App {
                                     app.notice(&caution)
                                 }
                             }
-                            Err(e) => app.keep_draft(text, &e),
+                            Err(e) => app.keep_draft(Arc::unwrap_or_clone(draft), &e),
                         }
                         app.0.audio.close();
                         app.reset_keys();
@@ -518,11 +647,14 @@ impl App {
                 );
                 return;
             }
-            Purpose::Dictation { .. } => self.keep_draft(text, warning),
+            Purpose::Dictation(_) => self.keep_draft(text, warning),
         }
         a.close();
         self.reset_keys();
         self.capture_redraw();
+        if kind == Purpose::Meeting && self.prefs().analyze_meetings {
+            self.analyze_meeting(true)
+        }
         if !warning.is_empty() {
             self.notice(warning)
         }
@@ -572,12 +704,26 @@ impl App {
         } else {
             (String::new(), &a.draft)
         };
-        let result = library::save_note(self, &title, &draft.borrow());
+        let result = if meeting {
+            let source = a.meetings.source.get().map(|v| v.id);
+            let value = json!({
+                "title": title, "text": draft.borrow().as_str(), "origin": "meeting", "sourceId": source
+            });
+            self.call("saveNote", value).and_then(|note| {
+                note["id"]
+                    .as_str()
+                    .map(str::to_owned)
+                    .ok_or_else(|| "Das Meeting konnte nicht gesichert werden.".to_owned())
+            })
+        } else {
+            library::save_note(self, &title, &draft.borrow())
+        };
         match result {
             Ok(id) => {
                 draft.take();
                 if meeting {
                     a.meeting_title.take();
+                    a.meetings.clear();
                 }
                 library::open_note(&id);
                 self.go(Page::Notes)
@@ -599,7 +745,11 @@ impl App {
             let session = state.audio.session.borrow();
             let Some(s) = session.as_ref() else { return };
             let mut bars = samples.borrow_mut();
-            let time = s.began.elapsed().as_secs_f64();
+            let time = if widget.settings().is_gtk_enable_animations() {
+                s.began.elapsed().as_secs_f64()
+            } else {
+                0.
+            };
             let raw = s.sample.max(s.system).clamp(0., 1.).sqrt();
             let color = widget.color();
             cr.set_source_rgba(
@@ -682,7 +832,12 @@ impl App {
         state.append(&level);
         self.0.audio.level.replace(Some(level));
         if self.0.audio.hud.borrow().is_none() {
-            state.append(&self.wave())
+            if self.0.audio.phase(Purpose::Meeting) == Some(Phase::Review) {
+                self.0.audio.signal.take();
+                state.append(&gtk::Image::from_icon_name("audio-x-generic-symbolic"));
+            } else {
+                state.append(&self.wave())
+            }
         }
         let app = self.clone();
         if !self.meeting_active() {
@@ -694,6 +849,7 @@ impl App {
         }
         body.append(&state);
         let preview = label("");
+        preview.set_visible(false);
         preview.add_css_class("preview");
         body.append(&preview);
         self.0.audio.preview.replace(Some(preview));
@@ -767,259 +923,12 @@ impl App {
                 content.append(&result)
             }
         }
-        content.append(&centered(if self.prefs().local(){"Die Probe bleibt auf diesem Gerät und wird nicht gespeichert."}else{"Die Probe geht an den ausgewählten Anbieter. Sie bleibt außerhalb von Verlauf und Statistik."}));
+        let privacy = if self.prefs().local() {
+            "Die Probe bleibt auf diesem Gerät und wird nicht gespeichert."
+        } else {
+            "Die Probe geht an den ausgewählten Anbieter. Sie bleibt außerhalb von Verlauf und Statistik."
+        };
+        content.append(&centered(privacy));
         content
     }
-}
-impl App {
-    pub(super) fn meetings(&self) -> gtk::Box {
-        let page = column(15);
-        page.append(&title("Meetings"));
-        let a = &self.0.audio;
-        let app = self.clone();
-        let p = self.prefs();
-        if self.private() && !self.meeting_active() && a.transcript.borrow().is_empty() {
-            let card = panel();
-            item(
-                &card,
-                "changes-prevent-symbolic",
-                "Privatmodus",
-                "Für Meetings muss der Privatmodus aus sein.",
-                &button("Datenschutz", move || app.go(Page::Privacy)),
-            );
-            page.append(&card);
-            return page;
-        }
-        if let Some(phase) = a.phase(Purpose::Meeting) {
-            page.append(&self.audio_panel());
-            let actions = row(9);
-            match phase {
-                Phase::Review => {
-                    let reason = a
-                        .session
-                        .borrow()
-                        .as_ref()
-                        .map(|s| s.warning.clone())
-                        .unwrap_or_default();
-                    let caption = if !reason.is_empty() {
-                        page.append(&label(&reason));
-                        "Fortsetzen"
-                    } else if p.local() {
-                        "Lokal transkribieren"
-                    } else {
-                        "Transkribieren"
-                    };
-                    let provider = preferences::provider(&p.model);
-                    actions.append(&primary(caption,move||{
-                        let start=app.clone();let generation=app.0.audio.serial.get();
-                        let send=move||if generation==start.0.audio.serial.get(){
-                            start.0.audio.change(|s|if s.phase==Phase::Review&&s.purpose==Purpose::Meeting{s.task.transcribe()})
-                        };
-                        if provider=="Lokal"{send()}else{
-                            confirm(&app.window(),&format!("Aufnahme an {provider} senden?"),"Nur die noch offenen Abschnitte werden übertragen. Es können Kosten entstehen.","Senden",send)
-                        }
-                    }));
-                    page.append(&hint("Die Aufnahme liegt im Arbeitsspeicher. Speichere das Transkript nach der Verarbeitung als Notiz."))
-                }
-                Phase::Listening | Phase::Starting => {
-                    actions.append(&primary("Aufnahme beenden", move || app.0.audio.stop()))
-                }
-                _ => (),
-            }
-            let app = self.clone();
-            actions.append(&button("Verwerfen", move || app.discard_meeting()));
-            page.append(&actions);
-            return page;
-        }
-        if !a.transcript.borrow().is_empty() {
-            let card = panel();
-            let form = column(12);
-            pad(&form, 16, 14);
-            let name = gtk::Entry::builder()
-                .placeholder_text("Titel des Meetings")
-                .text(a.meeting_title.borrow().as_str())
-                .build();
-            name.connect_changed(move |w| {
-                app.0.audio.meeting_title.replace(w.text().to_string());
-            });
-            form.append(&name);
-            let note = gtk::TextView::builder()
-                .vexpand(true)
-                .wrap_mode(gtk::WrapMode::WordChar)
-                .pixels_below_lines(5)
-                .build();
-            note.buffer().set_text(&a.transcript.borrow());
-            let app = self.clone();
-            note.buffer().connect_changed(move |b| {
-                app.0.audio.transcript.replace(Zeroizing::new(
-                    b.text(&b.start_iter(), &b.end_iter(), false).to_string(),
-                ));
-            });
-            let view = scroll(&note);
-            view.set_min_content_height(250);
-            form.append(&view);
-            let actions = row(8);
-            let app = self.clone();
-            actions.append(&primary("Als Notiz sichern", move || app.save_draft(true)));
-            let app = self.clone();
-            actions.append(&button("Kopieren", move || {
-                app.copy(&app.0.audio.transcript.borrow())
-            }));
-            let app = self.clone();
-            actions.append(&button("Verwerfen", move || app.discard_meeting()));
-            form.append(&actions);
-            card.append(&form);
-            page.append(&card);
-            return page;
-        }
-        let list = panel();
-        let detected = if cfg!(windows) {
-            "Zoom, Teams und andere erkannte Meeting-Apps."
-        } else {
-            "Bei einer erkannten Meeting-App erscheint ein Hinweis."
-        };
-        item(
-            &list,
-            "preferences-system-notifications-symbolic",
-            "Anrufe erkennen",
-            detected,
-            &switch("Anrufe erkennen", p.detect_meetings, move |on| {
-                app.save(|p| p.detect_meetings = on);
-                app.0.meeting_app.take();
-            }),
-        );
-        let app = self.clone();
-        item(
-            &list,
-            "audio-input-microphone-symbolic",
-            "Mikrofon",
-            if p.input.is_empty() {
-                "Systemstandard"
-            } else {
-                "Eigene Auswahl"
-            },
-            &button("Audio & Sprache", move || app.go(Page::Audio)),
-        );
-        let app = self.clone();
-        item(
-            &list,
-            "network-server-symbolic",
-            "Erkennung",
-            if p.model == preferences::LIVE {
-                "Wähle für Meetings ein Modell ohne Live-Übertragung."
-            } else {
-                &p.model
-            },
-            &button("Anbieter", move || app.go(Page::Account)),
-        );
-        let monitor = gtk::Switch::new();
-        if cfg!(target_os = "linux") {
-            monitor.update_property(&[gtk::accessible::Property::Label("Systemton aufnehmen")]);
-            item(
-                &list,
-                "audio-volume-high-symbolic",
-                "Systemton einbeziehen",
-                "Alle hörbaren Apps werden zusammen mit dem Mikrofon aufgenommen.",
-                &monitor,
-            )
-        }
-        page.append(&list);
-        let intro = column(12);
-        intro.add_css_class("callout");
-        intro.append(&heading("Bereit für dein Gespräch"));
-        intro.append(&label("Hole vorher die Zustimmung aller Beteiligten ein. Die Aufnahme bleibt bis zu deiner Freigabe im Arbeitsspeicher. Höchstdauer 60 Minuten."));
-        let app = self.clone();
-        let start = primary("Aufnahme starten", move || {
-            let p = app.prefs();
-            app.0.audio.meeting_title.replace("Meeting".into());
-            app.begin_audio(
-                Purpose::Meeting,
-                Kind::Meeting {
-                    request: request(&p, "raw", true, true),
-                    system_audio: monitor.is_active(),
-                },
-            )
-        });
-        start.set_sensitive(!self.busy() && p.model != preferences::LIVE);
-        start.set_halign(Align::Start);
-        intro.append(&start);
-        page.append(&intro);
-        page
-    }
-    fn discard_meeting(&self) {
-        let app = self.clone();
-        let serial = self.0.audio.serial.get();
-        confirm(
-            &self.window(),
-            "Meeting verwerfen?",
-            "Die temporäre Aufnahme und das ungesicherte Transkript gehen verloren.",
-            "Verwerfen",
-            move || {
-                if serial != app.0.audio.serial.get() {
-                    return;
-                }
-                app.0.audio.transcript.take();
-                app.0.audio.meeting_title.take();
-                app.cancel_capture()
-            },
-        )
-    }
-    pub(super) fn meeting_draft(&self) -> bool {
-        !self.0.audio.transcript.borrow().is_empty()
-    }
-    pub(super) fn watch_meetings(&self) {
-        let app = self.clone();
-        let pending = Rc::new(Cell::new(false));
-        glib::timeout_add_local(Duration::from_secs(7), move || {
-            if app.0.terminating.get() {
-                return glib::ControlFlow::Break;
-            }
-            if !app.locked()
-                && app.prefs().detect_meetings
-                && !app.busy()
-                && !app.private()
-                && !app.prefs().setup
-                && !pending.replace(true)
-            {
-                let app = app.clone();
-                let pending = pending.clone();
-                work(desktop::target, move |target| {
-                    pending.set(false);
-                    if app.locked() || !app.prefs().detect_meetings || app.private() || app.busy() {
-                        return;
-                    }
-                    let Some(target) = target else { return };
-                    if is_meeting(&target.name) && *app.0.meeting_app.borrow() != target.icon {
-                        app.0.meeting_app.replace(target.icon);
-                        if let Some(a) = app.window().application() {
-                            let note =
-                                gio::Notification::new(&format!("{} ist aktiv", target.name));
-                            note.set_body(Some(
-                                "Öffne Meetings, um bei Bedarf eine Aufnahme zu starten.",
-                            ));
-                            note.set_default_action("app.open-meeting");
-                            a.send_notification(Some("whisperless-meeting"), &note)
-                        }
-                    }
-                })
-            }
-            glib::ControlFlow::Continue
-        });
-    }
-}
-fn is_meeting(name: &str) -> bool {
-    matches!(
-        name.to_ascii_lowercase().as_str(),
-        "zoom"
-            | "zoom-us"
-            | "zoom-client"
-            | "teams"
-            | "teams-for-linux"
-            | "ms-teams"
-            | "webex"
-            | "jitsi-meet"
-            | "jitsi"
-            | "chime"
-            | "gotomeeting"
-    )
 }

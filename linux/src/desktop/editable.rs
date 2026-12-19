@@ -243,31 +243,65 @@ pub(super) fn active_app() -> Option<Target> {
     app_for_window(pid, &frame)
 }
 
-pub fn insert(text: &str) -> Result<()> {
-    if text.trim().is_empty() || text.len() > 1024 * 1024 || text.contains('\0') {
-        return Err(MANUAL.into());
-    }
-    let session = system::active_session().ok_or(MANUAL)?;
-    let target = if hyprland() {
-        Some(hypr::focus().ok_or(MANUAL)?)
+#[derive(Debug, Eq, PartialEq)]
+pub struct Editor {
+    target: Target,
+    node: Node,
+    caret: (i32, i32),
+}
+
+fn editor(at: &Accessibility, text: &str) -> Option<(Editor, Node)> {
+    let requested = if hyprland() {
+        Some(hypr::focus()?)
     } else {
         None
     };
-    let at = Accessibility::connect(900).ok_or(MANUAL)?;
-    let filter = target.as_ref().map(|t| t.pid);
-    let (pid, frame) = at.active(filter).ok_or(MANUAL)?;
-    let target = target
-        .or_else(|| app_for_window(pid, &frame))
-        .ok_or(MANUAL)?;
+    let (pid, frame) = at.active(requested.as_ref().map(|t| t.pid))?;
+    let target = requested.or_else(|| app_for_window(pid, &frame))?;
     if target.profile() == "terminal" {
+        return None;
+    }
+    let node = at.editor(&frame)?;
+    let caret = at.caret(&node, text)?;
+    Some((
+        Editor {
+            target,
+            node,
+            caret,
+        },
+        frame,
+    ))
+}
+
+pub fn editor_at_stop() -> Option<Editor> {
+    let at = Accessibility::connect(300)?;
+    editor(&at, "").map(|(field, _)| field)
+}
+
+pub fn insert(text: &str, session: &str, expected: &Editor) -> Result<()> {
+    if text.trim().is_empty()
+        || text.len() > 1024 * 1024
+        || text.contains('\0')
+        || system::active_session().as_deref() != Some(session)
+    {
         return Err(MANUAL.into());
     }
-    let node = at.editor(&frame).ok_or(MANUAL)?;
-    let (offset, before) = at.caret(&node, text).ok_or(MANUAL)?;
+    let at = Accessibility::connect(900).ok_or(MANUAL)?;
+    let (current, frame) = editor(&at, text).ok_or(MANUAL)?;
+    if &current != expected {
+        return Err(MANUAL.into());
+    }
+    let Editor {
+        target,
+        node,
+        caret: (offset, before),
+    } = current;
+    let pid = target.pid;
+    let filter = hyprland().then_some(pid);
     let after = before
         .checked_add(text.chars().count() as i32)
         .ok_or(MANUAL)?;
-    if system::active_session().as_ref() != Some(&session)
+    if system::active_session().as_deref() != Some(session)
         || at.active(filter).as_ref() != Some(&(pid, frame))
         || (filter.is_some() && hypr::focus().as_ref() != Some(&target))
         || at.caret(&node, text) != Some((offset, before))

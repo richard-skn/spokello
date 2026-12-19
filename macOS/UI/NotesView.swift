@@ -9,6 +9,9 @@ private struct NoteBrowser: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject var session: NoteSession
     @UIState private var query = ""
+    @UIState private var oldest = false
+    @UIState private var month: String?
+    @UIState private var months: [LocalItem] = []
     @UIState private var scope: String?  // nil = all, empty = inbox
     @UIState private var items: [LocalItem] = []
     @UIState private var more = false
@@ -21,27 +24,15 @@ private struct NoteBrowser: View {
     @FocusState private var titleFocused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            HStack(spacing: 12) {
-                PageTitle("Notizen")
-                Button(action: newNote) {
-                    Label("Neue Notiz", systemImage: "square.and.pencil")
-                }
-                .buttonStyle(PrimaryButton())
-                .keyboardShortcut("n")
-                .fixedSize()
-            }
-            GeometryReader { size in
-                HStack(spacing: 0) {
-                    sidebar.frame(width: min(275, max(198, size.size.width * 0.31)))
-                    Rectangle().fill(Color.edge).frame(width: 1).accessibilityHidden(true)
-                    editor.frame(maxWidth: .infinity)
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
-                .panelSurface()
+        GeometryReader { size in
+            HStack(spacing: 0) {
+                sidebar
+                    .frame(width: min(313, max(218, size.size.width * 0.34)))
+                Divider()
+                editor.frame(maxWidth: .infinity).background(Color.surface)
             }
         }
-        .padding(.horizontal, 28).padding(.top, 7).padding(.bottom, 28)
+        .padding(.top, 7)
         .onAppear {
             session.didSave = { [weak model = model] in
                 guard let model else { return }
@@ -61,7 +52,15 @@ private struct NoteBrowser: View {
         .onChange(of: model.noteToOpen) { _, _ in handleRequest() }
         .onChange(of: model.projectsRequested) { _, _ in handleRequest() }
         .onReceive(model.$notes) { rows in if started { refresh(rows: rows) } }
+        .onChange(of: oldest) { _, _ in refresh() }
+        .onChange(of: month) { _, next in
+            refresh()
+            if next != nil, !items.contains(where: { $0.id == session.note?.id }) {
+                session.open(items.first?.id)
+            }
+        }
         .onChange(of: scope) { _, next in
+            month = nil
             refresh()
             if let next, next != (session.projectID ?? "") {
                 session.open(items.first?.id, project: next.isEmpty ? nil : next)
@@ -107,6 +106,7 @@ private struct NoteBrowser: View {
         let project = scope.flatMap { $0.isEmpty ? nil : $0 }
         guard session.open(nil, project: project) else { return }
         query = ""
+        month = nil
         titleFocused = true
     }
 
@@ -122,6 +122,7 @@ private struct NoteBrowser: View {
             model.noteToOpen = nil
             if session.open(id) {
                 query = ""
+                month = nil
                 scope = nil
             }
             return true
@@ -135,16 +136,20 @@ private struct NoteBrowser: View {
     }
 
     private func refresh(extend: Bool = false, rows: [LocalItem]? = nil) {
-        if !extend, query.isEmpty, scope == nil, model.noteFilter.isEmpty {
-            items = rows ?? model.notes
-            more = model.notesHaveMore
-            listError = nil
-            return
-        }
         let offset = extend ? items.count : 0
-        var fields: Fields = ["query": query, "limit": 81, "offset": offset]
+        var fields: Fields = ["query": query, "oldest": oldest, "limit": 81, "offset": offset]
         if let scope { fields["projectId"] = scope.isEmpty ? NSNull() as Any : scope }
         do {
+            if !extend {
+                months = try Core.list("noteMonths", fields)
+                if query.isEmpty, scope == nil, month == nil, !oldest, model.noteFilter.isEmpty {
+                    items = rows ?? model.notes
+                    more = model.notesHaveMore
+                    listError = nil
+                    return
+                }
+            }
+            if let month { fields["month"] = month }
             let results = try Core.list("notes", fields)
             more = results.count > 80
             items = (extend ? items : []) + results.prefix(80)
@@ -158,8 +163,14 @@ private struct NoteBrowser: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SearchBox(hint: "Notizen suchen", text: $query)
-                .padding(.horizontal, 12).padding(.top, 14).padding(.bottom, 9)
+            HStack(spacing: 9) {
+                SearchBox(hint: "Notizen suchen", text: $query)
+                Button(action: newNote) {
+                    Image(systemName: "square.and.pencil").font(.system(size: 16))
+                        .frame(width: 26, height: 30)
+                }.buttonStyle(.borderless).keyboardShortcut("n")
+                    .accessibilityLabel("Neue Notiz").help("Neue Notiz · ⌘N")
+            }.padding(.horizontal, 14).padding(.bottom, 9)
             HStack(spacing: 6) {
                 Menu {
                     Picker(
@@ -183,15 +194,31 @@ private struct NoteBrowser: View {
                 .menuStyle(.borderlessButton).menuIndicator(.hidden)
                 .accessibilityLabel("Projektfilter").accessibilityValue(filterName)
                 .help("Notizen nach Projekt filtern")
-                Button {
-                    if session.flush() { manageProjects = true }
+                Menu {
+                    SortChoices(oldest: $oldest)
+                    Divider()
+                    Button("Alle Monate") { month = nil }
+                    ForEach(months) { item in
+                        Button(item.monthLabel) { if session.flush() { month = item.id } }
+                    }
                 } label: {
-                    Image(systemName: "folder.badge.gearshape").frame(width: 28, height: 28)
-                }
-                .buttonStyle(.borderless).accessibilityLabel("Projekte verwalten")
-                .help("Projekte verwalten")
+                    Image(systemName: "arrow.up.arrow.down").frame(width: 26, height: 28)
+                }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .accessibilityLabel("Notizen sortieren und Monat wählen").help("Sortierung und Monat")
             }
             .tint(Color.supportingText).padding(.horizontal, 12).padding(.bottom, 9)
+            if let month {
+                HStack {
+                    Text(months.first(where: { $0.id == month })?.monthLabel ?? month)
+                    Spacer()
+                    Button {
+                        self.month = nil
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                    }
+                    .buttonStyle(.plain).accessibilityLabel("Monatsfilter entfernen")
+                }.font(.callout).padding(.horizontal, 14).padding(.bottom, 7)
+            }
             Divider()
             if let listError {
                 Text(listError).font(.callout).foregroundStyle(.secondary).padding()
@@ -201,14 +228,12 @@ private struct NoteBrowser: View {
                 VStack(spacing: 9) {
                     Image(systemName: query.isEmpty ? "tray" : "magnifyingglass").font(.title2)
                     Text(query.isEmpty ? "Keine Notizen" : "Keine Treffer").font(.headline)
-                    if !query.isEmpty || scope != nil {
+                    if !query.isEmpty || scope != nil || month != nil {
                         Button("Alle anzeigen") {
                             query = ""
                             scope = nil
+                            month = nil
                         }.buttonStyle(TextAction())
-                    } else {
-                        Text("Deine erste Notiz erscheint hier, sobald du schreibst.")
-                            .font(.callout).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .foregroundStyle(Color.supportingText).multilineTextAlignment(.center)
@@ -218,7 +243,6 @@ private struct NoteBrowser: View {
             }
         }
         .frame(maxHeight: .infinity)
-        .background(Color.page.opacity(0.7))
     }
 
     private var filterName: String {
@@ -233,7 +257,12 @@ private struct NoteBrowser: View {
                 if let id, id != session.note?.id { session.open(id) }
             })
         return List(selection: selection) {
-            ForEach(items) { item in
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                if month == nil && (index == 0 || item.monthKey != items[index - 1].monthKey) {
+                    Text(item.monthLabel).font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color.supportingText).padding(.top, 9)
+                        .accessibilityAddTraits(.isHeader).selectionDisabled().listRowSeparator(.hidden)
+                }
                 VStack(alignment: .leading, spacing: 5) {
                     Text(item.title).font(.system(size: 13.5, weight: .semibold))
                     HStack(spacing: 5) {
@@ -311,14 +340,17 @@ private struct NoteBrowser: View {
             .font(.system(size: 12)).foregroundStyle(Color.supportingText).lineLimit(1)
             Divider()
             HStack(spacing: 10) {
-                ForEach([NoteAction.summary, .prompt], id: \.rawValue) { action in
+                ForEach(
+                    model.prefs.textChoice(for: .note).isEmpty ? [NoteAction.summary] : [.summary, .prompt],
+                    id: \.rawValue
+                ) { action in
                     Button {
                         request = session.prepare(action)
                     } label: {
                         Label(action.label, systemImage: action.symbol)
                             .lineLimit(1).frame(maxWidth: .infinity)
                     }
-                    .accessibilityHint("Zeigt vor dem Senden den ausgewählten Text oder die ganze Notiz.")
+                    .accessibilityHint("Zeigt den ausgewählten Text oder die ganze Notiz zur Prüfung.")
                 }
             }
             .buttonStyle(SecondaryButton())
@@ -364,15 +396,6 @@ private struct NoteBrowser: View {
             }
             .accessibilityLabel("Text kopieren").help("Text oder Auswahl kopieren")
             .disabled(!hasPassage)
-            Button {
-                if let text = session.passage {
-                    model.queueDraft(text, allowsNote: false, project: session.projectID)
-                }
-            } label: {
-                Image(systemName: "text.cursor").frame(width: 28, height: 28)
-            }
-            .accessibilityLabel("Zielfeld auswählen").help("Text oder Auswahl in ein Feld einfügen")
-            .disabled(!hasPassage || model.busy)
             Button {
                 confirmDelete = true
             } label: {
@@ -501,6 +524,9 @@ private struct NoteProposal: View {
     @Environment(\.dismiss) private var dismiss
     let request: NoteRequest
     @UIState private var result = ""
+    private var textID: String { model.prefs.textChoice(for: .note) }
+    private var local: Bool { textID.isEmpty && request.action == .summary }
+    private var service: String { SpeechCatalog.name(SpeechCatalog.provider(textID)) }
     @UIState private var preview = false
     @UIState private var issue: String?
     @UIState private var pending = false
@@ -530,13 +556,17 @@ private struct NoteProposal: View {
                 }
                 .frame(height: 200)
                 .panelSurface(radius: 12)
-                if model.canEditText && !model.isolated {
+                if local {
+                    HelpLine("Auf diesem Mac werden Sätze und mögliche Aufgaben aus dem Text ausgewählt.")
+                } else if model.privateMode {
+                    HelpLine("Im Privatmodus bleibt die Notiz auf diesem Mac.")
+                } else if model.canEditText && !model.isolated {
                     HelpLine(
-                        "Nur der angezeigte Text geht an OpenAI (\(model.prefs.textModel)). Dafür können API-Kosten entstehen."
+                        "Nur der angezeigte Text geht an \(service) (\(SpeechCatalog.title(textID))). Dafür können API-Kosten entstehen."
                     )
                 } else {
                     HelpLine(
-                        "Für die Textbearbeitung brauchst du einen OpenAI-Schlüssel. Wähle OpenAI unter „Anbieter“ oder aktiviere dort die Textbearbeitung mit OpenAI."
+                        "Wähle unter „Audio & Sprache“ für Notizen ein Textmodell mit verbundenem Anbieter."
                     )
                 }
             }
@@ -556,9 +586,10 @@ private struct NoteProposal: View {
                     }.disabled(result.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 } else if pending {
                     ProgressView().controlSize(.small)
-                    Text("OpenAI verarbeitet den Text …").foregroundStyle(.secondary)
+                    Text(local ? "Stichpunkte werden erstellt …" : "\(service) verarbeitet den Text …")
+                        .foregroundStyle(.secondary)
                 } else {
-                    Button("An OpenAI senden", action: submit)
+                    Button(local ? "Stichpunkte erstellen" : "An \(service) senden", action: submit)
                         .buttonStyle(PrimaryButton()).disabled(!canSubmit)
                 }
             }
@@ -570,22 +601,29 @@ private struct NoteProposal: View {
     }
 
     private var canSubmit: Bool {
-        model.canEditText && !model.isolated && !model.keyBusy && !model.transformBusy && !model.isLocked
+        (local || (model.canEditText && !model.isolated && !model.privateMode)) && !model.keyBusy
+            && !model.transformBusy && !model.isLocked
             && !model.closing && !model.busy
     }
 
     private func submit() {
         guard canSubmit, !preview, !pending else { return }
-        let fields = request.payload(model: model.prefs.textModel)
+        let input = local ? request.input : nil
+        let fields = request.payload(model: textID)
         issue = nil
         model.transformBusy = true
         pending = true
         DispatchQueue.global(qos: .userInitiated).async {
             let response = Result {
+                if let input {
+                    let result = MeetingReport.local(input)
+                    guard !result.isEmpty else { throw AppError("Keine Stichpunkte gefunden.") }
+                    return result.text
+                }
                 guard let value = try Core.call("transform", fields) as? String,
                     !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 else {
-                    throw AppError("OpenAI hat keinen Text zurückgegeben.")
+                    throw AppError("Der Anbieter hat keinen Text zurückgegeben.")
                 }
                 return value
             }

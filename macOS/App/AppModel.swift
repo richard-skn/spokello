@@ -4,6 +4,12 @@ import Carbon.HIToolbox
 import ServiceManagement
 import SwiftUI
 
+struct RetryText: Identifiable {
+    let id = UUID()
+    let text: String
+    let warning: String
+}
+
 struct Notice: Identifiable {
     let id = UUID()
     let text: String
@@ -20,6 +26,12 @@ final class AppModel: NSObject, ObservableObject {
         didSet {
             if !isolated { prefs.store() }
             if oldValue.appearance != prefs.appearance { applyAppearance() }
+            if oldValue.microphone != prefs.microphone || oldValue.excluded != prefs.excluded
+                || oldValue.meetingApps != prefs.meetingApps
+            {
+                if meeting.armedFor != nil { meeting.removeSource() }
+                meeting.suggestion = nil
+            }
             if oldValue.detectsMeetings != prefs.detectsMeetings || oldValue.excluded != prefs.excluded
                 || oldValue.complete != prefs.complete || oldValue.meetingApps != prefs.meetingApps
             {
@@ -37,21 +49,21 @@ final class AppModel: NSObject, ObservableObject {
             {
                 clearProbe()
             }
-            if oldValue.correctWithOpenAI && !prefs.correctWithOpenAI {
+            if oldValue.useContext && !prefs.useContext {
+                projectLinks.removeAll()
                 lastContext = nil
+            }
+            let routesChanged = SpeechUse.allCases.contains {
+                oldValue[$0].speech != prefs[$0].speech || oldValue.textChoice(for: $0) != prefs.textChoice(for: $0)
             }
             let providerChanged = oldValue.provider != prefs.provider
             if providerChanged {
-                keyPresent = false
                 keyFieldID = UUID()
                 keyProblem = false
             }
-            if providerChanged || oldValue.allowOpenAIText != prefs.allowOpenAIText
+            if routesChanged || providerChanged || oldValue.allowOpenAIText != prefs.allowOpenAIText
                 || (prefs.isLocal && oldValue.model != prefs.model)
             {
-                extraKeyPresent = false
-                local.verified = nil
-                if prefs.batchModel == local.awaitingActivation { local.awaitingActivation = nil }
                 refreshKeyStatus()
                 refreshMenu()
             }
@@ -75,13 +87,30 @@ final class AppModel: NSObject, ObservableObject {
     }
     @Published var startupError = ""
     @Published var notice: Notice?
-    @Published var keyPresent = false
-    @Published var extraKeyPresent = false
-    var textProcessingEnabled: Bool { prefs.supportsLive || (prefs.allowOpenAIText && extraKeyPresent) }
-    var correctDictations: Bool { prefs.correctWithOpenAI && textProcessingEnabled }
-    var canEditText: Bool { prefs.supportsLive ? keyPresent : textProcessingEnabled }
+    @Published var storedProviders = Set<String>()
+    @Published var keyProvider = ""
+    func connected(_ provider: String) -> Bool { storedProviders.contains(provider) }
+    var correctDictations: Bool { correctionModel(for: .dictation) != nil }
+    func correctionModel(for use: SpeechUse) -> String? {
+        guard use != .meeting, !prefs.forUse(use).isLocal else { return nil }
+        // A note's manual summary setting is not consent to upload every note automatically.
+        if use == .note && (prefs[.note].speech != nil || prefs[.note].text != nil) { return nil }
+        let id = prefs.textChoice(for: .dictation)
+        guard !id.isEmpty, connected(SpeechCatalog.provider(id)) else { return nil }
+        return id
+    }
+    func canUseText(_ use: SpeechUse) -> Bool {
+        let id = prefs.textChoice(for: use)
+        return !id.isEmpty && connected(SpeechCatalog.provider(id))
+    }
+    var canEditText: Bool { canUseText(.note) }
     @Published var local = LocalModelState()
-    var speechReady: Bool { prefs.isLocal ? local.verified == prefs.batchModel : keyPresent }
+    var speechReady: Bool { speechReady(for: .dictation) }
+    func speechReady(for use: SpeechUse) -> Bool {
+        let route = prefs.forUse(use)
+        if route.isLocal { return local.ready(route.batchModel) }
+        return connected(route.provider)
+    }
     let meeting = MeetingSession()
     let meetingDetection = MeetingDetection()
     @Published var keyBusy = false
@@ -90,6 +119,7 @@ final class AppModel: NSObject, ObservableObject {
     @Published var keyProblem = false
     @Published var keyFieldID = UUID()
     @Published var granted = false
+    @Published var inputAccess = false
     @Published var micPermission = AVAuthorizationStatus.notDetermined
     @Published var autostart = SMAppService.Status.notRegistered
     @Published var devices: [MacMicrophone.Device] = []
@@ -117,6 +147,7 @@ final class AppModel: NSObject, ObservableObject {
         }
     }
     @Published var stats: Fields = [:]
+    @Published var retryResult: RetryText?
     @Published var history: [LocalItem] = []
     @Published var latest: [LocalItem] = []
     @Published var notes: [LocalItem] = []
@@ -139,7 +170,12 @@ final class AppModel: NSObject, ObservableObject {
     @Published var noteFilter = ""
     @Published var knowledgeFilter = ""
     @Published var knowledgeScope = "*"
-    @Published var historyLimit = 75
+    @Published var historyMonths: [LocalItem] = []
+    @Published var historyArchived = false
+    @Published var historyOldest = false
+    static let historyPageSize = 75
+    @Published var historyOffset = 0
+    private var historyLimit = AppModel.historyPageSize
     @Published var noteLimit = 100
     @Published var knowledgeLimit = 100
     @Published var historyHasMore = false
@@ -222,6 +258,10 @@ final class AppModel: NSObject, ObservableObject {
             startupError = error.localizedDescription
             return
         }
+        meeting.onTranscribed = { [weak self] text, plan in
+            guard let self, plan == MeetingPlan(self.prefs) else { return }
+            self.meeting.analysis.analyze(text, using: plan.automaticText, model: self)
+        }
         meeting.onStateChange = { [weak self] in
             self?.overlay.dismissMeetingHint()
             self?.objectWillChange.send()
@@ -288,6 +328,11 @@ final class AppModel: NSObject, ObservableObject {
     func refreshPermissions() {
         guard !isolated, !closing, !isLocked else { return }
         applyPermissions(microphone: MacMicrophone.permission, insertion: MacTextTarget.trusted)
+        let input = CGPreflightListenEventAccess()
+        if inputAccess != input {
+            inputAccess = input
+            if !busy && editingKey == nil && !isolated { installKeys() }
+        }
     }
 
     func applyPermissions(microphone permission: AVAuthorizationStatus, insertion: Bool) {
@@ -456,13 +501,13 @@ final class AppModel: NSObject, ObservableObject {
         if let firstError { throw firstError }
     }
 
-    private func items(_ name: String, limit: Int, filter: Fields) throws -> [LocalItem] {
+    private func items(_ name: String, limit: Int, filter: Fields, offset: Int = 0) throws -> [LocalItem] {
         var result: [LocalItem] = []
         while result.count <= limit {
             var payload = filter
             let count = min(500, limit + 1 - result.count)
             payload["limit"] = count
-            payload["offset"] = result.count
+            payload["offset"] = offset + result.count
             let page = try Core.list(name, payload)
             result.append(contentsOf: page)
             if page.count < count { break }
@@ -471,8 +516,12 @@ final class AppModel: NSObject, ObservableObject {
     }
 
     private func clearHistoryRows() {
+        retryResult = nil
         loadedHistoryFilter = ""
         history = []
+        historyMonths = []
+        historyOffset = 0
+        historyLimit = Self.historyPageSize
         latest = []
         historyHasMore = false
     }
@@ -492,14 +541,37 @@ final class AppModel: NSObject, ObservableObject {
         try reloadHistory()
         latest = []
         if !privateMode {
-            latest = historyFilter.isEmpty ? Array(history.prefix(3)) : try Core.list("history", ["limit": 3])
+            latest = try Core.list("history", ["limit": 3, "favoritesFirst": false])
         }
+    }
+
+    func showHistory(offset: Int = 0, more: Bool = false) throws {
+        let size = Self.historyPageSize
+        if more {
+            guard historyHasMore, !historySearchPending else { return }
+            // Keep a previous page as a scroll anchor. Re-read this bounded window
+            // together so expired or edited entries cannot linger in older pages.
+            if historyLimit >= size * 2 {
+                historyOffset += size
+            } else {
+                historyLimit += size
+            }
+        } else {
+            historyOffset = max(0, offset)
+            historyLimit = size
+        }
+        try reloadHistory()
     }
 
     func reloadHistory() throws {
         guard windowRows != .released else { return }
         do {
-            let items = try items("history", limit: historyLimit, filter: ["query": historyFilter])
+            let filter: Fields = ["query": historyFilter, "archived": historyArchived, "oldest": historyOldest]
+            if selected == .history {
+                historyMonths = try Core.list("historyMonths", filter)
+                if historyOffset >= historyMonths.reduce(0, { $0 + $1.value.int("count") }) { historyOffset = 0 }
+            }
+            let items = try items("history", limit: historyLimit, filter: filter, offset: historyOffset)
             loadedHistoryFilter = historyFilter
             historyHasMore = items.count > historyLimit
             history = Array(items.prefix(historyLimit))
@@ -565,12 +637,10 @@ final class AppModel: NSObject, ObservableObject {
             // Keep the committed privacy settings even when a later read fails.
             if op == "setSettings", let updated = result as? Fields {
                 settings = updated
-                if fields["historyDays"] != nil { limitHistoryDrafts(keepingDays: settings.int("historyDays")) }
             }
             if op == "clearText" || op == "clearHistory" {
                 observing?.stopObserving()
                 observing = nil
-                limitHistoryDrafts(keepingDays: 0)
             }
         } catch {
             showError(error)
@@ -612,12 +682,12 @@ final class AppModel: NSObject, ObservableObject {
         projects.first { $0.id == id }?.name ?? "Ohne Projekt"
     }
 
-    func copy(_ text: String) {
+    func copy(_ text: String, silently: Bool = false) {
         guard !text.isEmpty, !isLocked, !closing, !isolated else { return }
         let board = NSPasteboard.general
         board.clearContents()
         if board.setString(text, forType: .string) {
-            report("Text kopiert.")
+            if !silently { report("Text kopiert.") }
         } else {
             report("Kopieren fehlgeschlagen.", error: true)
         }
@@ -661,6 +731,7 @@ final class AppModel: NSObject, ObservableObject {
     }
 
     func suspend() {
+        retryResult = nil
         meetingDetection.stop()
         meeting.discard()
         if closing { stopDownload() }

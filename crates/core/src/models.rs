@@ -85,6 +85,118 @@ pub const LOCAL_MODELS: &[Model] = &[
         file: "ggml-large-v3-turbo-q5_0.bin",
         sha: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
     },
+    Model {
+        id: "local/large-v3",
+        name: "Whisper Large v3",
+        bytes: 1_081_140_203,
+        file: "ggml-large-v3-q5_0.bin",
+        sha: "d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1",
+    },
+    Model {
+        id: "local/base-q8",
+        name: "Whisper Base · Q8",
+        bytes: 81_768_585,
+        file: "ggml-base-q8_0.bin",
+        sha: "c577b9a86e7e048a0b7eada054f4dd79a56bbfa911fbdacf900ac5b567cbb7d9",
+    },
+    Model {
+        id: "local/base-f16",
+        name: "Whisper Base · F16",
+        bytes: 147_951_465,
+        file: "ggml-base.bin",
+        sha: "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe",
+    },
+    Model {
+        id: "local/large-v1-f16",
+        name: "Whisper Large v1 · F16",
+        bytes: 3_094_623_691,
+        file: "ggml-large-v1.bin",
+        sha: "7d99f41a10525d0206bddadd86760181fa920438b6b33237e3118ff6c83bb53d",
+    },
+    Model {
+        id: "local/large-v2",
+        name: "Whisper Large v2",
+        bytes: 1_080_732_091,
+        file: "ggml-large-v2-q5_0.bin",
+        sha: "3a214837221e4530dbc1fe8d734f302af393eb30bd0ed046042ebf4baf70f6f2",
+    },
+    Model {
+        id: "local/large-v2-q8",
+        name: "Whisper Large v2 · Q8",
+        bytes: 1_656_129_691,
+        file: "ggml-large-v2-q8_0.bin",
+        sha: "fef54e6d898246a65c8285bfa83bd1807e27fadf54d5d4e81754c47634737e8c",
+    },
+    Model {
+        id: "local/large-v2-f16",
+        name: "Whisper Large v2 · F16",
+        bytes: 3_094_623_691,
+        file: "ggml-large-v2.bin",
+        sha: "9a423fe4d40c82774b6af34115b8b935f34152246eb19e80e376071d3f999487",
+    },
+    Model {
+        id: "local/turbo-q8",
+        name: "Whisper Large v3 Turbo · Q8",
+        bytes: 874_188_075,
+        file: "ggml-large-v3-turbo-q8_0.bin",
+        sha: "317eb69c11673c9de1e1f0d459b253999804ec71ac4c23c17ecf5fbe24e259a1",
+    },
+    Model {
+        id: "local/turbo-f16",
+        name: "Whisper Large v3 Turbo · F16",
+        bytes: 1_624_555_275,
+        file: "ggml-large-v3-turbo.bin",
+        sha: "1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69",
+    },
+    Model {
+        id: "local/large-v3-f16",
+        name: "Whisper Large v3 · F16",
+        bytes: 3_095_033_483,
+        file: "ggml-large-v3.bin",
+        sha: "64d182b440b98d5203c4f9bd541544d84c605196c4f7b845dfa11fb23594d1e2",
+    },
+    Model {
+        id: "local/medium-q8",
+        name: "Whisper Medium · Q8",
+        bytes: 823_369_779,
+        file: "ggml-medium-q8_0.bin",
+        sha: "42a1ffcbe4167d224232443396968db4d02d4e8e87e213d3ee2e03095dea6502",
+    },
+    Model {
+        id: "local/medium-f16",
+        name: "Whisper Medium · F16",
+        bytes: 1_533_763_059,
+        file: "ggml-medium.bin",
+        sha: "6c14d5adee5f86394037b4e4e8b59f1673b6cee10e3cf0b11bbdbee79c156208",
+    },
+    Model {
+        id: "local/small-q8",
+        name: "Whisper Small · Q8",
+        bytes: 264_464_607,
+        file: "ggml-small-q8_0.bin",
+        sha: "49c8fb02b65e6049d5fa6c04f81f53b867b5ec9540406812c643f177317f779f",
+    },
+    Model {
+        id: "local/small-f16",
+        name: "Whisper Small · F16",
+        bytes: 487_601_967,
+        file: "ggml-small.bin",
+        sha: "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b",
+    },
+    Model {
+        id: "local/tiny-q8",
+        name: "Whisper Tiny · Q8",
+        bytes: 43_537_433,
+        file: "ggml-tiny-q8_0.bin",
+        sha: "c2085835d3f50733e2ff6e4b41ae8a2b8d8110461e18821b09a15c40c42d1cca",
+    },
+    Model {
+        id: "local/tiny-f16",
+        name: "Whisper Tiny · F16",
+        bytes: 77_691_713,
+        file: "ggml-tiny.bin",
+        sha: "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21",
+    },
 ];
 
 pub fn find(id: &str) -> Result<&'static Model> {
@@ -92,6 +204,94 @@ pub fn find(id: &str) -> Result<&'static Model> {
         .iter()
         .find(|m| m.id == id)
         .ok_or_else(|| INVALID.into())
+}
+
+const SEARCH_FAILED: &str =
+    "Hugging Face ist gerade nicht erreichbar. Die geprüften Modelle bleiben verfügbar.";
+
+fn search_url(query: &str) -> Result<Url> {
+    let query = query.trim();
+    if !(2..=80).contains(&query.len())
+        || whisperless_credentials::sensitive(query)
+        || query
+            .split([' ', '/', '.'])
+            .any(|token| whisperless_credentials::classify(token).is_some())
+        || !query
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b" ._/-".contains(&b))
+    {
+        return Err("Gib nur einen Modellnamen ein, zum Beispiel whisper-small.".into());
+    }
+    let mut url = Url::parse("https://huggingface.co/api/models").map_err(|_| SEARCH_FAILED)?;
+    url.query_pairs_mut()
+        .append_pair("search", query)
+        .append_pair("filter", "automatic-speech-recognition")
+        .append_pair("sort", "downloads")
+        .append_pair("direction", "-1")
+        .append_pair("limit", "12")
+        // Ask for only the fields used to approve public speech model cards.
+        .append_pair("expand", "pipeline_tag")
+        .append_pair("expand", "private");
+    Ok(url)
+}
+
+// Public search results may link to model cards, never supply file paths or download URLs.
+fn search_results(data: &[u8]) -> Result<Value> {
+    let rows: Vec<Value> = serde_json::from_slice(data).map_err(|_| SEARCH_FAILED)?;
+    let mut results = Vec::new();
+    for item in rows.into_iter().take(12) {
+        let Some(id) = item["id"].as_str() else {
+            continue;
+        };
+        if item["private"] != false
+            || item["pipeline_tag"] != "automatic-speech-recognition"
+            || id.len() > 160
+            || id.matches('/').count() != 1
+            || id.contains("..")
+            || !id.split('/').all(|part| {
+                part.as_bytes()
+                    .first()
+                    .is_some_and(u8::is_ascii_alphanumeric)
+                    && part
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"-._".contains(&b))
+            })
+        {
+            continue;
+        }
+        if !results.iter().any(|r: &Value| r["id"] == id) {
+            results.push(json!({"id":id}));
+        }
+    }
+    Ok(Value::Array(results))
+}
+
+pub fn search(query: &str) -> Result<Value> {
+    let url = search_url(query)?;
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|_| SEARCH_FAILED)?
+        .block_on(async {
+            let client = Client::builder()
+                .https_only(true)
+                .redirect(Policy::none())
+                .timeout(Duration::from_secs(12))
+                .build()
+                .map_err(|_| SEARCH_FAILED)?;
+            let mut response = client.get(url).send().await.map_err(|_| SEARCH_FAILED)?;
+            if response.status() != reqwest::StatusCode::OK {
+                return Err(SEARCH_FAILED.into());
+            }
+            let mut body = Vec::new();
+            while let Some(chunk) = response.chunk().await.map_err(|_| SEARCH_FAILED)? {
+                if body.len() + chunk.len() > 64 * 1024 {
+                    return Err(SEARCH_FAILED.into());
+                }
+                body.extend_from_slice(&chunk);
+            }
+            search_results(&body)
+        })
 }
 
 fn permitted(url: &Url) -> bool {

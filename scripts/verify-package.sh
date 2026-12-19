@@ -34,8 +34,14 @@ if [[ $mode == --local || $mode == --local-repack ]]; then
     # Local checks never certify a clean commit or a version tag.
     [[ $(awk -F'"' '/^version[[:space:]]*=/ {print $2; exit}' crates/core/Cargo.toml) == "$version" ]] ||
         stop 'Die lokale App passt nicht zur Projektversion.'
-    revision+=' (mit lokalen Änderungen)'
+    stamp=$(/usr/bin/python3 -I scripts/mac-build-id.py)
     printf '%s\n' 'Lokale Paketprüfung. Der Build enthält unveröffentlichte Änderungen.'
+elif [[ $mode == --repack && $(sed -n '2p' "$app/Contents/Resources/Build.txt") == "Commit $revision" ]]; then
+    stamp="Commit $revision"
+else
+    [[ $(git rev-parse --verify HEAD) == "$revision" && -z $(git --no-optional-locks status --porcelain) ]] ||
+        stop 'Ein sauberer Quellstand ist erforderlich. Für lokale Pakete gibt es --local.'
+    stamp=$(/usr/bin/python3 -I scripts/mac-build-id.py)
 fi
 image="$out/$name"
 for file in "$image" "$image.sha256" "$image.build.txt"; do
@@ -45,7 +51,7 @@ expected=$(cd "$out" && shasum -a 256 "$name")
 [[ "$expected" == "$(cat "$image.sha256")" ]] || stop 'Prüfsumme stimmt nicht.'
 cmp -s "$image.build.txt" "$app/Contents/Resources/Build.txt" || stop 'Die Builddaten weichen ab.'
 [[ $(head -n 1 "$image.build.txt") == "Whisperless $version (release)" &&
-   $(sed -n '2p' "$image.build.txt") == "Commit $revision" ]] || stop 'Die App stammt nicht aus dem erwarteten Git-Stand.'
+   $(sed -n '2p' "$image.build.txt") == "$stamp" ]] || stop 'Die App stammt nicht aus dem erwarteten Git-Stand.'
 hdiutil verify -quiet "$image"
 
 zip="Whisperless-$version-Installer.zip"

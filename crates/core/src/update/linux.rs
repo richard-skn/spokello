@@ -5,10 +5,7 @@ mod package;
 use super::{
     Asset, Cache, INVALID, MAX_PACKAGE, MAX_RECORD, Manifest, Platform, Result, STORAGE, cache,
 };
-use p256::{
-    ecdsa::VerifyingKey,
-    elliptic_curve::rand_core::{OsRng, RngCore},
-};
+use p256::ecdsa::VerifyingKey;
 use serde::Deserialize;
 use serde_json::Value;
 #[cfg(target_os = "linux")]
@@ -238,7 +235,7 @@ pub(super) fn receive(
     signed.valid_now()?;
     let asset = &signed.asset;
     let mut random = [0; 16];
-    OsRng.try_fill_bytes(&mut random).map_err(|_| STORAGE)?;
+    getrandom::fill(&mut random).map_err(|_| STORAGE)?;
     let folder = root.join(format!(".whisperless-{:032x}", u128::from_le_bytes(random)));
     DirBuilder::new()
         .mode(0o700)

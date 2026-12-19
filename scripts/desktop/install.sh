@@ -7,7 +7,7 @@ stop() { printf 'Whisperless: %s\n' "$1" >&2; exit 1; }
 
 [[ $# == 0 || ( $# == 1 && $1 == --github ) ]] || stop 'Aufruf: bash install.sh [--github]'
 [[ $EUID != 0 && $HOME == /* && $HOME != / ]] || stop 'Bitte ohne sudo im eigenen Benutzerkonto ausführen.'
-version=0.1.0-alpha.8
+version=0.1.0-alpha.9
 system=$(uname -sm)
 case "$system" in
     'Linux x86_64')
@@ -18,15 +18,15 @@ case "$system" in
         case "$id:$release" in
             arch:*|omarchy:*)
                 file="whisperless-${version/-/}-1-x86_64.pkg.tar.zst"
-                sha=0ffed0b664faa553271f388d94db672b3349e8df6968a8a981ff5f44aeb5aab3
+                sha=03a0bef02da623ebdd5ffc254973b35937b69ba0512c60a3b794300043cb4028
                 manager=(pacman -U --needed) ;;
             debian:13)
                 file="whisperless_${version}-1_amd64.deb"
-                sha=cf18e71ba6ef20d19a6c679d7a8827daccffd077d1d520a21b43dff837765ba6
+                sha=d833cfb87748007550498efe8fa1e835a3b8408deec7c841e9431f50da962350
                 manager=(apt install) ;;
             fedora:44)
                 file="whisperless-$version-1.x86_64.rpm"
-                sha=381c6dba0c8e0cfad6d4a835d759787277e9f68a87cdd909cb8c55d70c82f834
+                sha=6c6a51eb828c1ad0314d1b6b0b03c383464402d57e0fc1934ac12487fca8f286
                 manager=(dnf install) ;;
             *) stop 'Unterstützt werden Arch/Omarchy, Debian 13 und Fedora 44 auf x86_64.' ;;
         esac
@@ -37,7 +37,7 @@ case "$system" in
     'Darwin arm64')
         [[ $(sw_vers -productVersion | cut -d. -f1) -ge 14 ]] || stop 'macOS 14 oder neuer erforderlich.'
         file="Whisperless-$version-macos-arm64.zip"
-        sha=0c36039591937fb0aeb1d811dd1c81889f3368d29a06cf153693ac2d430ee95c
+        sha=ee820ac5be722beb57b6f73d2ea1d176bbbeda23c3198825e1e5a1e0e0129acf
         hash=(shasum -a 256)
         base="$HOME/Applications"
         [[ ! -L $base ]] || stop 'Der persönliche Programme-Ordner ist ein Link.'

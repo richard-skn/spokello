@@ -62,62 +62,6 @@ struct PressPad<Content: View>: View {
     }
 }
 
-struct PracticeStrip: View {
-    @EnvironmentObject private var model: AppModel
-    @Environment(\.accessibilityReduceMotion) private var reduce
-    private var example: Shortcut {
-        var key = model.prefs.exerciseKey
-        key.customStyle = model.prefs.activeStyle
-        return key
-    }
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 18) {
-                PressPad(
-                    label: "Tastenkürzel ausprobieren",
-                    changed: { pressed in
-                        model.practice(example, down: pressed)
-                    },
-                    accessible: {
-                        model.practice(example, down: true)
-                        model.practice(example, down: false)
-                    }
-                ) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 15, style: .continuous)
-                            .fill(model.practiceActive ? Color.whisperAction : Color.surface)
-                            .shadow(color: .black.opacity(0.06), radius: 2, y: 1)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 15, style: .continuous).stroke(.primary.opacity(0.07)))
-                        SoundSymbol().frame(width: 33, height: 28)
-                            .foregroundStyle(model.practiceActive ? Color.actionLabel : Color.whisper)
-                    }
-                    .frame(width: 64, height: 59)
-                    .scaleEffect(model.practiceActive && !reduce ? 0.94 : 1)
-                    .animation(reduce ? nil : .easeOut(duration: 0.12), value: model.practiceActive)
-                }
-                .help("Hier drücken und die gewählte Bedienart ausprobieren")
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(model.practiceLabel.isEmpty ? "Probiere es hier aus" : model.practiceLabel)
-                        .font(.system(size: 14, weight: .semibold))
-                    Text(model.prefs.activeStyle.hint).foregroundStyle(.secondary).fixedSize(
-                        horizontal: false, vertical: true)
-                    Text("Hier kannst du deine Kürzel testen. Das Mikrofon bleibt aus.").font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
-                if !model.practiceLabel.isEmpty {
-                    Button("Test zurücksetzen") { model.clearPractice() }
-                }
-            }
-        }
-        .padding(.horizontal, 18).padding(.vertical, 15)
-        .background(Color.whisper.opacity(0.055), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.whisper.opacity(0.10)))
-        .disabled(model.busy)
-    }
-}
-
 struct KeyEditor: View {
     @EnvironmentObject private var model: AppModel
     let item: Shortcut
@@ -177,7 +121,7 @@ struct KeyboardList: View {
 
     var body: some View {
         PanelGroup {
-            ForEach(model.prefs.visibleShortcuts.filter { !compact || $0.id < 3 }) { key in
+            ForEach(model.prefs.editableShortcuts.filter { !compact || $0.id < 3 }) { key in
                 if key.id > 0 { FineLine() }
                 VStack(alignment: .leading, spacing: 13) {
                     HStack(spacing: 12) {
@@ -188,13 +132,7 @@ struct KeyboardList: View {
                         } else {
                             MiniIcon(name: key.icon)
                         }
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(key.name).font(.system(size: 13, weight: .semibold))
-                            if !compact {
-                                Text(key.detail(correcting: model.correctDictations)).font(.system(size: 12))
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
+                        Text(key.name).font(.system(size: 13, weight: .semibold))
                         Spacer(minLength: 8)
                         KeyEditor(item: key)
                         if !compact {
@@ -207,17 +145,28 @@ struct KeyboardList: View {
                     if !compact && key.enabled {
                         HStack(spacing: 14) {
                             if key.unified != true {
-                                Picker("Bedienung", selection: field(key, \.customStyle)) {
-                                    Text("Standard · \(model.prefs.style.name)").tag(GestureStyle?.none)
-                                    ForEach(GestureStyle.allCases) { type in Text(type.name).tag(Optional(type)) }
-                                }.frame(maxWidth: .infinity)
+                                SettingMenu(
+                                    "Bedienung", key.customStyle?.name ?? "Standard · \(model.prefs.style.name)",
+                                    width: 176
+                                ) {
+                                    Picker("Bedienung", selection: field(key, \.customStyle)) {
+                                        Text("Standard · \(model.prefs.style.name)").tag(GestureStyle?.none)
+                                        ForEach(GestureStyle.allCases) { type in Text(type.name).tag(Optional(type)) }
+                                    }.pickerStyle(.inline).labelsHidden()
+                                }
                             }
+                            if key.unified != true { Spacer(minLength: 0) }
                             if key.id < 3 {
-                                Picker("Ziel", selection: field(key, \.destination)) {
-                                    ForEach(Destination.allCases) { value in Text(value.name).tag(value) }
-                                }.frame(maxWidth: .infinity)
+                                Text("Ziel").foregroundStyle(Color.supportingText)
+                                    .padding(.leading, key.unified == true ? 46 : 0)
+                                if key.unified == true { Spacer(minLength: 0) }
+                                SettingMenu("Ziel", key.destination.name) {
+                                    Picker("Ziel", selection: field(key, \.destination)) {
+                                        ForEach(Destination.allCases) { value in Text(value.name).tag(value) }
+                                    }.pickerStyle(.inline).labelsHidden()
+                                }
                             }
-                        }.pickerStyle(.menu).disabled(model.busy)
+                        }.disabled(model.busy)
                     }
                 }.padding(.horizontal, 16).padding(.vertical, compact ? 10 : 15)
             }
@@ -229,56 +178,40 @@ struct ShortcutSettings: View {
     @EnvironmentObject private var model: AppModel
     var body: some View {
         PageColumn {
-            PageTitle(
-                "Tastenkürzel",
-                model.prefs.advancedModes
-                    ? "Wähle für jeden Modus eine Taste und ein Ziel."
-                    : "Ein Kürzel für persönliche Nachrichten, längere Texte und KI-Anfragen.")
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text("Standardbedienung").font(.headline)
+                    Spacer()
+                    Toggle("Erweitert", isOn: Binding(get: { model.prefs.advancedModes }, set: model.setAdvanced))
+                        .toggleStyle(.switch).controlSize(.small).disabled(model.busy)
+                }
+                ModeChooser().help(model.prefs.activeStyle.hint)
+                if !model.practiceLabel.isEmpty {
+                    Label(model.practiceLabel, systemImage: model.practiceActive ? "keyboard" : "checkmark.circle")
+                        .foregroundStyle(Color.whisper)
+                }
+            }
             if !model.shortcutError.isEmpty {
                 HStack {
                     Text(model.shortcutError).foregroundStyle(Color.red)
                     Spacer()
-                    Button("Erneut prüfen") { model.installKeys() }
+                    Button("Kürzel aktivieren") { model.installKeys() }
                 }
             }
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Standardbedienung").font(.headline)
-                ModeChooser()
-                PracticeStrip()
-            }
-            VStack(alignment: .leading, spacing: 9) {
-                Text(model.prefs.advancedModes ? "Modi und Ziele" : "Dein Kürzel").font(.headline)
-                KeyboardList()
-                HelpLine(
-                    "Klicke zum Ändern auf die Tasten. Esc bricht eine laufende Aufnahme ab. Einzelne Sondertasten können eine zusätzliche Freigabe benötigen."
-                )
-            }
+            KeyboardList()
             PanelGroup {
-                PreferenceRow(
-                    "Erweitert", "Originalgetreu, Intelligent korrigiert und KI-Prompt getrennt belegen.",
-                    icon: "slider.horizontal.3"
-                ) {
-                    Toggle(
-                        "Getrennte Modi", isOn: Binding(get: { model.prefs.advancedModes }, set: model.setAdvanced)
-                    )
-                    .labelsHidden().toggleStyle(.switch).controlSize(.small).disabled(model.busy)
-                }
-                FineLine()
-                PreferenceRow(
-                    "Diktat bereithalten",
-                    "Wenn ein Feld fehlt, bleibt der Text so lange in der Menüleiste verfügbar."
-                ) {
-                    Picker("Dauer", selection: $model.prefs.timeout) {
-                        Text("30 Sekunden").tag(30)
-                        Text("90 Sekunden").tag(90)
-                        Text("3 Minuten").tag(180)
-                        Text("5 Minuten").tag(300)
-                    }.labelsHidden()
+                PreferenceRow("Diktat bereithalten", icon: "timer") {
+                    let duration = model.prefs.timeout
+                    SettingMenu("Dauer", duration % 60 == 0 ? "\(duration / 60) Minuten" : "\(duration) Sekunden") {
+                        Picker("Dauer", selection: $model.prefs.timeout) {
+                            Text("30 Sekunden").tag(30)
+                            Text("90 Sekunden").tag(90)
+                            Text("3 Minuten").tag(180)
+                            Text("5 Minuten").tag(300)
+                        }.pickerStyle(.inline).labelsHidden()
+                    }
                 }
             }
-            HelpLine(
-                "Whisperless folgt dem aktiven Textfeld und sendet nie selbst ab. Bei unklarem Ziel findest du den Text in der Menüleiste.",
-                icon: "checkmark.shield")
         }
     }
 }

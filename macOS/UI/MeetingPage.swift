@@ -11,6 +11,13 @@ private struct MeetingContent: View {
     @UIState private var confirmation: Confirmation?
     @UIState private var section = Section.notes
     @UIState private var allHighlights = false
+    @UIState private var preparationMode: CaptureChoice?
+    @UIState private var showApps = false
+    @UIState private var writing = false
+    @UIState private var entries: [LocalItem] = []
+    @UIState private var record: LocalItem?
+    @UIState private var limit = 50
+    @UIState private var more = false
 
     private enum Section: String, CaseIterable {
         case notes = "Stichpunkte"
@@ -31,7 +38,8 @@ private struct MeetingContent: View {
         case saveText, discard
         var title: String {
             switch self {
-            case .send(let plan): "Ton an \(plan.provider) senden?"
+            case .send(let plan):
+                plan.automaticText.isEmpty ? "Ton an \(plan.provider) senden?" : "Transkribieren und analysieren?"
             case .saveText: "Bisherigen Text sichern und Ton löschen?"
             case .discard: "Meeting verwerfen?"
             }
@@ -42,7 +50,6 @@ private struct MeetingContent: View {
 
     var body: some View {
         PageColumn {
-            PageTitle("Meetings", "Nimm bis zu 60 Minuten auf und halte Aufgaben und Entscheidungen fest.")
             if model.privateMode {
                 PanelGroup {
                     PreferenceRow("Privatmodus aktiv", "Meetings sind währenddessen ausgeschaltet.", icon: "lock") {
@@ -63,16 +70,30 @@ private struct MeetingContent: View {
                         "Von der gewählten App kam bisher kein hörbarer Ton. Prüfe ihre Audioausgabe.",
                         icon: "speaker.slash")
                 }
-                notes
+                if session.phase != .idle || session.hasUnsavedContent || writing {
+                    notes
+                }
+                if session.phase == .complete && !session.transcript.isEmpty {
+                    ReportView(source: session.transcript, analysis: session.analysis, accept: session.accept)
+                }
                 if !session.highlights.isEmpty { suggestions }
+                if session.phase == .idle { library }
                 if !session.transcript.isEmpty {
-                    PanelGroup("Transkript · Beginn jedes Abschnitts in Minuten und Sekunden") {
+                    PanelGroup("Transkript") {
                         Text(session.transcript).textSelection(.enabled).lineSpacing(3)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(16)
                     }
                 }
             }
         }
+        .onAppear { refreshRecords() }
+        .sheet(item: $preparationMode) { choice in
+            CapturePreparation(session: session, automatic: choice == .automatic).protectedWhileLocked(model.isLocked)
+        }
+        .sheet(item: $record) { item in
+            SavedMeeting(record: item).protectedWhileLocked(model.isLocked)
+        }
+        .sheet(isPresented: $showApps) { MeetingAppsView().protectedWhileLocked(model.isLocked) }
         .alert(
             confirmation?.title ?? "",
             isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }),
@@ -81,7 +102,9 @@ private struct MeetingContent: View {
             Button("Abbrechen", role: .cancel) {}
             switch action {
             case .send(let plan):
-                Button("An \(plan.provider) senden") { session.transcribe(plan, model: model) }
+                Button(plan.local ? "Transkribieren und analysieren" : "Übertragung freigeben") {
+                    session.transcribe(plan, model: model)
+                }
             case .saveText:
                 Button("Text sichern") { session.saveNote(model) }
             case .discard:
@@ -90,9 +113,13 @@ private struct MeetingContent: View {
         } message: { action in
             switch action {
             case .send(let plan):
-                Text(
-                    "Stimmen alle Beteiligten der Übermittlung an \(plan.provider) zu? Die ausstehenden Tonabschnitte gehen zur Transkription an diesen Dienst. Das kann Kosten verursachen. Deine eigenen Notizen bleiben hier."
-                )
+                let provider = SpeechCatalog.name(SpeechCatalog.provider(plan.automaticText))
+                let message =
+                    plan.local
+                    ? "Die Transkription läuft auf diesem Mac." : "Der ausstehende Ton geht an \(plan.provider)."
+                let analysis =
+                    plan.automaticText.isEmpty ? "" : " Danach erhält \(provider) das Transkript zur Analyse."
+                Text("\(message)\(analysis) Stimmen alle Beteiligten zu? Es können API-Kosten entstehen.")
             case .saveText:
                 Text(
                     "Die Notiz enthält deine Einträge und bereits erkannten Text. Ausstehende Tonabschnitte gehen verloren."
@@ -104,47 +131,116 @@ private struct MeetingContent: View {
             }
         }
         .onChange(of: model.prefs.microphone) { _, _ in session.consent = false }
-        .onChange(of: model.isLocked) { _, locked in if locked { confirmation = nil } }
+        .onChange(of: model.isLocked) { _, locked in
+            if locked {
+                confirmation = nil
+                preparationMode = nil
+                showApps = false
+                record = nil
+                entries = []
+            } else {
+                refreshRecords()
+            }
+        }
         .onDisappear {
-            if session.phase == .idle || session.phase == .choosing { session.removeSource() }
+            if session.armedFor == nil && (session.phase == .idle || session.phase == .choosing) {
+                session.removeSource()
+            }
         }
     }
 
     private var preparation: some View {
         VStack(alignment: .leading, spacing: 13) {
-            PanelGroup {
-                MeetingReminderRow()
-                FineLine()
-                MicrophoneControl()
-                if #available(macOS 15.2, *) {
-                    FineLine()
+            HStack(spacing: 12) {
+                Toggle("Anrufe erkennen", isOn: $model.prefs.detectsMeetings)
+                    .toggleStyle(.switch).controlSize(.small)
+                    .disabled(!MeetingDetection.supported || unavailable)
+                    .help("Erkennt Mikrofonaktivität von Anruf-Apps ab macOS 14.2.")
+                Button {
+                    showApps = true
+                } label: {
+                    Image(systemName: "slider.horizontal.3")
+                }
+                .buttonStyle(.plain).accessibilityLabel("Apps für die Anruferkennung").help("Apps auswählen")
+                .disabled(unavailable)
+                Spacer(minLength: 0)
+                if session.armedFor == nil {
+                    Button("Automatisch …") { preparationMode = .automatic }.buttonStyle(SecondaryButton())
+                        .disabled(!MeetingDetection.supported || unavailable)
+                        .help("Den nächsten Anruf einer bestimmten App vorab freigeben.")
+                }
+                Button {
+                    preparationMode = .manual
+                } label: {
+                    Label("Aufnahme starten", systemImage: "record.circle")
+                }.buttonStyle(PrimaryButton()).disabled(unavailable)
+            }
+            if let armed = session.armedFor {
+                PanelGroup {
                     PreferenceRow(
-                        session.sourceName.map { "App-Ton · \($0)" } ?? "App-Ton hinzufügen",
-                        session.sourceName == nil
-                            ? "Optional für Online-Meetings. Wähle in macOS genau eine App."
-                            : "Alle Töne dieser App können hörbar sein, auch aus anderen Tabs. Verwende Kopfhörer.",
-                        icon: "speaker.wave.2"
+                        "Nächster Anruf · \(armed.app)", "Automatischer Start freigegeben",
+                        icon: "clock.badge.checkmark"
                     ) {
-                        if session.phase == .choosing {
-                            Button("Abbrechen") { session.removeSource() }
-                        } else if session.sourceName != nil {
-                            Button("Entfernen") { session.removeSource() }
-                        } else {
-                            Button("App wählen …") { session.chooseSource(model) }.disabled(unavailable)
-                        }
+                        Button("Deaktivieren") { session.removeSource() }
                     }
                 }
+            } else if let suggestion = session.suggestion {
+                Label("\(suggestion.app) erkannt", systemImage: "phone").foregroundStyle(Color.whisper)
             }
-            HelpLine(
-                "Der Ton bleibt zunächst auf diesem Mac. Nur während der Aufnahme hält Whisperless den Bildschirm wach. Bei Sperre, Ruhezustand oder Beenden gehen ungesicherte Inhalte verloren.",
-                icon: "lock")
-            HStack(spacing: 16) {
-                Toggle("Alle Beteiligten stimmen der Aufnahme zu.", isOn: $session.consent)
-                    .toggleStyle(.checkbox).disabled(unavailable)
+        }
+    }
+
+    private func refreshRecords() {
+        guard !model.isLocked, !model.privateMode else {
+            entries = []
+            return
+        }
+        do {
+            let next = try Core.list("meetings", ["limit": 51, "offset": limit - 50])
+            entries = Array(entries.prefix(limit - 50)) + next.prefix(50)
+            more = next.count > 50
+        } catch { model.showError(error) }
+    }
+
+    private var library: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Gespeicherte Meetings").font(.headline)
                 Spacer()
-                Button("Aufnahme starten") { session.start(model) }
-                    .buttonStyle(PrimaryButton())
-                    .disabled(!session.canStart(model))
+                if !session.hasUnsavedContent {
+                    Button(writing ? "Schließen" : "Neue Mitschrift") { writing.toggle() }
+                        .buttonStyle(TextAction()).disabled(unavailable)
+                }
+            }
+            if entries.isEmpty && !writing && !session.hasUnsavedContent {
+                EmptyMessage(icon: "person.2", title: "Noch keine Meetings", hint: "")
+                    .frame(maxWidth: .infinity).padding(.top, 70)
+            }
+            ForEach(entries) { item in
+                Button {
+                    record = item
+                } label: {
+                    HStack(spacing: 13) {
+                        MeetingIdentity(id: item.value.string("sourceId"))
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(verbatim: item.title).font(.headline).lineLimit(1)
+                            Text(verbatim: item.text.replacingOccurrences(of: "\n", with: " ")).lineLimit(1)
+                                .foregroundStyle(Color.supportingText)
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                        Text(
+                            item.time.formatted(
+                                .dateTime.day().month(.abbreviated).year().locale(Locale(identifier: "de_DE")))
+                        )
+                        .foregroundStyle(Color.supportingText).font(.callout)
+                        Image(systemName: "chevron.right").foregroundStyle(Color.whisper)
+                    }.padding(16).frame(maxWidth: .infinity).panelSurface().contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }
+            if more {
+                Button("Weitere Meetings") {
+                    limit += 50
+                    refreshRecords()
+                }
             }
         }
     }
@@ -172,16 +268,6 @@ private struct MeetingContent: View {
             FineLine()
             MeetingMeter(name: "Mikrofon", input: session.micLevel)
             if let app = session.sourceName { MeetingMeter(name: app, input: session.appLevel) }
-            FineLine()
-            PreferenceRow(
-                "Nur auf diesem Mac",
-                "Der Bildschirm bleibt während der Aufnahme wach, höchstens 60 Minuten. Beim Sperren geht das Meeting verloren."
-            ) {
-                Button("Verwerfen …", role: .destructive) {
-                    if session.recording { session.stop() } else { session.cancelStart() }
-                    confirmation = .discard
-                }
-            }
         }
     }
 
@@ -212,17 +298,15 @@ private struct MeetingContent: View {
                     FineLine()
                     PreferenceRow(
                         local ? "Auf diesem Mac transkribieren" : "Transkription mit \(plan.provider)",
-                        model.speechReady
-                            ? (local
-                                ? "Der Ton bleibt auf deinem Mac."
-                                : "Erst nach deiner Bestätigung wird Ton gesendet.")
+                        model.speechReady(for: .meeting)
+                            ? SpeechCatalog.title(plan.model)
                             : "Richte zuerst die Spracherkennung unter „Anbieter“ ein.",
                         icon: local ? "laptopcomputer" : "cloud"
                     ) {
-                        if model.speechReady {
+                        if model.speechReady(for: .meeting) {
                             let action = session.part == 0 ? "Transkribieren" : "Fortsetzen"
-                            Button(local ? action : action + " …") {
-                                if local {
+                            Button(local && plan.automaticText.isEmpty ? action : action + " …") {
+                                if local && plan.automaticText.isEmpty {
                                     session.transcribe(plan, model: model)
                                 } else {
                                     confirmation = .send(plan)
@@ -235,11 +319,7 @@ private struct MeetingContent: View {
                     }
                 }
             }
-            HelpLine(
-                session.phase == .complete
-                    ? "Der Ton ist nicht mehr verfügbar. Sichere den Text vor dem Sperren, dem Bildschirmruhezustand oder dem Beenden als Notiz."
-                    : "Der Bildschirm kann jetzt wieder in den Ruhezustand wechseln. Wie beim Sperren oder Beenden geht dann das ungesicherte Meeting verloren.",
-                icon: "lock")
+            HelpLine("Ungesicherte Inhalte gehen beim Sperren, Ruhezustand oder Beenden verloren.", icon: "lock")
         }
     }
 
@@ -304,33 +384,6 @@ private struct MeetingContent: View {
     }
 }
 
-private struct MeetingReminderRow: View {
-    @EnvironmentObject private var model: AppModel
-    @UIState private var showApps = false
-    private static let supported = MeetingDetection.supported
-
-    var body: some View {
-        PreferenceRow(
-            "Anrufe erkennen",
-            Self.supported
-                ? (model.prefs.detectsMeetings
-                    ? "Aktiv bei Mikrofonzugriff. Die Aufnahme startest du selbst."
-                    : "Bei Mikrofonaktivität nachfragen. Die Aufnahme startest du selbst.")
-                : "Die Erkennung benötigt die Audio-Prozessliste von macOS 14.2 oder neuer.",
-            icon: "bell"
-        ) {
-            HStack(spacing: 14) {
-                Button("Apps …") { showApps = true }.buttonStyle(TextAction())
-                    .accessibilityLabel("Apps für die Anruferkennung")
-                Toggle("Anrufe erkennen", isOn: $model.prefs.detectsMeetings)
-                    .toggleStyle(.switch).controlSize(.small).labelsHidden()
-            }.disabled(!Self.supported || !model.meeting.available(model))
-        }
-        .sheet(isPresented: $showApps) { MeetingAppsView().protectedWhileLocked(model.isLocked) }
-        .onChange(of: model.isLocked) { _, locked in if locked { showApps = false } }
-    }
-}
-
 struct MeetingAppsView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -372,7 +425,7 @@ struct MeetingAppsView: View {
             }
             if !issue.isEmpty { HelpLine(issue, icon: "info.circle") }
             HelpLine(
-                "Im Privatmodus und für Apps mit „Kontext & Lernen aus“ bleiben Hinweise aus.", icon: "hand.raised")
+                "Privatmodus und App-Ausnahmen unter „Datenschutz“ haben Vorrang.", icon: "hand.raised")
             HStack {
                 Spacer()
                 Button("Fertig") { dismiss() }.buttonStyle(PrimaryButton()).keyboardShortcut(.defaultAction)

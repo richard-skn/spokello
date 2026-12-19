@@ -37,7 +37,7 @@ pub(super) fn picker(description: &str) -> gtk::DropDown {
         }
     });
     picker.set_factory(Some(&factory));
-    picker.set_enable_search(true);
+    crate::ui::searchable(&picker);
     accessible(&picker, description);
     picker
 }

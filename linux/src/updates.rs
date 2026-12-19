@@ -128,9 +128,9 @@ impl App {
         let app = self.clone();
         item(
             &list,
-            "",
-            "Privates GitHub-Repository",
-            "Für private Updates einmal mit „gh auth login“ anmelden. Dein Konto braucht Lesezugriff.",
+            "changes-prevent-symbolic",
+            "Privater GitHub-Zugriff",
+            "Benötigt „gh auth login“ mit Leserechten.",
             &switch("GitHub CLI verwenden", p.private_github, move |on| {
                 if app.save(|p| p.private_github = on) {
                     app.0.update.message.take();
@@ -151,12 +151,10 @@ impl App {
         let text = u.message.borrow();
         item(
             &list,
-            "",
+            "folder-download-symbolic",
             "GitHub Releases",
             if u.running.get() {
                 "Update wird geprüft …"
-            } else if text.is_empty() {
-                "Nur signierte Pakete werden akzeptiert."
             } else {
                 &text
             },

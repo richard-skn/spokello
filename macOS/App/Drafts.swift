@@ -8,9 +8,7 @@ struct Draft: Identifiable {
     let allowsNote: Bool
     let recordID: String?
     let project: String?
-    var expires: Date
-    // A fresh (possibly private) dictation also has a record ID, even without history.
-    var historyDate: Date?
+    let expires: Date
     var sample = false
     var unconfirmed = false
     var menuOnly = false
@@ -43,12 +41,6 @@ struct Draft: Identifiable {
             expectedPID: expectedPID, emptyOnly: sample, avoidingDuplicate: unconfirmed ? text : nil,
             chatMenuPaste: chatMenuPaste)
     }
-
-    func expiry(keepingDays days: Int) -> Date {
-        guard let historyDate, days >= 0 else { return expires }
-        if days == 0 { return .distantPast }
-        return min(expires, historyDate.addingTimeInterval(TimeInterval(days) * 86_400))
-    }
 }
 
 enum DraftAction { case discard, copy, insert, saveNote, collapse, review }
@@ -71,58 +63,30 @@ extension AppModel {
         queueDraft("Whisperless-Test", allowsNote: false, sample: true)
     }
 
-    func queueHistoryDraft(_ item: LocalItem) {
-        queueDraft(
-            item.text, raw: item.value.string("rawText"), sourceID: item.id, project: item.projectID,
-            historyDate: item.time, standard: item.value.string("mode") == "standard")
-    }
-
     func queueDraft(
         _ text: String, raw: String = "", message: String = "", allowsNote: Bool = true,
-        sourceID: String? = nil, project: String? = nil, historyDate: Date? = nil, destinationHint: String? = nil,
+        sourceID: String? = nil, project: String? = nil, destinationHint: String? = nil,
         sample: Bool = false, unconfirmed: Bool = false, menuOnly: Bool = false, standard: Bool = false
     ) {
         guard !text.isEmpty, !isLocked else { return }
-        var draft = Draft(
+        let draft = Draft(
             text: text, raw: raw, message: message, allowsNote: allowsNote, recordID: sourceID,
             project: project, expires: Date().addingTimeInterval(TimeInterval(prefs.timeout)),
-            historyDate: historyDate, sample: sample, unconfirmed: unconfirmed,
+            sample: sample, unconfirmed: unconfirmed,
             menuOnly: menuOnly, destinationHint: destinationHint,
             needsTerminalReview: standard && !raw.utf8.elementsEqual(text.utf8))
-        draft.expires = draft.expiry(keepingDays: settings.int("historyDays"))
-        guard draft.expires > Date() else { return }
         pending.insert(draft, at: 0)
         // Silent recoveries must never displace a draft the user explicitly opened.
         if menuOnly, pending.lazy.filter(\.menuOnly).count > 5, let oldest = pending.lastIndex(where: \.menuOnly) {
             pending.remove(at: oldest)
         }
-        scheduleExpiry(draft.id, at: draft.expires)
-        refreshMenu()
-        if !menuOnly { presentDraft() }
-    }
-
-    private func scheduleExpiry(_ id: UUID, at date: Date) {
-        // Only the ID survives in the timer. A shorter deadline never extends the original one.
-        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, date.timeIntervalSinceNow)) { [weak self] in
+        let id = draft.id
+        // The timer retains only the ID, never the text.
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, draft.expires.timeIntervalSinceNow)) { [weak self] in
             self?.forgetDraft(id)
         }
-    }
-
-    func limitHistoryDrafts(keepingDays days: Int) {
-        guard days >= 0 else { return }
-        for i in pending.indices.reversed() {
-            let draft = pending[i]
-            let expiry = draft.expiry(keepingDays: days)
-            guard expiry < draft.expires else { continue }
-            if expiry <= Date() {
-                forgetDraft(draft.id)
-                continue
-            }
-            pending[i].expires = expiry
-            if reviewDraft?.id == draft.id { reviewDraft?.expires = expiry }
-            if i == 0 && collapse != nil { offerDestination(pending[i]) }
-            scheduleExpiry(draft.id, at: expiry)
-        }
+        refreshMenu()
+        if !menuOnly { presentDraft() }
     }
 
     func forgetDraft(_ id: UUID) {

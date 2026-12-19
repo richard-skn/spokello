@@ -22,7 +22,7 @@ HELPER = "whisper-cli.exe"
 PACKAGING = ROOT / "linux/packaging/windows"
 # Only OS imports are exempt. Never take system DLLs from a build directory.
 SYSTEM = set("""
-advapi32.dll bcrypt.dll bcryptprimitives.dll cfgmgr32.dll comctl32.dll comdlg32.dll
+advapi32.dll bcrypt.dll bcryptprimitives.dll cfgmgr32.dll combase.dll comctl32.dll comdlg32.dll
 crypt32.dll d3d11.dll d3d12.dll dcomp.dll dnsapi.dll dwmapi.dll dwrite.dll dxgi.dll
 gdi32.dll gdiplus.dll hid.dll imm32.dll iphlpapi.dll kernel32.dll msimg32.dll msvcrt.dll
 ncrypt.dll ntdll.dll ole32.dll oleaut32.dll opengl32.dll rpcrt4.dll secur32.dll setupapi.dll
@@ -110,6 +110,7 @@ def notices(path, runtime, tmp):
     if TRIPLE.encode() not in data or b"gtk4 " not in data or b"gtk4-layer-shell " in data:
         raise SystemExit("Ungültiger Lizenzbericht für Windows.")
     body = bytearray(data)
+    body.extend(b"\n\n" + read_input(ROOT / "macOS/Resources/Providers/LICENSE.txt"))
     body.extend(b"\n\nGTK for Windows - MSYS2 UCRT64\nhttps://packages.msys2.org/\n"
                 b"Adwaita icons: GNOME Project https://www.gnome.org/\n"
                 b"GStreamer, gst-plugins-base, gst-plugins-bad-libs: LGPL-2.1-or-later\n"
@@ -178,6 +179,10 @@ def resources(runtime, tmp):
         files[path.relative_to(runtime).as_posix()] = read_input(path)
     names = {i for p in (ROOT / "linux/src").rglob("*.rs")
              for i in re.findall(r'"([a-z0-9-]+-symbolic)"', p.read_text(encoding="utf-8"))}
+    # Keep Alpha 8's four remaining stock icons in the known payload. The updater
+    # can then clean the old installation without recursively deleting user files.
+    names.update({"network-server-symbolic", "preferences-system-notifications-symbolic",
+                  "security-high-symbolic", "system-search-symbolic"})
     for path in (runtime / "share/icons/Adwaita/symbolic").glob("*/*.svg"):
         if path.stem in names:
             files[path.relative_to(runtime).as_posix()] = read_input(path)
@@ -267,6 +272,7 @@ def main():
             files.update(local_whisper(args.local_whisper))
         files.update(resources(args.runtime, tmp))
         files["ThirdPartyNotices.txt"] = notices(args.notices, args.runtime, tmp)
+        files["LICENSE.txt"] = read_input(ROOT / "LICENSE")
         files["Whisperless.version"] = version.encode("ascii")
         setup = package(tmp, files, version, build)
     name = f"Whisperless-{version}-windows-x86_64.exe"

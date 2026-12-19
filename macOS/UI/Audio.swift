@@ -31,7 +31,6 @@ private struct SegmentedWave: View {
 
 struct MicrophoneControl: View {
     @EnvironmentObject private var model: AppModel
-    var showPermission = false
 
     private var device: String {
         if !model.microphoneAvailable {
@@ -44,14 +43,21 @@ struct MicrophoneControl: View {
         VStack(spacing: 0) {
             PreferenceRow("Mikrofon", device, icon: "mic") {
                 HStack(spacing: 9) {
-                    Picker("Mikrofon", selection: $model.prefs.microphone) {
-                        Text("Systemstandard").tag("")
-                        ForEach(model.devices, id: \.uid) { device in Text(device.name).tag(device.uid) }
-                        if !model.prefs.microphone.isEmpty && !model.microphoneAvailable {
-                            Text("Nicht verbunden").tag(model.prefs.microphone)
-                        }
-                    }.labelsHidden().frame(width: 225)
-                        .onChange(of: model.prefs.microphone) { _, _ in model.stopMeter() }
+                    let selected = model.prefs.microphone
+                    let name =
+                        selected.isEmpty
+                        ? "Systemstandard"
+                        : model.devices.first(where: { $0.uid == selected })?.name ?? "Nicht verbunden"
+                    SettingMenu("Mikrofon", name, width: 222) {
+                        Picker("Mikrofon", selection: $model.prefs.microphone) {
+                            Text("Systemstandard").tag("")
+                            ForEach(model.devices, id: \.uid) { device in Text(device.name).tag(device.uid) }
+                            if !model.prefs.microphone.isEmpty && !model.microphoneAvailable {
+                                Text("Nicht verbunden").tag(model.prefs.microphone)
+                            }
+                        }.labelsHidden().pickerStyle(.inline)
+                    }
+                    .onChange(of: model.prefs.microphone) { _, _ in model.stopMeter() }
                     Button {
                         model.updateSystem()
                     } label: {
@@ -64,7 +70,6 @@ struct MicrophoneControl: View {
             HStack(spacing: 13) {
                 if model.hasMic {
                     let testing = model.phase == .listening && model.active?.probe == true
-                    if showPermission { InfoBadge(name: "Erlaubt", good: true) }
                     Text(model.metering || testing ? "Eingangspegel" : "Lokal · 12 Sek.")
                         .font(.system(size: 12)).foregroundStyle(Color.supportingText)
                         .fixedSize(horizontal: true, vertical: false)
@@ -94,37 +99,43 @@ struct MicrophoneControl: View {
 
 struct ProcessingChoice: View {
     @EnvironmentObject private var model: AppModel
-    var showTempo = true
-    private var detail: String {
-        if model.prefs.isLocal { return "Die Aufnahme bleibt auf diesem Mac." }
-        if model.prefs.liveEnabled {
-            return "OpenAI erhält Ton schon beim Sprechen. Nach dem Loslassen bleibt oft weniger Wartezeit."
-        }
-        return "Erst beim Loslassen geht der Ton an \(model.prefs.providerName)."
-    }
+    var use: SpeechUse = .dictation
+    private var route: Preferences { model.prefs.forUse(use) }
 
     var body: some View {
-        PreferenceRow("Verarbeitung", detail, icon: "waveform.path") {
-            if model.prefs.supportsLive {
+        if use != .meeting && route.supportsLive {
+            PreferenceRow("Verarbeitung", icon: "waveform.path") {
                 ChoiceStrip(
-                    title: "Verarbeitung", selection: $model.prefs.live,
+                    title: "Verarbeitung",
+                    selection: Binding(
+                        get: { route.liveEnabled },
+                        set: { enabled in
+                            if use == .dictation {
+                                model.prefs.live = enabled
+                            } else {
+                                model.prefs[use].live = enabled
+                            }
+                        }),
                     choices: [(false, "Nach dem Diktat"), (true, "Live")], compact: true
                 )
                 .frame(width: 248)
-                .disabled(model.busy || model.keyBusy || model.transformBusy)
-            } else {
-                Text("Nach dem Diktat").font(.callout).help("Live ist mit OpenAI verfügbar.")
+                .help("Live überträgt die Stimme schon beim Sprechen an OpenAI.")
             }
-        }
-        if showTempo && model.prefs.liveEnabled {
-            FineLine()
-            PreferenceRow("Live-Vorschau", model.prefs.liveTempo.detail, icon: "speedometer") {
-                Picker("Live-Vorschau", selection: $model.prefs.liveTempo) {
-                    ForEach(LiveTempo.allCases, id: \.self) { item in
-                        Text(item.name).tag(item)
-                    }
+            if route.liveEnabled {
+                FineLine()
+                PreferenceRow("Live-Vorschau", SpeechCatalog.liveModel, icon: "speedometer") {
+                    SettingMenu("Live-Vorschau", route.liveTempo.name, width: 248) {
+                        ForEach(LiveTempo.allCases, id: \.self) { item in
+                            Button(item.name) {
+                                if use == .dictation {
+                                    model.prefs.liveTempo = item
+                                } else {
+                                    model.prefs[use].tempo = item.rawValue
+                                }
+                            }
+                        }
+                    }.help(route.liveTempo.detail)
                 }
-                .labelsHidden().disabled(model.busy || model.keyBusy)
             }
         }
     }
@@ -132,6 +143,19 @@ struct ProcessingChoice: View {
 
 struct LanguageControl: View {
     @EnvironmentObject private var model: AppModel
+    var use: SpeechUse = .dictation
+    private var route: Preferences { model.prefs.forUse(use) }
+    private var languages: [String] {
+        get { route.languages }
+        nonmutating set {
+            if use == .dictation { model.prefs.languages = newValue } else { model.prefs[use].languages = newValue }
+        }
+    }
+    private var display: String {
+        if languages.isEmpty || route.usesAutomaticLanguage { return "Automatisch" }
+        if languages.count > 2 { return "\(languages.count) Sprachen" }
+        return languages.map(name).joined(separator: ", ")
+    }
     @UIState private var custom = ""
     @UIState private var adding = false
     private let options = [
@@ -142,7 +166,7 @@ struct LanguageControl: View {
         Locale(identifier: "de").localizedString(forLanguageCode: code) ?? code
     }
     private var languageHint: String {
-        let prefs = model.prefs
+        let prefs = route
         if !prefs.languages.isEmpty && prefs.usesAutomaticLanguage {
             if prefs.languages.count > 1 {
                 return "Dieses Modell erkennt die Sprache automatisch. Wähle genau eine Sprache, um sie vorzugeben."
@@ -155,10 +179,12 @@ struct LanguageControl: View {
         return prefs.languages.count > 2 ? prefs.languages.map(name).joined(separator: " · ") : ""
     }
     private func toggle(_ code: String) {
-        if model.prefs.languages.contains(code) {
-            model.prefs.languages.removeAll { $0 == code }
+        if !route.multipleLanguages {
+            languages = languages == [code] ? [] : [code]
+        } else if languages.contains(code) {
+            languages.removeAll { $0 == code }
         } else {
-            model.prefs.languages.append(code)
+            languages.append(code)
         }
     }
     var body: some View {
@@ -168,22 +194,26 @@ struct LanguageControl: View {
                 languageHint,
                 icon: "globe"
             ) {
-                Menu {
+                SettingMenu("Sprachen", display, width: 248) {
+                    if use != .dictation {
+                        Button("Wie bei Diktaten") { model.prefs[use].languages = nil }
+                        Divider()
+                    }
                     Button {
-                        model.prefs.languages = []
+                        languages = []
                     } label: {
-                        if model.prefs.languages.isEmpty {
+                        if languages.isEmpty {
                             Label("Automatisch", systemImage: "checkmark")
                         } else {
                             Text("Automatisch")
                         }
                     }
                     Divider()
-                    ForEach(options + model.prefs.languages.filter { !options.contains($0) }, id: \.self) { code in
+                    ForEach(options + languages.filter { !options.contains($0) }, id: \.self) { code in
                         Button {
                             toggle(code)
                         } label: {
-                            if model.prefs.languages.contains(code) {
+                            if languages.contains(code) {
                                 Label(name(code), systemImage: "checkmark")
                             } else {
                                 Text(name(code))
@@ -194,16 +224,7 @@ struct LanguageControl: View {
                         Divider()
                         Button("Weitere Sprache hinzufügen …") { adding = true }
                     }
-                } label: {
-                    Text(
-                        model.prefs.languages.isEmpty
-                            ? "Automatisch"
-                            : model.prefs.languages.count > 2
-                                ? "\(model.prefs.languages.count) Sprachen"
-                                : model.prefs.languages.map(name).joined(separator: ", ")
-                    )
-                    .lineLimit(1)
-                }.frame(width: 200)
+                }
             }
             if adding {
                 HStack {
@@ -222,7 +243,7 @@ struct LanguageControl: View {
                             model.report("Bitte gib ein gültiges Sprachkürzel ein.", error: true)
                             return
                         }
-                        if !model.prefs.languages.contains(code) { model.prefs.languages.append(code) }
+                        if !languages.contains(code) { toggle(code) }
                         custom = ""
                         adding = false
                     }.disabled(custom.isEmpty)
@@ -232,36 +253,140 @@ struct LanguageControl: View {
     }
 }
 
-struct AudioSettings: View {
+struct TaskProcessing: View {
     @EnvironmentObject private var model: AppModel
+    let use: SpeechUse
+    private var route: Preferences { model.prefs.forUse(use) }
+    private var selected: String {
+        if use != .dictation && model.prefs[use].speech == nil { return "Wie bei Diktaten" }
+        return model.local.rows.first { $0.id == route.batchModel }?.name ?? SpeechCatalog.title(route.batchModel)
+    }
+    private var status: String {
+        let name =
+            route.isLocal
+            ? (model.local.rows.first { $0.id == route.batchModel }?.name ?? "Lokal") : route.providerName
+        if !model.speechReady(for: use) { return route.isLocal ? "Modell prüfen" : "\(name) · Schlüssel fehlt" }
+        if use != .dictation && model.prefs[use].speech == nil && !route.isLocal {
+            return "\(name) · \(SpeechCatalog.title(route.batchModel))"
+        }
+        return route.isLocal ? "Lokal auf diesem Mac" : name
+    }
     var body: some View {
-        PageColumn {
-            PageTitle("Audio & Sprache", "Halte die Taste oder ein Diktierkürzel. Das Ergebnis erscheint nur hier.")
-            PanelGroup {
-                MicrophoneControl()
-                FineLine()
-                ProbeControl()
-            }
-            PanelGroup {
-                ProcessingChoice()
-                FineLine()
-                LanguageControl()
-                FineLine()
-                PreferenceRow(
-                    "Aufnahmeleiste", "Das App-Symbol zeigt das Ziel. Bei „?“ ist das Textfeld noch offen.",
-                    icon: "waveform.path"
-                ) {
-                    HStack(spacing: 12) {
-                        Button("Vorschau") { model.overlay.preview() }
-                            .help("Drei Sekunden mit Beispielpegel anzeigen. Dein Mikrofon bleibt aus.")
-                            .disabled(model.metering || !model.pending.isEmpty)
-                        Toggle("Aufnahmeleiste", isOn: $model.prefs.showLevels).labelsHidden().toggleStyle(.switch)
-                            .controlSize(.small)
-                    }.disabled(model.busy)
+        PanelGroup {
+            PreferenceRow("Sprachmodell", status, icon: use.icon) {
+                SettingMenu("Sprachmodell", selected, width: 248) {
+                    if use != .dictation {
+                        Button("Wie bei Diktaten") { model.prefs.assignSpeech(nil, to: use) }
+                        Divider()
+                    }
+                    ForEach(SpeechCatalog.providers, id: \.self) { service in
+                        let available = model.connected(service)
+                        Menu(SpeechCatalog.name(service) + (available ? "" : " · Nicht verbunden")) {
+                            let ids = SpeechCatalog.models.filter { SpeechCatalog.provider($0) == service }
+                            let preferred = model.prefs.preferredModel(service)
+                            ForEach(ids.contains(preferred) ? ids : [preferred] + ids, id: \.self) { id in
+                                Button(SpeechCatalog.title(id)) { model.prefs.assignSpeech(id, to: use) }
+                            }
+                        }.disabled(!available)
+                    }
+                    let local = model.local.rows.filter { model.local.ready($0.id) }
+                    if !local.isEmpty {
+                        Menu("Lokal") {
+                            ForEach(local) { item in Button(item.name) { model.prefs.assignSpeech(item.id, to: use) }
+                            }
+                        }
+                    }
+                    Divider()
+                    Button("Anbieter und Modelle …") { model.navigate(.account) }
                 }
             }
-        }.onAppear { model.updateSystem() }
-            .onDisappear { model.overlay.endPreview() }
+            if route.supportsLive && use != .meeting {
+                FineLine()
+                ProcessingChoice(use: use)
+            }
+            FineLine()
+            LanguageControl(use: use).id(use)
+            if use != .dictation || !route.isLocal {
+                FineLine()
+                TextModelChoice(use: use)
+            }
+            if use == .meeting && !model.prefs.textChoice(for: .meeting).isEmpty {
+                FineLine()
+                PreferenceRow(
+                    "Automatisch analysieren",
+                    "Sendet das fertige Transkript nach der Freigabe an \(SpeechCatalog.name(SpeechCatalog.provider(model.prefs.textChoice(for: .meeting)))).",
+                    icon: "text.badge.checkmark"
+                ) {
+                    Toggle("Automatisch analysieren", isOn: $model.prefs.automaticMeetingAnalysis)
+                        .toggleStyle(.switch).labelsHidden().controlSize(.small)
+                        .disabled(!model.canUseText(.meeting))
+                }
+            }
+        }.disabled(model.busy || model.keyBusy || model.transformBusy)
+    }
+}
+
+struct TextModelChoice: View {
+    @EnvironmentObject private var model: AppModel
+    let use: SpeechUse
+    private var title: String {
+        switch use {
+        case .meeting: "Analyse"
+        case .note: "Zusammenfassung"
+        case .dictation: "Textkorrektur"
+        }
+    }
+    var body: some View {
+        let active = model.prefs.textChoice(for: use)
+        let provider = SpeechCatalog.provider(active)
+        let previous = active.isEmpty ? "Lokal" : SpeechCatalog.name(provider)
+        let service = !active.isEmpty && !model.connected(provider) ? "\(previous) · Schlüssel fehlt" : previous
+        let local = use == .dictation ? "Schnell" : use == .meeting ? "Lokale Vorschläge" : "Lokale Stichpunkte"
+        PreferenceRow(title, service, icon: "text.badge.checkmark") {
+            SettingMenu(title, active.isEmpty ? local : SpeechCatalog.title(active), width: 248) {
+                Button(local) { model.prefs.assignText("", to: use) }
+                Divider()
+                ForEach(["openai", "groq", "mistral"], id: \.self) { service in
+                    let available = model.connected(service)
+                    Menu(SpeechCatalog.name(service) + (available ? "" : " · Nicht verbunden")) {
+                        let models = SpeechCatalog.textModels + SpeechCatalog.chatModels
+                        let custom = model.prefs.textModel
+                        ForEach(
+                            (models.contains(custom) ? models : [custom] + models).filter {
+                                SpeechCatalog.provider($0) == service
+                            }, id: \.self
+                        ) { id in
+                            Button(SpeechCatalog.title(id)) { model.prefs.assignText(id, to: use) }
+                        }
+                    }.disabled(!available)
+                }
+                Divider()
+                Button("Anbieter einrichten …") { model.navigate(.account) }
+            }
+        }.help(
+            use == .dictation
+                ? "Eine zusätzliche Anfrage sendet Text und aktivierte Hinweise an den gewählten Dienst."
+                : "Für diese Aufgabe erhält der gewählte Dienst Text. Es können Kosten entstehen.")
+    }
+}
+
+struct AudioSettings: View {
+    @EnvironmentObject private var model: AppModel
+    @UIState private var use: SpeechUse = .dictation
+    var body: some View {
+        PageColumn {
+            PanelGroup { MicrophoneControl() }
+            VStack(spacing: 12) {
+                ChoiceStrip(
+                    title: "Aufgabe", selection: $use, choices: SpeechUse.allCases.map { ($0, $0.title) },
+                    icon: { $0.icon })
+                TaskProcessing(use: use)
+            }
+        }.onAppear {
+            model.updateSystem()
+            model.refreshKeyStatus(catalog: true)
+            model.loadLocalModels()
+        }
     }
 }
 
@@ -317,6 +442,15 @@ struct ProbeControl: View {
     private var listening: Bool { model.active?.probe == true && model.phase == .listening }
     private var processing: Bool { model.active?.probe == true && model.phase == .processing }
     private var ready: Bool { model.speechReady && model.hasMic && model.microphoneAvailable }
+    private var processingInfo: String {
+        if model.prefs.isLocal { return "Lokale Probe auf diesem Mac, ohne Übertragung und ohne Verlauf." }
+        let start = model.prefs.liveEnabled ? "ab dem Start" : "nach dem Loslassen"
+        var detail = "Erkennung \(start) über \(model.prefs.providerName). "
+        if !model.prefs.advancedModes, let id = model.correctionModel(for: .dictation) {
+            detail += "Textkorrektur über \(SpeechCatalog.name(SpeechCatalog.provider(id))). "
+        }
+        return detail + "Kostenpflichtig, ohne Verlauf."
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
@@ -343,13 +477,7 @@ struct ProbeControl: View {
                     feedback(result)
                 }
             }
-            HelpLine(
-                model.prefs.isLocal
-                    ? "Lokale Probe auf diesem Mac, ohne Übertragung und ohne Verlauf."
-                    : model.prefs.liveEnabled
-                        ? "Kostenpflichtige Erkennung ab dem Start über OpenAI. Die Probe bleibt aus dem Verlauf."
-                        : "Erkennung nach dem Loslassen über \(model.prefs.providerName). \(model.prefs.supportsLive || model.prefs.advancedModes || !model.correctDictations ? "" : "Text an OpenAI. ")Kostenpflichtig, ohne Verlauf.",
-                icon: "lock")
+            HelpLine(processingInfo, icon: "lock")
         }
         .padding(16)
     }

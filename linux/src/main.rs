@@ -1,5 +1,6 @@
 //! Shared native GTK desktop. Only the OS adapters differ between Linux and Windows.
 #![cfg_attr(windows, windows_subsystem = "windows")]
+mod analysis;
 mod audio;
 mod capture;
 #[cfg(target_os = "linux")]
@@ -27,7 +28,7 @@ mod updates;
 mod views;
 
 use gtk::{gio, glib, prelude::*};
-use preferences::{MODES, Prefs};
+use preferences::{MODES, Prefs, Task};
 use serde_json::{Value, json};
 use std::{
     cell::{Cell, RefCell},
@@ -41,7 +42,7 @@ use whisperless_core::Engine;
 type Result<T> = std::result::Result<T, String>;
 const ID: &str = "app.whisperless.Desktop";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-const BUILD: u32 = 8;
+const BUILD: u32 = 9;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Page {
     Home,
@@ -51,7 +52,6 @@ enum Page {
     Shortcuts,
     Audio,
     Account,
-    Permissions,
     Privacy,
     General,
     Setup(u8),
@@ -68,11 +68,6 @@ const NAV: &[(Page, &str, &str)] = &[
         "audio-input-microphone-symbolic",
     ),
     (Page::Account, "Anbieter", "dialog-password-symbolic"),
-    (
-        Page::Permissions,
-        "Berechtigungen",
-        "security-high-symbolic",
-    ),
     (Page::Privacy, "Datenschutz", "changes-prevent-symbolic"),
     (Page::General, "Allgemein", "preferences-system-symbolic"),
 ];
@@ -95,6 +90,8 @@ struct State {
     status: gtk::Label,
     locked: Cell<bool>,
     observed_session: Cell<bool>,
+    session_unknown: Cell<bool>,
+    local_issue: Cell<Option<&'static str>>,
     before: RefCell<Option<Box<dyn Fn() -> bool>>>,
     audio: capture::Controller,
     devices: RefCell<Vec<(String, String)>>,
@@ -103,7 +100,10 @@ struct State {
     registering: Cell<bool>,
     key_error: RefCell<String>,
     key_active: Cell<bool>,
+    task: Cell<Task>,
+    browse_provider: Cell<Option<&'static str>>,
     browse_local: Cell<Option<bool>>,
+    show_all_models: Cell<bool>,
     downloaded: RefCell<String>,
     checking_key: Cell<bool>,
     key_info: RefCell<(String, String)>,
@@ -112,28 +112,18 @@ struct State {
     terminating: Cell<bool>,
     practice: RefCell<Option<gtk::Label>>,
     bind_editor: Cell<Option<usize>>,
-    meeting_app: RefCell<String>,
 }
+// Return results to GTK as soon as the I/O worker completes, without
+// polling an extra channel throughout a long model download.
 fn work<T: Send + 'static>(
-    task: impl FnOnce() -> T + Send + 'static,
-    done: impl FnOnce(T) + 'static,
+    task: impl FnOnce() -> Result<T> + Send + 'static,
+    done: impl FnOnce(Result<T>) + 'static,
 ) {
-    let (tx, rx) = std::sync::mpsc::sync_channel(1);
-    std::thread::spawn(move || {
-        let _ = tx.send(task());
-    });
-    let mut done = Some(done);
-    glib::timeout_add_local(Duration::from_millis(45), move || {
-        match rx.try_recv() {
-            Ok(v) => {
-                if let Some(f) = done.take() {
-                    f(v)
-                }
-            }
-            Err(std::sync::mpsc::TryRecvError::Empty) => return glib::ControlFlow::Continue,
-            Err(_) => (),
-        }
-        glib::ControlFlow::Break
+    glib::spawn_future_local(async move {
+        let result = gio::spawn_blocking(task)
+            .await
+            .unwrap_or_else(|_| Err("Der Vorgang wurde abgebrochen.".into()));
+        done(result);
     });
 }
 
@@ -204,6 +194,8 @@ impl App {
             status: hint(""),
             locked: Cell::default(),
             observed_session: Cell::default(),
+            session_unknown: Cell::default(),
+            local_issue: Cell::default(),
             before: RefCell::default(),
             audio: Default::default(),
             devices: Default::default(),
@@ -212,7 +204,10 @@ impl App {
             registering: Cell::default(),
             key_error: Default::default(),
             key_active: Cell::default(),
+            task: Cell::default(),
+            browse_provider: Cell::default(),
             browse_local: Default::default(),
+            show_all_models: Cell::default(),
             downloaded: Default::default(),
             checking_key: Cell::default(),
             key_info: Default::default(),
@@ -221,7 +216,6 @@ impl App {
             terminating: Cell::default(),
             practice: Default::default(),
             bind_editor: Cell::default(),
-            meeting_app: Default::default(),
         }));
         app.shell_actions(&header);
         app.render();
@@ -229,7 +223,6 @@ impl App {
             app.register_bindings()
         }
         app.watch_session();
-        app.watch_meetings();
         app.schedule_updates();
         Ok(app)
     }
@@ -259,18 +252,13 @@ impl App {
         self.0.prefs.borrow().clone()
     }
     pub fn text_model(&self) -> String {
-        self.prefs().text()
+        self.prefs().text_for(Task::Note).into()
     }
     pub fn languages(&self) -> Vec<String> {
         self.prefs().languages
     }
     pub fn retry_model(&self) -> String {
-        let m = self.prefs().model;
-        if m == preferences::LIVE {
-            String::new()
-        } else {
-            m
-        }
+        self.prefs().file_model().to_owned()
     }
     pub fn copy(&self, text: &str) {
         if !self.locked() && !text.is_empty() {
@@ -295,18 +283,32 @@ impl App {
         });
     }
     fn save(&self, f: impl FnOnce(&mut Prefs)) -> bool {
-        let mut p = self.prefs();
-        f(&mut p);
-        if let Err(e) = p.save(&self.0.dir) {
-            self.notice(&e);
-            return false;
+        match self.try_save(f) {
+            Ok(()) => true,
+            Err(e) => {
+                self.notice(&e);
+                false
+            }
         }
-        let changed = p.theme != self.prefs().theme;
-        if changed {
+    }
+    fn try_save(&self, f: impl FnOnce(&mut Prefs)) -> Result<()> {
+        let prev = self.prefs();
+        let mut p = prev.clone();
+        f(&mut p);
+        p.save(&self.0.dir)?;
+        if p.theme != prev.theme {
             ui::theme(&self.0.theme, &p.theme)
         }
+        if p.input != prev.input
+            || p.speech_for(Task::Meeting) != prev.speech_for(Task::Meeting)
+            || prev.detect_meetings && !p.detect_meetings
+            || p.meeting_settings != prev.meeting_settings
+            || p.analyze_meetings != prev.analyze_meetings
+        {
+            self.disarm()
+        }
         self.0.prefs.replace(p);
-        true
+        Ok(())
     }
     pub fn before_leave(&self, f: impl Fn() -> bool + 'static) {
         self.0.before.replace(Some(Box::new(f)));
@@ -326,6 +328,7 @@ impl App {
         if page != self.0.page.get() {
             self.cancel_test();
             self.0.browse_local.set(None);
+            self.0.browse_provider.set(None);
         }
         if self.meeting_active() && matches!(page, Page::Account | Page::Privacy | Page::Setup(_)) {
             self.notice("Beende zuerst das Meeting.");
@@ -340,6 +343,7 @@ impl App {
     fn render(&self) {
         self.0.before.take();
         self.0.practice.take();
+        self.0.local_issue.set(None);
         self.0.bind_editor.set(None);
         self.0.epoch.set(self.0.epoch.get().wrapping_add(1));
         self.0.message.set_visible(false);
@@ -359,19 +363,29 @@ impl App {
                 self.0.content.append(&view);
                 return;
             }
-            Page::Home => self.home(),
+            Page::Home => {
+                self.0.content.append(&self.home());
+                self.refresh_status();
+                return;
+            }
             Page::History => library::history(self),
             Page::Notes => library::notes(self),
             Page::Meetings => self.meetings(),
             Page::Shortcuts => self.shortcuts(),
             Page::Audio => self.audio_page(),
             Page::Account => self.account(false),
-            Page::Permissions => self.permissions(),
             Page::Privacy => self.privacy(),
             Page::General => self.general(),
         };
-        pad(&content, 29, 17);
-        content.set_margin_bottom(28);
+        if page == Page::Notes {
+            content.set_margin_top(6);
+        } else {
+            pad(&content, 26, 15);
+            content.set_margin_bottom(18);
+        }
+        if let Some((_, name, _)) = NAV.iter().find(|(id, _, _)| *id == page) {
+            content.update_property(&[gtk::accessible::Property::Label(name)]);
+        }
         content.set_vexpand(true);
         if matches!(page, Page::Notes | Page::History) {
             self.0.content.append(&content)
@@ -387,7 +401,7 @@ impl App {
         }
         clear(side);
         let brand = row(9);
-        pad(&brand, 20, 18);
+        pad(&brand, 20, 15);
         brand.set_margin_top(9);
         brand.append(&mark(31));
         let name = label("Whisperless");
@@ -412,6 +426,7 @@ impl App {
             symbol.set_pixel_size(16);
             if page == self.0.page.get() {
                 b.add_css_class("current");
+                b.update_state(&[gtk::accessible::State::Selected(Some(true))]);
                 symbol.add_css_class("accent")
             }
             let text = label(name);
@@ -422,9 +437,21 @@ impl App {
             b.set_child(Some(&r));
             navigation.append(&b)
         }
-        side.append(&scroll(&navigation));
+        let menu = scroll(&navigation);
+        menu.vadjustment().connect_changed(glib::clone!(
+            #[weak]
+            navigation,
+            move |a| {
+                if a.page_size() < 390.0 {
+                    navigation.add_css_class("compact");
+                } else {
+                    navigation.remove_css_class("compact");
+                }
+            }
+        ));
+        side.append(&menu);
         let foot = column(6);
-        pad(&foot, 22, 16);
+        pad(&foot, 22, 13);
         let state = row(9);
         let dot = label("●");
         dot.add_css_class("accent");
@@ -451,10 +478,15 @@ impl App {
             "Kürzel prüfen".into()
         } else if self.private() {
             "Privatmodus".into()
-        } else if self.prefs().setup {
+        } else if self.0.prefs.borrow().setup {
             "Einrichtung".into()
+        } else if let Some(issue) = self.0.local_issue.get() {
+            issue.into()
+        } else if self.0.session_unknown.get() {
+            "Sitzung prüfen".into()
         } else {
-            "Bereit".into()
+            // Choosing a model doesn't confirm microphone access or a credential.
+            preferences::provider(&self.0.prefs.borrow().model).into()
         };
         self.0.status.set_text(&text)
     }
@@ -533,10 +565,7 @@ impl App {
         self.window().connect_is_active_notify(move |w| {
             if !w.is_active() {
                 let tested = app.0.audio.active()
-                    && matches!(
-                        app.0.page.get(),
-                        Page::Setup(_) | Page::Audio | Page::Permissions
-                    );
+                    && matches!(app.0.page.get(), Page::Setup(_) | Page::Audio);
                 app.cancel_test();
                 if tested && !app.0.audio.active() {
                     app.refresh()
@@ -600,15 +629,25 @@ impl App {
             if !pending.replace(true) {
                 let app = app.clone();
                 let pending = pending.clone();
-                work(audio::session_ready, move |unlocked| {
+                work(audio::session_id, move |result| {
                     pending.set(false);
+                    if app.0.terminating.get() {
+                        return;
+                    }
+                    let unlocked = result.is_ok();
                     if unlocked {
                         app.0.observed_session.set(true)
                     }
                     let lock = !unlocked && app.0.observed_session.get();
+                    let unknown = !unlocked && !lock;
+                    if app.0.session_unknown.replace(unknown) != unknown {
+                        app.refresh_status();
+                    }
                     if app.0.locked.replace(lock) != lock {
                         app.0.root.set_visible(!lock);
                         if lock {
+                            app.0.epoch.set(app.0.epoch.get().wrapping_add(1));
+                            app.disarm();
                             app.cancel_capture();
                             app.0.message.set_visible(false);
                             library::reset_session();
@@ -619,8 +658,11 @@ impl App {
                                     }
                                 }
                             }
+                        } else {
+                            app.refresh()
                         }
                     }
+                    app.check_meetings(result.ok().as_deref());
                 });
             }
             glib::ControlFlow::Continue

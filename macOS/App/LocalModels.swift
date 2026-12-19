@@ -6,6 +6,8 @@ struct LocalModel: Identifiable {
     let bytes: Int
     let installed: Bool
     let sizeOK: Bool
+    let verified: Bool
+    let file: String
 
     init(_ row: Fields) {
         id = row.string("id")
@@ -13,27 +15,72 @@ struct LocalModel: Identifiable {
         bytes = row.int("bytes")
         installed = row.flag("installed")
         sizeOK = row.flag("sizeOK")
+        verified = row.flag("verified")
+        file = row.string("file")
     }
 
     var size: String { ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file) }
-    var detail: String {
-        switch id {
-        case "local/tiny": "Schnell für kurze Sätze. Weniger genau bei Namen."
-        case "local/base": "Klein und sparsam für einfache Diktate."
-        case "local/small": "Guter Einstieg für längere deutsche Texte."
-        case "local/medium": "Mehr Rechenaufwand für anspruchsvolle Aufnahmen."
-        case "local/turbo": "Großes Modell mit beschleunigter Erkennung."
-        default: "Mehrsprachig"
+    var featured: Bool {
+        ["local/tiny", "local/base", "local/small", "local/medium", "local/turbo", "local/large-v3"].contains(id)
+    }
+    var family: String {
+        file.replacingOccurrences(of: "ggml-", with: "").components(separatedBy: "-q")[0].replacingOccurrences(
+            of: ".bin", with: "")
+    }
+    var displayName: String { name.replacingOccurrences(of: "Whisper ", with: "") }
+    var estimatedMemoryMB: Int {
+        // Approximate upper planning values from whisper.cpp's unquantized models.
+        switch family {
+        case "tiny": 273
+        case "base": 388
+        case "small": 852
+        case "medium": 2100
+        default: 3900
         }
+    }
+    func matches(_ query: String) -> Bool {
+        let normalized = query.lowercased().replacingOccurrences(of: "openai/", with: "")
+            .replacingOccurrences(of: "ggerganov/whisper.cpp", with: "whisper")
+            .replacingOccurrences(of: "-", with: " ")
+        let terms = normalized.split(separator: " ")
+        let text = "\(name) \(id) \(file)".lowercased().replacingOccurrences(of: "-", with: " ")
+        return terms.allSatisfy { text.contains($0) }
+    }
+}
+
+struct LocalCapacity {
+    let memory: Int
+    let cores: Int
+    let disk: Int?
+    static func current() -> LocalCapacity {
+        let device = ProcessInfo.processInfo
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let disk = try? home.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity
+        return LocalCapacity(
+            memory: Int(device.physicalMemory / 1_048_576), cores: device.activeProcessorCount, disk: disk)
+    }
+
+    func fits(_ item: LocalModel) -> Bool { item.installed || disk.map { $0 >= item.bytes + 100_000_000 } ?? true }
+    func advice(_ item: LocalModel) -> String {
+        if !fits(item) { return "Zu wenig freier Speicher" }
+        if item.installed && !item.sizeOK { return "Datei unvollständig" }
+        if item.estimatedMemoryMB * 3 > memory || (item.estimatedMemoryMB > 2000 && cores < 6) {
+            return "Kann langsam sein"
+        }
+        if item.id == "local/small" { return "Empfohlen" }
+        if item.estimatedMemoryMB > 2000 { return "Rechenintensiv" }
+        return "Gut geeignet"
     }
 }
 
 struct LocalModelState {
     var rows: [LocalModel] = []
     var runtime = false
-    var verified: String?
-    var checking: String?
-    var awaitingActivation: String?
+    var checking = Set<String>()
+    var capacity = LocalCapacity.current()
+    func ready(_ id: String) -> Bool {
+        runtime && rows.contains { $0.id == id && $0.verified }
+    }
     var operation: String?
     var downloading: String?
     var progress: Double = 0
@@ -49,62 +96,61 @@ extension AppModel {
             local.runtime = data.flag("runtime")
             let rows = data.rows("models")
             local.rows = rows.map(LocalModel.init)
-            if let active = local.verified,
-                !local.runtime || !rows.contains(where: { $0.string("id") == active && $0.flag("verified") })
-            {
-                local.verified = nil
-            }
             if let id = local.downloading, let row = rows.first(where: { $0.string("id") == id }) {
                 local.progress = min(1, Double(row.int("received")) / Double(max(1, row.int("bytes"))))
             }
         } catch {
             local.error = error.localizedDescription
-            local.verified = nil
             local.rows = []
             local.runtime = false
         }
     }
 
-    func checkLocalModel(_ id: String) {
-        guard !isLocked, !closing, prefs.isLocal, prefs.batchModel == id else { return }
-        local.error = ""
-        local.checking = nil
+    func checkLocalModel(_ id: String) { checkLocalModels([id]) }
+
+    func checkLocalModels(_ ids: Set<String>) {
+        guard !isLocked, !closing else { return }
         loadLocalModels()
-        guard local.rows.contains(where: { $0.id == id && $0.installed }) else {
-            local.verified = nil
-            return
-        }
-        local.checking = id
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let check = Result { try Core.call("localReady", ["model": id]) }
-            DispatchQueue.main.async {
-                guard let self, !self.closing, !self.isLocked, self.prefs.isLocal, self.prefs.batchModel == id,
-                    self.local.checking == id
-                else { return }
-                self.local.checking = nil
-                switch check {
-                case .success: self.local.verified = id
-                case .failure(let error):
-                    self.local.verified = nil
-                    self.local.error = error.localizedDescription
+        let pending = local.rows.filter {
+            ids.contains($0.id) && $0.installed && !$0.verified && !local.checking.contains($0.id)
+        }.map(\.id)
+        guard !pending.isEmpty else { return }
+        local.error = ""
+        local.checking.formUnion(pending)
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            for id in pending {
+                let check = Result { try Core.call("localReady", ["model": id]) }
+                DispatchQueue.main.async {
+                    guard let self, !self.closing else { return }
+                    self.local.checking.remove(id)
+                    guard !self.isLocked else { return }
+                    self.loadLocalModels()
+                    if case .failure(let error) = check { self.local.error = error.localizedDescription }
+                    self.refreshMenu()
                 }
-                self.refreshMenu()
             }
         }
     }
 
-    func changeLocalModel(_ item: LocalModel, remove: Bool) {
-        guard !isLocked, !closing, !isolated, !busy, prefs.isLocal, !keyBusy, !transformBusy,
-            local.operation == nil, local.rows.contains(where: { $0.id == item.id && $0.installed == remove })
+    func changeLocalModel(_ item: LocalModel, remove: Bool, useAfterDownload: Bool = false) {
+        guard !isLocked, !closing, !isolated, !busy, !keyBusy, !transformBusy,
+            local.operation == nil, !local.checking.contains(item.id),
+            local.rows.contains(where: { $0.id == item.id && $0.installed == remove })
         else { return }
+        if remove && !prefs.assignedUses(item.id).isEmpty && local.ready(item.id) {
+            report("Weise zuerst unter „Audio & Sprache“ ein anderes Modell zu.", error: true)
+            return
+        }
+        local.capacity = .current()
+        guard remove || (local.runtime && local.capacity.fits(item)) else {
+            local.error = local.runtime ? "Für den Download ist zu wenig Platz frei." : "Die lokale Erkennung fehlt."
+            return
+        }
+        let initialModel = prefs.model
         let id = item.id
         local.error = ""
         local.operation = id
-        if local.awaitingActivation == id { local.awaitingActivation = nil }
-        if remove {
-            if local.checking == id { local.checking = nil }
-            if local.verified == id { local.verified = nil }
-        } else {
+        if !remove {
             local.downloading = id
             local.shouldStop = false
             local.progress = 0
@@ -121,7 +167,12 @@ extension AppModel {
                 self.loadLocalModels()
                 switch result {
                 case .success:
-                    if !remove { self.downloadFinished(id, stopped: stopped) }
+                    if !remove && useAfterDownload && self.prefs.model == initialModel && self.setup
+                        && self.prefs.step == 2
+                    {
+                        self.downloadFinished(id, stopped: stopped)
+                    }
+                    self.local.capacity = .current()
                 case .failure(let error):
                     if !stopped { self.local.error = error.localizedDescription }
                 }
@@ -131,18 +182,8 @@ extension AppModel {
     }
 
     func downloadFinished(_ id: String, stopped: Bool) {
-        guard !closing, prefs.isLocal else { return }
-        if prefs.batchModel == id {
-            // A late Stop can race the atomic installation. Reflect the actual file.
-            if !isLocked { checkLocalModel(id) }
-        } else if !stopped {
-            // Never switch the source of an active recording or change it behind a lock screen.
-            if busy || isLocked || transformBusy || keyBusy {
-                local.awaitingActivation = id
-            } else {
-                prefs.selectModel(id)
-            }
-        }
+        guard !closing, !stopped, !busy, !isLocked, !transformBusy, !keyBusy, local.ready(id) else { return }
+        prefs.assignSpeech(id, to: .dictation)
     }
 
     private func watchDownload(_ id: String) {

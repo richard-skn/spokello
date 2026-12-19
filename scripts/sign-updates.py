@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Sign a local, reviewed set of six desktop/mobile packages. Never upload a release."""
+"""Sign a reviewed macOS, desktop or six-platform release. Never upload a release."""
 import argparse
 import base64
 import hashlib
@@ -104,6 +104,7 @@ def check_linux(data, kind, version):
         "usr/lib/systemd/user/whisperless.service": (common / "whisperless.service").read_bytes(),
         "usr/bin/whisperless-gtk": None,
         "usr/bin/whisperless-cli": None,
+        "usr/share/licenses/whisperless/LICENSE": (ROOT / "LICENSE").read_bytes(),
     }
     with tarfile.open(fileobj=io.BytesIO(payload)) as archive:
         for entry in archive:
@@ -175,9 +176,14 @@ def check_outputs(folder, raw):
         check_build(path, data, release_data["version"], release_data["build"])
 
 
-def catalog(folder, expires):
+def catalog(folder, expires, macos_only=False, desktop_only=False):
     version, build = release()
-    assets = {key: package(folder / name, version, build) for key, name in names(version).items()}
+    packages = names(version)
+    if desktop_only:
+        del packages["android"]
+    if macos_only:
+        packages = {"macos-arm64": packages["macos-arm64"]}
+    assets = {key: package(folder / name, version, build) for key, name in packages.items()}
     return json.dumps(dict(schema=1, version=version, build=build, expires=expires, assets=assets),
                       sort_keys=True, separators=(",", ":")).encode("utf-8") + b"\n"
 
@@ -199,6 +205,9 @@ def verify(raw, signature, public):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--desktop-only", action="store_true", help="Alle fünf Desktop-Pakete ohne Android")
+    scope.add_argument("--macos-only", action="store_true", help="Nur das direkte App-ZIP für Apple Silicon")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--verify", action="store_true")
     mode.add_argument("--key", type=Path, help="Privater P-256-Schlüssel außerhalb des Checkouts")
@@ -217,7 +226,7 @@ def main():
         raw = manifest.read_bytes()
         verify(raw, sig.read_bytes(), public)
         expires = json.loads(raw)["expires"]
-        if not isinstance(expires, int) or expires <= now or raw != catalog(directory, expires):
+        if not isinstance(expires, int) or expires <= now or raw != catalog(directory, expires, args.macos_only, args.desktop_only):
             parser.error("Abgelaufen oder abweichende Pakete.")
     else:
         key = args.key
@@ -230,7 +239,7 @@ def main():
             parser.error("Der Signaturschlüssel passt nicht zum eingebauten Herausgeberschlüssel.")
         if any(p.exists() or p.is_symlink() for p in (manifest, sig)):
             parser.error("Vorhandene Veröffentlichungsdaten bleiben erhalten. Verwende einen neuen Ausgabeordner.")
-        raw = catalog(directory, now + MAX_AGE)
+        raw = catalog(directory, now + MAX_AGE, args.macos_only, args.desktop_only)
         check_outputs(directory, raw)
         signature = openssl("dgst", "-sha256", "-sign", key, data=raw)
         verify(raw, signature, public)

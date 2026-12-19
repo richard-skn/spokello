@@ -18,7 +18,7 @@ pub fn classify(value: &str) -> Option<Credential> {
             .get(..prefix.len())
             .is_some_and(|s| s.eq_ignore_ascii_case(prefix))
     };
-    if starts("sk-admin-") || starts("sutkn_") {
+    if starts("sk-admin-") || starts("sutkn_") || starts("hf_") {
         return Some(Unsupported);
     }
     if starts("sk-") {

@@ -19,12 +19,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packages", type=Path)
     parser.add_argument("output", type=Path, help="Neuer Ausgabeordner")
+    parser.add_argument("--desktop-only", action="store_true", help="Den fünfteiligen Desktop-Katalog prüfen")
     args = parser.parse_args()
+    scope = ["--desktop-only"] if args.desktop_only else []
     subprocess.run([sys.executable, "-I", "-B", ROOT / "scripts/sign-updates.py",
-                    args.packages, "--verify"], check=True)
+                    args.packages, "--verify", *scope], check=True)
     catalog = json.loads((args.packages / "Whisperless-Update-v1.json").read_bytes())
     version = catalog["version"]
     guide = (ROOT / "docs/INSTALLATION.md").read_bytes()
+    terms = (ROOT / "LICENSE").read_bytes()
     github = (ROOT / "docs/GITHUB-INSTALLATION.md").read_bytes()
     shell = (ROOT / "scripts/desktop/install.sh").read_bytes()
     cmd = (ROOT / "scripts/desktop/install.cmd").read_text(encoding="ascii").replace("\n", "\r\n").encode()
@@ -41,7 +44,7 @@ def main():
     args.output.mkdir()
     sums = []
     for system, (keys, script, installer) in bundles.items():
-        files = {script: installer, "INSTALLATION.md": guide}
+        files = {script: installer, "INSTALLATION.md": guide, "LICENSE.txt": terms}
         for key in keys:
             asset = catalog["assets"][key]
             name = asset["name"]

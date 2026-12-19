@@ -98,7 +98,7 @@ def pack_nfpm(folder, nfpm, kind, filename, config, contents, epoch):
     for index, (name, data) in enumerate(contents.items()):
         src = folder / f"file-{index}"
         src.write_bytes(data)
-        mode = 0o755 if name.startswith("usr/bin/") else 0o644
+        mode = 0o755 if name.startswith("usr/bin/") or name == "usr/lib/whisperless/whisper-cli" else 0o644
         config["contents"].append(dict(src=str(src), dst="/" + name, file_info={"mode": mode}))
     manifest = folder / "nfpm.json"
     manifest.write_text(json.dumps(config))
@@ -117,7 +117,7 @@ def pack_nfpm(folder, nfpm, kind, filename, config, contents, epoch):
             name = item.name.removeprefix("./")
             if item.isdir() or (kind == "archlinux" and name in {".MTREE", ".PKGINFO"}):
                 continue
-            mode = 0o755 if name.startswith("usr/bin/") else 0o644
+            mode = 0o755 if name.startswith("usr/bin/") or name == "usr/lib/whisperless/whisper-cli" else 0o644
             if (not item.isfile() or item.uid or item.gid or item.mode != mode
                     or pending.pop(name, None) != archive.extractfile(item).read()):
                 raise SystemExit(f"Abweichender Paketinhalt: {name}")

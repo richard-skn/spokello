@@ -1,5 +1,5 @@
 //! Speech and text requests for the Whisperless background worker.
-//! Batch endpoints are fixed per provider. Live and text requests stay with OpenAI.
+//! Destinations are fixed per provider. Streaming uses the OpenAI live adapter.
 #![forbid(unsafe_code)]
 
 mod http;
@@ -50,6 +50,27 @@ pub const BATCH_MODELS: &[&str] = &[
 ];
 
 pub const TEXT_MODELS: &[&str] = &["gpt-6-luna", "gpt-6.2-sol", "gpt-6.3-astra"];
+
+/// Chat IDs are separate from the speech allowlist. These can never select an audio endpoint.
+pub const CHAT_MODELS: &[&str] = &[
+    "groq/openai/gpt-oss-20b",
+    "groq/openai/gpt-oss-120b",
+    "mistral/mistral-small-2603",
+];
+
+/// Only select a provider's existing key slot after validating the full text model ID.
+pub fn text_credential_model(id: &str) -> Result<&'static str, String> {
+    if CHAT_MODELS.contains(&id) {
+        let provider = id.split_once('/').ok_or(MODEL)?.0;
+        return BATCH_MODELS
+            .iter()
+            .copied()
+            .find(|model| model.split_once('/').is_some_and(|(p, _)| p == provider))
+            .ok_or_else(|| MODEL.into());
+    }
+    check_openai_choice(id, true)?;
+    Ok("gpt-transcribe")
+}
 
 /// A model list lookup alone cannot distinguish speech from text capabilities.
 /// Reject known mismatches locally while allowing new dated/personal OpenAI IDs.

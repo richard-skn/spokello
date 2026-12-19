@@ -15,6 +15,7 @@ final class Taking {
     let probe: Bool
     let live: Bool
     let retry: Bool
+    let copyRequested: Bool
     let destination: Destination
     var started = false
     var ending = false
@@ -70,7 +71,7 @@ final class Taking {
 
     init(
         key: Shortcut, target: MacTextTarget?, project: String?, probe: Bool,
-        live: Bool, retry: Bool, noteCaret: NoteCaret? = nil,
+        live: Bool, retry: Bool, copyRequested: Bool = false, noteCaret: NoteCaret? = nil,
         stillMissing: (() -> Bool)? = nil
     ) {
         shortcut = key
@@ -82,6 +83,7 @@ final class Taking {
         self.probe = probe
         self.live = live
         self.retry = retry
+        self.copyRequested = copyRequested
         destination = (probe || retry) ? .ask : key.destination
         if probe { indication = .probe }
         if !probe && !retry && (destination == .note || noteCaret != nil) { indication = .note }
@@ -232,7 +234,12 @@ extension AppModel {
             resetRecordingKeys()
             return
         }
-        if !speechReady || keyBusy {
+        let needsField = !test && retry == nil && key.destination != .note
+        let caret = needsField ? activeNoteCaret : nil
+        let use: SpeechUse = !test && retry == nil && (key.destination == .note || caret != nil) ? .note : .dictation
+        let route = prefs.forUse(use)
+        let correction = correctionModel(for: use)
+        if !speechReady(for: use) || keyBusy {
             resetRecordingKeys()
             if !keyBusy {
                 if setup {
@@ -242,9 +249,9 @@ extension AppModel {
                     navigate(.account)
                 }
                 report(
-                    prefs.isLocal
-                        ? "Wähle ein geladenes Modell unter Anbieter."
-                        : "Zum Diktieren benötigst du einen Schlüssel für \(prefs.providerName).", error: true,
+                    route.isLocal
+                        ? "Wähle für \(use.title) ein geladenes Modell unter „Audio & Sprache“."
+                        : "Für \(use.title) fehlt der Schlüssel für \(route.providerName).", error: true,
                     probe: test)
             }
             return
@@ -273,16 +280,14 @@ extension AppModel {
         overlay.hide()
         notice = nil
         preview = ""
-        let needsField = !test && retry == nil && key.destination != .note
-        let caret = needsField ? activeNoteCaret : nil
         let external = needsField && caret == nil
         // App exceptions apply even to the dedicated note key. Only a field target needs AX.
         let origin = !test && retry == nil ? NSWorkspace.shared.frontmostApplication : nil
         let readContext =
-            external && correctDictations && key.mode != "raw" && prefs.useContext
+            external && correction != nil && key.mode != "raw" && prefs.useContext
             && !prefs.excludes(origin?.bundleIdentifier)
             && !privateMode
-        let live = prefs.liveEnabled && retry == nil
+        let live = route.liveEnabled && retry == nil
 
         do {
             if retry == nil {
@@ -320,22 +325,23 @@ extension AppModel {
             }
             let take = Taking(
                 key: key, target: target, project: projectID, probe: test, live: live, retry: retry != nil,
-                noteCaret: caret, stillMissing: stillMissing)
+                copyRequested: prefs.copyDictations && !privateMode, noteCaret: caret, stillMissing: stillMissing)
             // A fallback note needs a second focus check after transcription, on the main thread.
             let note = !test && retry == nil && key.destination == .note
             var data: Fields = [
                 "id": retry?.id ?? take.job, "job": take.job, "mode": key.mode,
-                "model": live ? SpeechCatalog.liveModel : prefs.batchModel,
-                "textModel": correctDictations ? prefs.textModel : "",
-                "languages": prefs.recognitionLanguages, "live": live,
+                "model": live ? SpeechCatalog.liveModel : route.batchModel,
+                "textModel": correction ?? "", "textProvider": correction.map(SpeechCatalog.provider) ?? "",
+                "languages": route.recognitionLanguages, "live": live,
                 "useDictionary": false,
                 "learn": false, "test": test, "note": note, "automatic": key.destination == .fallbackNote,
                 "retry": retry != nil,
                 "originalOnWarning": !prefs.reviewCorrections && (key.mode == "standard" || (!test && retry == nil)),
-                "allowOpenAIText": correctDictations, "skipRewrite": !correctDictations,
+                "allowOpenAIText": correction.map(SpeechCatalog.provider) == "openai",
+                "skipRewrite": correction == nil,
                 "profile": prefs.writingProfile(in: external ? bundle : nil, privateMode: privateMode),
             ]
-            if live { data["liveDelay"] = prefs.liveTempo.rawValue }
+            if live { data["liveDelay"] = route.liveTempo.rawValue }
             if let projectID { data["projectId"] = projectID }
             if let target, !excluded {
                 data["sourceApp"] = target.appName
@@ -522,12 +528,26 @@ extension AppModel {
         startTaking(key: key, test: false, retry: item)
     }
 
+    func shouldCopy(_ reply: Fields, take: Taking) -> Bool {
+        take.copyRequested && prefs.copyDictations && !privateMode && !isLocked && !closing && take.followsFocus
+            && reply["sensitive"] as? Bool == false && reply["needsReview"] as? Bool == false
+            && reply.string("warning").isEmpty && reply.string("rewriteWarning").isEmpty
+            && !reply.string("text").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && reply.fields("saved").string("noteId").isEmpty
+    }
+
     func deliver(_ reply: Fields, take: Taking) {
         let text = reply.string("text")
         guard !text.isEmpty, !isLocked, !closing else { return }
         if take.probe {
             probeResults = [reply]
             if !mainVisible { report("Dein Probediktat ist in Whisperless bereit.") }
+            return
+        }
+        if take.retry {
+            // A completed record or expired retention slot must never swallow a new result.
+            retryResult = RetryText(text: text, warning: reply.string("warning"))
+            if selected != .history || !mainVisible { navigate(.history) }
             return
         }
         if reply.flag("usedOriginal") {
@@ -568,6 +588,9 @@ extension AppModel {
         {
             return
         }
+        // A fallback note has already returned. Menu insertion borrows the clipboard
+        // temporarily and must restore this new value afterwards.
+        if shouldCopy(reply, take: take) { copy(text, silently: true) }
         func offer(_ hint: String?) {
             let details = [storageError, hint].compactMap { $0 }.joined(separator: " ")
             let menuOnly = take.followsFocus && !(review.isEmpty ? prefs.showInsertionPanel : prefs.reviewCorrections)

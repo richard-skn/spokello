@@ -21,7 +21,7 @@ struct RootView: View {
                     Sidebar()
                     Rectangle().fill(Color.edge).frame(width: 1).background(Color.page).accessibilityHidden(true)
                     VStack(spacing: 0) {
-                        if !model.pending.isEmpty && !model.busy {
+                        if !model.pending.isEmpty && !model.busy && model.selected != .history {
                             HStack(spacing: 10) {
                                 Image(systemName: "text.bubble").foregroundStyle(Color.whisper).accessibilityHidden(
                                     true)
@@ -36,7 +36,8 @@ struct RootView: View {
                             .background(Color.whisper.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
                             .padding(.horizontal, 30).padding(.bottom, 15)
                         }
-                        page.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        page.accessibilityElement(children: .contain).accessibilityLabel(model.selected.rawValue)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     }.padding(.top, 36).background(WorkspaceMaterial(role: .content))
                 }
             }

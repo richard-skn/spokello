@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 184" width="960" height="184" role="img" aria-labelledby="title desc">
+  <title id="title">Diktieren mit Whisperless</title>
+  <desc id="desc">Halte Control, Option und 2 gedrückt und sprich. Beim Loslassen wird der Text eingefügt. Du sendest ihn selbst ab.</desc>
+  <style>
+    svg { color-scheme: light dark; --page:#F8F8F9; --paper:white; --ink:#18181B; --edge:#E2E1E5; --key:#D6D5DB; --accent:#6244A8; }
+    text { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; fill:var(--ink); text-anchor:middle; }
+    .key rect { fill:var(--paper); stroke:var(--edge); }
+    .key .base { fill:var(--key); }
+    .key text { font-size:23px; font-weight:500; }
+    .legend { font-size:16px; font-weight:560; }
+    @media (prefers-color-scheme: dark) {
+      svg { --page:#141416; --paper:#212124; --ink:#F5F4F7; --edge:#363639; --key:#0A0A0C; --accent:#C7B4FF; }
+    }
+    @media (max-width: 650px) {
+      .legend { font-size: 34px; }
+      .result text { font-size: 26px; transform:translateY(3px); }
+      .result rect { transform:translateX(32px); }
+      .key { transform:translate(-32px,-25px) scale(1.20); }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .cap { animation:press 1.85s ease-in-out 1; }
+      .wave rect { transform-box:fill-box; transform-origin:center; animation:speak 1.15s ease-in-out 1; }
+      .result { animation:arrive 2.02s ease-out 1; }
+    }
+    @keyframes press { 0%,100% {transform:translateY(0)} 13%,84% {transform:translateY(3px)} }
+    @keyframes speak { 0%,100% {transform:scaleY(1)} 30% {transform:scaleY(.38)} 52% {transform:scaleY(1.17)} 76% {transform:scaleY(.63)} }
+    @keyframes arrive { 0%,82% {opacity:0} 100% {opacity:1} }
+  </style>
+  <rect width="960" height="184" rx="20" fill="var(--page)"/>
+  <path d="M320 36V148M640 36V148" stroke="var(--edge)"/>
+  <g class="key">
+    <rect class="base" x="76" y="56" width="50" height="48" rx="10"/>
+    <rect class="base" x="135" y="56" width="50" height="48" rx="10"/>
+    <rect class="base" x="194" y="56" width="50" height="48" rx="10"/>
+    <g class="cap">
+      <rect x="76" y="52" width="50" height="48" rx="10"/>
+      <rect x="135" y="52" width="50" height="48" rx="10"/>
+      <rect x="194" y="52" width="50" height="48" rx="10"/>
+      <path fill="none" d="M93 80L101 72L109 80M149 70H155L165 83H171M164 70H171" stroke="var(--ink)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+      <text x="219" y="84">2</text>
+    </g>
+  </g>
+  <g class="wave" fill="var(--accent)">
+      <rect x="418.2" y="75.5" width="3.6" height="5" rx="1.8" style="animation-delay:270ms"/>
+      <rect x="427.95" y="72" width="4.1" height="12" rx="2.05" style="animation-delay:318ms"/>
+      <rect x="437.75" y="68.5" width="4.5" height="19" rx="2.25" style="animation-delay:366ms"/>
+      <rect x="447.5" y="63" width="5.0" height="30" rx="2.5" style="animation-delay:414ms"/>
+      <rect x="457.25" y="56.5" width="5.5" height="43" rx="2.75" style="animation-delay:462ms"/>
+      <rect x="467.05" y="60.5" width="5.9" height="35" rx="2.95" style="animation-delay:510ms"/>
+      <rect x="476.8" y="49.5" width="6.4" height="57" rx="3.2" style="animation-delay:558ms"/>
+      <rect x="487.05" y="56" width="5.9" height="44" rx="2.95" style="animation-delay:606ms"/>
+      <rect x="497.25" y="61.5" width="5.5" height="33" rx="2.75" style="animation-delay:654ms"/>
+      <rect x="507.5" y="59" width="5.0" height="38" rx="2.5" style="animation-delay:702ms"/>
+      <rect x="517.75" y="67" width="4.5" height="22" rx="2.25" style="animation-delay:750ms"/>
+      <rect x="527.95" y="71.5" width="4.1" height="13" rx="2.05" style="animation-delay:798ms"/>
+      <rect x="538.2" y="75" width="3.6" height="6" rx="1.8" style="animation-delay:846ms"/>
+  </g>
+  <rect x="681" y="55" width="238" height="46" rx="13" fill="var(--paper)" stroke="var(--edge)"/>
+  <g class="result">
+    <text x="796" y="84" font-size="17">Passt dir Freitag?</text>
+    <rect x="870" y="67" width="2.3" height="22" rx="1" fill="var(--accent)"/>
+  </g>
+  <g class="legend">
+    <text x="160" y="143">Gedrückt halten</text>
+    <text x="480" y="143">Sprechen</text>
+    <text x="800" y="143">Loslassen</text>
+  </g>
+</svg>

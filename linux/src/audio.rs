@@ -21,7 +21,7 @@ mod platform;
 #[cfg(windows)]
 #[path = "audio/windows.rs"]
 mod platform;
-pub use platform::devices;
+pub use platform::{active_capture, devices, resolve_mic};
 
 const HZ: usize = 24_000;
 const TICK: Duration = Duration::from_millis(8);
@@ -40,8 +40,15 @@ const CANCEL: u8 = 4;
 
 pub enum Kind {
     Meter,
-    Dictation(Value),
-    Meeting { request: Value, system_audio: bool },
+    Dictation {
+        request: Value,
+        external: bool,
+    },
+    Meeting {
+        request: Value,
+        system_audio: bool,
+        automatic: Option<(u32, String)>,
+    },
 }
 
 #[derive(Debug)]
@@ -50,13 +57,25 @@ pub enum Event {
     Level(f64),
     SystemLevel(f64),
     Partial(String),
-    Processing,
-    Recorded,
+    Processing(Option<Box<Insertion>>),
+    Recorded(Duration),
     Segment(String),
     Retry(String),
     Finished(Value),
     Cancelled,
     Error(String),
+}
+
+/// Kept in process memory only. The UI never reads the editor's contents.
+#[derive(Debug)]
+pub struct Insertion {
+    session: String,
+    editor: crate::desktop::Editor,
+}
+impl Insertion {
+    pub fn insert(self, text: &str) -> Result<()> {
+        crate::desktop::insert(text, &self.session, &self.editor)
+    }
 }
 
 pub struct Handle {
@@ -89,8 +108,8 @@ impl Drop for Handle {
 }
 
 /// This may query the session manager. Never poll it from the GTK main thread.
-pub fn session_ready() -> bool {
-    platform::session().is_some()
+pub fn session_id() -> Result<String> {
+    platform::session().ok_or_else(|| platform::SESSION.into())
 }
 
 pub fn start(engine: Arc<Engine>, input: String, kind: Kind) -> Result<Handle> {
@@ -141,7 +160,7 @@ impl Session {
             return Err(FAILED.into());
         }
         if force || self.id.is_none() || self.checked.elapsed() >= Duration::from_secs(1) {
-            let current = platform::session().ok_or(platform::SESSION)?;
+            let current = session_id()?;
             if self.id.as_ref().is_some_and(|id| id != &current) {
                 return Err(platform::SESSION.into());
             }
@@ -162,9 +181,11 @@ impl Session {
         self.check(true)?;
         #[cfg(unix)]
         let _exclusive = platform::exclusive()?;
+        let external = matches!(kind, Kind::Dictation { external: true, .. });
+        let mut caller = None;
         let mut take = match kind {
             Kind::Meter => Take::Meter,
-            Kind::Dictation(request) => {
+            Kind::Dictation { request, .. } => {
                 if request["retry"] == true || request["meeting"] == true {
                     return Err("Wähle ein neues Diktat.".into());
                 }
@@ -174,8 +195,16 @@ impl Session {
             Kind::Meeting {
                 request,
                 system_audio,
+                automatic,
             } => {
+                if let Some((pid, granted)) = automatic {
+                    if system_audio || self.id.as_ref() != Some(&granted) {
+                        return Err(platform::SESSION.into());
+                    }
+                    caller = Some(pid);
+                }
                 meeting::check_privacy(&engine)?;
+                self.check_model(&engine, &request)?;
                 Take::Meeting(meeting::Recording::new(request, system_audio)?)
             }
         };
@@ -183,6 +212,11 @@ impl Session {
         let monitor = matches!(&take, Take::Meeting(m) if m.system_audio)
             .then(|| platform::Prepared::new("", true))
             .transpose()?;
+        // Looking up the key or checking a large local model can take time.
+        // Don't open a microphone for a call that already finished.
+        if caller.is_some_and(|pid| !platform::active_capture(pid)) {
+            return Err("Der erkannte Anruf ist nicht mehr aktiv.".into());
+        }
         self.check(true)?;
         if self.state() != RECORDING {
             self.state.store(CANCEL, Ordering::SeqCst);
@@ -194,7 +228,18 @@ impl Session {
         let result = match take {
             Take::Meter => meter_result(peak),
             Take::Dictation(mut job) => {
-                self.emit(Event::Processing)?;
+                // The foreground field at the end of speech is the only possible
+                // recipient, even if recognition takes minutes. Other destinations
+                // don't need to inspect an external editor.
+                let recipient = if external {
+                    self.id
+                        .clone()
+                        .zip(crate::desktop::editor_at_stop())
+                        .map(|(session, editor)| Box::new(Insertion { session, editor }))
+                } else {
+                    None
+                };
+                self.emit(Event::Processing(recipient))?;
                 job.finish(self)
             }
             Take::Meeting(m) => m.review(self, &engine),
@@ -206,12 +251,15 @@ impl Session {
     fn check_model(&mut self, engine: &Arc<Engine>, request: &Value) -> Result<()> {
         let model = request["model"].as_str().ok_or("Wähle ein Sprachmodell.")?;
         let local = model.starts_with("local/");
-        let secondary = !local
-            && model.contains('/')
-            && request["allowOpenAIText"] == true
-            && request["mode"] != "raw"
-            && request["skipRewrite"] != true;
-        for name in std::iter::once(model).chain(secondary.then_some("gpt-transcribe")) {
+        let secondary = if !local && request["mode"] != "raw" && request["skipRewrite"] != true {
+            let id = request["textModel"].as_str().unwrap_or_default();
+            let key = whisperless_core::text_credential_model(id)?;
+            (crate::preferences::provider(key) != crate::preferences::provider(model))
+                .then_some(key)
+        } else {
+            None
+        };
+        for name in std::iter::once(model).chain(secondary) {
             self.check(false)?;
             let op = if local { "localReady" } else { "hasKey" };
             let task = worker(engine, op, json!({"model":name}))?;
@@ -224,11 +272,7 @@ impl Session {
                 thread::sleep(TICK);
             }
             if task.join().map_err(|_| FAILED)?? != true {
-                let provider = if name == model {
-                    "den Anbieter"
-                } else {
-                    "OpenAI zur Textbearbeitung"
-                };
+                let provider = crate::preferences::provider(name);
                 return Err(format!(
                     "Hinterlege den Schlüssel für {provider} oder entsperre den Schlüsselbund."
                 ));

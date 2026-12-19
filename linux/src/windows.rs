@@ -99,16 +99,21 @@ fn caret(hwnd: HWND) -> Option<usize> {
         .then_some(selection & 0xffff)
 }
 
-#[derive(PartialEq, Eq)]
-struct Editor {
+#[derive(Debug, PartialEq, Eq)]
+pub struct Editor {
     target: Target,
-    control: HWND,
+    // Numeric identity only. Use the handle returned by a fresh lookup to write.
+    control: usize,
     caret: usize,
     length: usize,
     rich: bool,
 }
 
-fn editor(multiline: bool) -> Option<Editor> {
+pub fn editor_at_stop() -> Option<Editor> {
+    editor(false).map(|(field, _)| field)
+}
+
+fn editor(multiline: bool) -> Option<(Editor, HWND)> {
     let (target, window, thread) = foreground()?;
     if target.profile() == "terminal" {
         return None;
@@ -168,13 +173,16 @@ fn editor(multiline: bool) -> Option<Editor> {
         {
             return None;
         }
-        Some(Editor {
-            target,
+        Some((
+            Editor {
+                target,
+                control: control as usize,
+                caret,
+                length,
+                rich: class != "edit",
+            },
             control,
-            caret,
-            length,
-            rich: class != "edit",
-        })
+        ))
     }
 }
 
@@ -198,33 +206,38 @@ fn replacement(text: &str, rich: bool) -> Zeroizing<Vec<u16>> {
     out
 }
 
-pub fn insert(text: &str) -> Result<()> {
+pub fn insert(text: &str, session: &str, expected: &Editor) -> Result<()> {
     if text.trim().is_empty()
         || text.contains('\0')
         || text.len() > 1024 * 1024
-        || !audio::session_ready()
+        || audio::session_id().as_deref().ok() != Some(session)
     {
         return Err(MANUAL.into());
     }
     let multiline = text.contains(['\r', '\n']);
-    let active = editor(multiline).ok_or(MANUAL)?;
+    let (active, control) = editor(multiline).ok_or(MANUAL)?;
+    if &active != expected {
+        return Err(MANUAL.into());
+    }
     let value = replacement(text, active.rich);
     let units = value.len() - 1;
     let expected = active.length.checked_add(units).ok_or(MANUAL)?;
-    if !audio::session_ready() || editor(multiline).as_ref() != Some(&active) {
+    if audio::session_id().as_deref().ok() != Some(session)
+        || editor(multiline).is_none_or(|(field, _)| field != active)
+    {
         return Err(MANUAL.into());
     }
-    if message(active.control, EM_REPLACESEL, Some(&value)).is_none() {
+    if message(control, EM_REPLACESEL, Some(&value)).is_none() {
         return Err(UNCERTAIN.into());
     }
     // Rich Edit versions may report CRLF lengths while counting each break
     // as a single cursor position. Require a matching caret in that case.
-    let length = message(active.control, WM_GETTEXTLENGTH, None).ok_or(UNCERTAIN)?;
+    let length = message(control, WM_GETTEXTLENGTH, None).ok_or(UNCERTAIN)?;
     if length != expected {
         let breaks = value.iter().filter(|&&unit| unit == 13).count();
         if !active.rich
             || expected.checked_add(breaks) != Some(length)
-            || caret(active.control) != Some(active.caret + units)
+            || caret(control) != Some(active.caret + units)
         {
             return Err(UNCERTAIN.into());
         }

@@ -137,10 +137,46 @@ impl<'a> Session<'a> {
     ) -> Result<String, String> {
         self.job.check()?;
         let body = rewrite_body(config, action, text)?;
-        let data = self.send(Provider::OpenAI, key, |client, base| {
-            client.post(format!("{base}/responses")).json(&body)
+        let (provider, _) = Provider::resolve(text_credential_model(&config.text_model)?)?;
+        let path = if provider == Provider::OpenAI {
+            "responses"
+        } else {
+            "chat/completions"
+        };
+        let data = self.send(provider, key, |client, base| {
+            client.post(format!("{base}/{path}")).json(&body)
         })?;
-        output(&data, &config.text_model)
+        if provider == Provider::OpenAI {
+            return output(&data, &config.text_model);
+        }
+        let requested = body["model"].as_str().ok_or(INVALID)?;
+        let actual = data["model"].as_str().ok_or(INVALID)?;
+        if actual != requested
+            && !(provider == Provider::Mistral
+                && requested == "mistral-small-2603"
+                && actual == "mistral-small-4-0-26-03")
+        {
+            return Err(WRONG_MODEL.into());
+        }
+        let choice = &data["choices"][0];
+        if choice["finish_reason"] != "stop"
+            || choice["message"]["role"] != "assistant"
+            || !choice["message"]["refusal"].is_null()
+            || !choice["message"]["tool_calls"].is_null()
+                && choice["message"]["tool_calls"]
+                    .as_array()
+                    .is_none_or(|items| !items.is_empty())
+        {
+            return Err(
+                "Die Textbearbeitung blieb unvollständig. Bitte das Original behalten.".into(),
+            );
+        }
+        choice["message"]["content"]
+            .as_str()
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .map(String::from)
+            .ok_or_else(|| INVALID.into())
     }
 
     fn send(
@@ -243,7 +279,7 @@ fn transport_error(error: reqwest::Error) -> String {
 }
 
 pub(super) fn rewrite_body(config: &Config, action: &str, text: &str) -> Result<Value, String> {
-    check_openai_choice(&config.text_model, true)?;
+    text_credential_model(&config.text_model)?;
     if text.trim().is_empty() {
         return Err("Für die Textbearbeitung fehlt der Ausgangstext.".into());
     }
@@ -278,18 +314,25 @@ pub(super) fn rewrite_body(config: &Config, action: &str, text: &str) -> Result<
              Erhalte Abhängigkeiten, Verbote, Bedingungen und offene Entscheidungen. Nenne ein Ausgabeformat nur, wenn es \
              vorgegeben wurde. Erfinde keine Rollen, Schritte, Beispiele, Rückfragen oder Zusagen. Kein Titel oder Vorspann."
         }
+        "meeting" => {
+            "Erstelle ein knappes Besprechungsprotokoll. Antworte nur mit einem JSON-Objekt mit genau den drei Feldern \"points\", \"decisions\" und \"tasks\". \
+             Jedes Feld ist eine Liste aus kurzen Zeichenketten. Fasse Inhalte in points in Stichpunkten zusammen. \
+             Übernimm nur ausdrücklich getroffene Entscheidungen in decisions und vereinbarte Aufgaben in tasks. \
+             Nenne Zuständige und Termine nur, wenn sie genannt wurden. Bewahre Unsicherheit. Verwende für fehlende Punkte leere Listen."
+        }
         "summary" => {
             "Fasse die Notiz knapp und nachvollziehbar zusammen. Unterscheide Beschlossenes, offene Fragen und ausdrücklich genannte Aufgaben. Erfinde keine Namen, Zuständigkeiten oder Fristen. Lasse leere Rubriken weg."
         }
         _ => return Err("Unbekannte Textaktion.".into()),
     };
     let mut input = json!({"text": text});
-    if action != "summary" {
+    let summarize = matches!(action, "summary" | "meeting");
+    if !summarize {
         let hints = config.hints()?;
         input["schreibweisen"] = json!(hints.keywords);
         input["kontext"] = json!(hints.context);
     }
-    let layout = if action == "summary" {
+    let layout = if summarize {
         ""
     } else {
         "\nÜbernimm bei eindeutiger Selbstkorrektur die letzte Fassung. Bewahre unklare Stellen im Wortlaut. \
@@ -310,6 +353,22 @@ pub(super) fn rewrite_body(config: &Config, action: &str, text: &str) -> Result<
          Behalte Sprache und Sprachwechsel, Eigennamen, Code, Dateipfade, Zahlen, Einheiten, Termine, Verneinungen und Unsicherheiten bei. \
          Gib ausschließlich das Ergebnis ohne Vorrede oder umschließendes Zitat aus.\n{task}{layout}"
     );
+    if let Some((provider, model)) = config.text_model.split_once('/') {
+        let mut chat = json!({
+            "model": model,
+            "messages": [
+                {"role":"system", "content": instructions},
+                {"role":"user", "content": input.to_string()}
+            ],
+        });
+        if provider == "groq" {
+            chat["max_completion_tokens"] = json!(8192);
+            chat["reasoning_effort"] = json!("low");
+        } else {
+            chat["max_tokens"] = json!(8192);
+        }
+        return Ok(chat);
+    }
     let mut body = json!({
         "model": config.text_model,
         "store": false,

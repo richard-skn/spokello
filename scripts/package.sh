@@ -21,12 +21,14 @@ version=$(plutil -extract WhisperlessVersion raw "$app/Contents/Info.plist")
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9a-zA-Z.+-]+)?$ ]] || stop 'Ungültige Paketversion.'
 if [[ $mode == --repack ]]; then
     revision=$(git rev-parse --verify "v$version^{commit}") || stop 'Der Versions-Tag fehlt.'
-    [[ $(sed -n '2p' "$app/Contents/Resources/Build.txt") == "Commit $revision" ]] ||
+    stamp=$(sed -n '2p' "$app/Contents/Resources/Build.txt")
+    [[ $stamp == "Commit $revision" || ( $(git rev-parse --verify HEAD) == "$revision" &&
+       -z $(git --no-optional-locks status --porcelain) && $stamp == "$(/usr/bin/python3 -I scripts/mac-build-id.py)" ) ]] ||
         stop 'Die App gehört nicht zu diesem Tag.'
 elif [[ $mode == --local-repack ]]; then
     revision=$(git rev-parse --verify HEAD) || stop 'Kein passender Git-Stand.'
     [[ $(awk -F'"' '/^version[[:space:]]*=/ {print $2; exit}' crates/core/Cargo.toml) == "$version" &&
-       $(sed -n '2p' "$app/Contents/Resources/Build.txt") == "Commit $revision (mit lokalen Änderungen)" ]] ||
+       $(sed -n '2p' "$app/Contents/Resources/Build.txt") == "$(/usr/bin/python3 -I scripts/mac-build-id.py)" ]] ||
         stop 'Der lokale Build passt nicht zur Projektversion oder zum Git-Stand.'
     printf '%s\n' 'Lokales Paket aus der vorhandenen Release-App mit unveröffentlichten Änderungen.'
 fi

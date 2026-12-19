@@ -175,6 +175,7 @@ enum SpeechCatalog {
     static let liveModel = "gpt-live-transcribe"
     static let models: [String] = (try? Core.call("batchModels") as? [String]) ?? ["gpt-transcribe"]
     static let localLanguages = Set((try? Core.call("localLanguages") as? [String]) ?? [])
+    static let chatModels = (try? Core.call("chatModels") as? [String]) ?? []
     static let textModels: [String] = (try? Core.call("textModels") as? [String]) ?? ["gpt-6-luna"]
 
     static func validate(_ id: String, text: Bool) throws {
@@ -205,6 +206,33 @@ enum LiveTempo: String, CaseIterable {
         case .high: "Mehr gesprochene Wörter abwarten, um den Zusammenhang zu erkennen."
         }
     }
+}
+
+enum SpeechUse: String, CaseIterable, Identifiable {
+    case dictation, note, meeting
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .dictation: "Diktate"
+        case .note: "Notizen"
+        case .meeting: "Meetings"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .dictation: "waveform"
+        case .note: "note.text"
+        case .meeting: "person.2"
+        }
+    }
+}
+
+struct ProcessingOptions: Codable, Equatable {
+    var speech: String?
+    var languages: [String]?
+    var live: Bool?
+    var tempo: String?
+    var text: String?
 }
 
 struct Preferences: Codable {
@@ -242,6 +270,9 @@ struct Preferences: Codable {
             return key
         }
         set { personalKey = newValue }
+    }
+    var editableShortcuts: [Shortcut] {
+        advancedModes ? shortcuts : [standardKey, shortcuts[3]]
     }
     var visibleShortcuts: [Shortcut] {
         if advancedModes { return shortcuts }
@@ -308,14 +339,14 @@ struct Preferences: Codable {
         else { return [] }
         return [code]
     }
+    var multipleLanguages: Bool {
+        liveEnabled || batchModel.hasPrefix("gpt-transcribe") || batchModel == "elevenlabs/scribe_v3"
+            || provider == "deepgram"
+    }
     var usesAutomaticLanguage: Bool {
         if isLocal { return recognitionLanguages.isEmpty }
         guard let language = languages.first else { return true }
-        if liveEnabled || batchModel.hasPrefix("gpt-transcribe") || batchModel == "elevenlabs/scribe_v3"
-            || provider == "deepgram"
-        {
-            return false
-        }
+        if multipleLanguages { return false }
         guard languages.count == 1 else { return true }
         if ["groq", "mistral", "xai"].contains(provider) && language.count == 3 {
             return !(provider == "xai" && ["yue", "fil"].contains(language))
@@ -355,14 +386,106 @@ struct Preferences: Codable {
             selectedModels?[previous] = batchModel
         }
         batchModel = id
-        if previous != provider { extraTextProcessing = false }
+        if previous != provider {
+            useContext = false
+            extraTextProcessing = false
+            self[.dictation].text = nil
+            if self[.meeting].speech == nil { automaticMeetingAnalysis = false }
+        }
     }
+    // Absent per-task settings preserve the previous shared speech configuration. A snapshot
+    // is resolved once at the start of a recording, never when browsing model catalogs.
+    private var taskOptions: [String: ProcessingOptions]?
+    private var automaticAnalysis: Bool?
+    var automaticMeetingAnalysis: Bool {
+        get { automaticAnalysis ?? false }
+        set { automaticAnalysis = newValue }
+    }
+    subscript(use: SpeechUse) -> ProcessingOptions {
+        get { taskOptions?[use.rawValue] ?? ProcessingOptions() }
+        set {
+            if taskOptions == nil { taskOptions = [:] }
+            taskOptions?[use.rawValue] = newValue
+        }
+    }
+
+    func forUse(_ use: SpeechUse) -> Preferences {
+        guard use != .dictation else { return self }
+        let options = self[use]
+        var result = self
+        if let speech = options.speech {
+            result.selectModel(speech)
+            result.correctWithOpenAI = false
+        }
+        result.live = use != .meeting && (options.live ?? result.live)
+        if let tempo = options.tempo { result.liveDelay = tempo }
+        if let chosen = options.languages { result.languages = chosen }
+        return result
+    }
+
+    func assignedUses(_ id: String) -> [SpeechUse] {
+        SpeechUse.allCases.filter { forUse($0).batchModel == id }
+    }
+
+    mutating func assignSpeech(_ id: String?, to use: SpeechUse) {
+        if use == .dictation {
+            if let id, id != batchModel { selectModel(id) }
+            return
+        }
+        guard self[use].speech != id else { return }
+        // Never carry an automatic transfer over to a newly selected service.
+        self[use] = ProcessingOptions(speech: id, languages: self[use].languages)
+        if use == .meeting { automaticMeetingAnalysis = false }
+    }
+
+    func textChoice(for use: SpeechUse) -> String {
+        if let selected = self[use].text { return selected }
+        switch use {
+        case .dictation: return correctWithOpenAI ? textModel : ""
+        case .note: return forUse(.note).allowOpenAIText ? textModel : ""
+        case .meeting: return ""
+        }
+    }
+
+    mutating func assignText(_ id: String, to use: SpeechUse) {
+        if use == .dictation {
+            let previous = textChoice(for: .dictation)
+            if previous.isEmpty || id.isEmpty || SpeechCatalog.provider(previous) != SpeechCatalog.provider(id) {
+                useContext = false
+            }
+            let openAI = !id.isEmpty && SpeechCatalog.provider(id) == "openai"
+            if openAI { textModel = id }
+            correctWithOpenAI = openAI
+            self[use].text = !id.isEmpty && !openAI ? id : nil
+        } else {
+            if use == .meeting && textChoice(for: use) != id { automaticMeetingAnalysis = false }
+            self[use].text = id
+        }
+    }
+
+    func preferredModel(_ service: String) -> String {
+        if service == provider { return batchModel }
+        var selection = self
+        selection.selectProvider(service)
+        return selection.batchModel
+    }
+
+    mutating func rememberModel(_ id: String) {
+        if selectedModels == nil { selectedModels = [:] }
+        selectedModels?[SpeechCatalog.provider(id)] = id
+    }
+
     var textModel = "gpt-6-luna"
     // Optional backing value keeps existing preferences decodable on update.
     private var menuPasteEnabled: Bool?
     var chatMenuPaste: Bool {
         get { menuPasteEnabled ?? true }
         set { menuPasteEnabled = newValue }
+    }
+    private var automaticClipboard: Bool?
+    var copyDictations: Bool {
+        get { automaticClipboard ?? false }
+        set { automaticClipboard = newValue }
     }
     var useContext = false
     // Preserve the serialized key for older builds. New dictations never consult it.

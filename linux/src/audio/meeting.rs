@@ -109,7 +109,9 @@ impl Recording {
 
     pub(super) fn review(mut self, session: &mut Session, engine: &Arc<Engine>) -> Result<Value> {
         self.join_tail();
-        let mut next = Event::Recorded;
+        let mut next = Event::Recorded(Duration::from_secs_f64(
+            self.offsets[0] as f64 / SECOND as f64,
+        ));
         loop {
             session
                 .state
@@ -124,7 +126,7 @@ impl Recording {
             }
             session.check(true)?;
             check_privacy(engine)?;
-            session.emit(Event::Processing)?;
+            session.emit(Event::Processing(None))?;
             match self.process(session, engine) {
                 Ok(()) if self.text.is_empty() => return Err(SILENT.into()),
                 Ok(()) => return Ok(json!({"text":self.text})),

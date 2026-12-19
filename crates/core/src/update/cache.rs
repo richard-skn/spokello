@@ -164,8 +164,12 @@ fn existing(path: &Path) -> Result<Option<File>> {
 }
 
 fn same(file: &File, path: &Path) -> Result<()> {
+    check_identity(identity(file)?, path)
+}
+
+fn check_identity(expected: (u64, u64), path: &Path) -> Result<()> {
     let other = existing(path)?.ok_or(STORAGE)?;
-    if identity(file)? != identity(&other)? {
+    if expected != identity(&other)? {
         return Err(STORAGE);
     }
     Ok(())
@@ -393,13 +397,16 @@ impl Part {
 
     pub fn commit(self, name: &str) -> Result<()> {
         self.file.sync_all().map_err(|_| STORAGE)?;
-        same(&self.file, &self.path)?;
+        // Keep the handle open, but capture both identifiers before the rename.
+        // Wine can lose the volume serial on the old handle after a rename.
+        let original = identity(&self.file)?;
+        check_identity(original, &self.path)?;
         let destination = self.path.with_file_name(name);
         if name != RECORD && existing(&destination)?.is_some() {
             return Err(STORAGE);
         }
         fs::rename(&self.path, &destination).map_err(|_| STORAGE)?;
-        same(&self.file, &destination)
+        check_identity(original, &destination)
     }
 }
 

@@ -22,7 +22,6 @@ struct GeneralPage: View {
 
     var body: some View {
         PageColumn {
-            PageTitle("Allgemein")
             PanelGroup("Auf diesem Mac") {
                 LoginRow()
                 FineLine()
@@ -34,48 +33,53 @@ struct GeneralPage: View {
                 }
                 FineLine()
                 PreferenceRow(
-                    "Einrichtung wiederholen", "Deine bestehenden Einstellungen bleiben erhalten.",
-                    icon: "slider.horizontal.3"
+                    "Aufnahmeleiste", icon: "waveform.path"
                 ) {
-                    Button("Einrichtung öffnen") { model.goToStep(0) }.disabled(model.busy)
-                }
-            }
-            PanelGroup("Einfügen") {
-                PreferenceRow(
-                    "Einfügefenster anzeigen",
-                    model.prefs.showInsertionPanel
-                        ? "Öffnet die Zielauswahl, wenn das Feld fehlt oder das Einfügen unklar bleibt."
-                        : "Ohne eindeutige Bestätigung bleibt das Diktat still in der Menüleiste.",
-                    icon: "text.bubble"
-                ) {
-                    Toggle("Einfügefenster anzeigen", isOn: $model.prefs.showInsertionPanel)
-                        .toggleStyle(.switch).controlSize(.small).labelsHidden()
+                    HStack(spacing: 12) {
+                        Button("Vorschau") { model.overlay.preview() }
+                            .help("Drei Sekunden mit Beispielpegel anzeigen. Dein Mikrofon bleibt aus.")
+                            .disabled(model.metering || !model.pending.isEmpty)
+                        Toggle("Aufnahmeleiste", isOn: $model.prefs.showLevels).labelsHidden().toggleStyle(.switch)
+                            .controlSize(.small)
+                    }.disabled(model.busy)
                 }
                 FineLine()
-                PreferenceRow(
-                    "Unsichere Korrekturen prüfen",
-                    model.prefs.reviewCorrections
-                        ? "Bei Zweifeln kannst du die Korrektur vor dem Einfügen prüfen."
-                        : "Bei Zweifeln fügt Whisperless deinen ursprünglichen Wortlaut ein.",
-                    icon: "text.badge.checkmark"
-                ) {
+                PreferenceRow("Einrichtung wiederholen", icon: "slider.horizontal.3") {
+                    Button("Einrichtung öffnen") { model.goToStep(0) }.disabled(model.busy)
+                        .buttonStyle(TextAction())
+                }
+            }
+            PanelGroup("Diktate") {
+                PreferenceRow("Automatisch kopieren", icon: "doc.on.doc") {
+                    Toggle(
+                        "Diktate automatisch kopieren",
+                        isOn: model.privateMode ? .constant(false) : $model.prefs.copyDictations
+                    )
+                    .disabled(model.privateMode || model.busy)
+                    .help("Ersetzt nach einem Diktat den Inhalt der Zwischenablage. Im Privatmodus aus.")
+                }
+                FineLine()
+                PreferenceRow("Einfügefenster anzeigen", icon: "text.bubble") {
+                    Toggle("Einfügefenster anzeigen", isOn: $model.prefs.showInsertionPanel)
+                        .help("Öffnet die Zielauswahl, wenn das Textfeld fehlt oder das Einfügen unklar bleibt.")
+                }
+                FineLine()
+                PreferenceRow("Einsetzen über das App-Menü", icon: "doc.on.clipboard") {
+                    Toggle(
+                        "Einsetzen über das App-Menü",
+                        isOn: model.privateMode ? .constant(false) : $model.prefs.chatMenuPaste
+                    )
+                    .disabled(model.busy || model.privateMode)
+                    .help("Verwendet bei Bedarf kurz die Zwischenablage. Andere Apps können den Text mitlesen.")
+                }
+                FineLine()
+                PreferenceRow("Unsichere Korrekturen prüfen", icon: "text.badge.checkmark") {
                     Toggle("Unsichere Korrekturen prüfen", isOn: $model.prefs.reviewCorrections)
-                        .toggleStyle(.switch).controlSize(.small).labelsHidden()
+                        .help("Bei Zweifeln die Korrektur vor dem Einfügen prüfen.")
                 }
-            }
-            PanelGroup("Systemzugriff") {
-                PreferenceRow(
-                    "Berechtigungen",
-                    model.permissionsReady
-                        ? "Mikrofon und Einfügen sind freigegeben."
-                        : "Prüfe den Mikrofonzugriff und die Freigabe zum Einfügen.",
-                    icon: model.permissionsReady ? "checkmark.shield" : "shield"
-                ) {
-                    Button("Verwalten …") { model.navigate(.permissions) }
-                }
-            }
+            }.toggleStyle(.switch).controlSize(.small).labelsHidden()
             UpdateSettings()
-            PanelGroup("Über die App") {
+            PanelGroup {
                 HStack(spacing: 16) {
                     Wordmark(size: 16)
                     Spacer()
@@ -83,10 +87,8 @@ struct GeneralPage: View {
                         .foregroundStyle(.secondary).textSelection(.enabled)
                 }.padding(16)
             }
-            HelpLine(
-                "Wenn du das Fenster schließt, bleiben deine Kürzel aktiv. Über das Symbol in der Menüleiste öffnest oder beendest du Whisperless.",
-                icon: "menubar.rectangle")
         }.onAppear { model.updateSystem() }
+            .onDisappear { model.overlay.endPreview() }
     }
 }
 
@@ -95,42 +97,48 @@ private struct UpdateSettings: View {
 
     var body: some View {
         PanelGroup("Updates") {
-            PreferenceRow("GitHub", updates.status, icon: "arrow.triangle.2.circlepath") {
-                if updates.checking {
-                    ProgressView().controlSize(.small)
-                } else if updates.awaitingApproval {
-                    Button("Beim Beenden installieren") { updates.approve() }
-                } else if updates.manualDownload {
-                    Button("Zum Download") {
-                        if let url = URL(string: "https://github.com/richard-skn/whisperless/releases") {
-                            NSWorkspace.shared.open(url)
+            PreferenceRow(
+                updates.privateGitHub ? "GitHub · Privat" : "GitHub", updates.status,
+                icon: "arrow.triangle.2.circlepath"
+            ) {
+                HStack(spacing: 10) {
+                    if updates.checking {
+                        ProgressView().controlSize(.small)
+                    } else if updates.awaitingApproval {
+                        Button("Beim Beenden installieren") { updates.approve() }
+                    } else if updates.manualDownload {
+                        Button("Zum Download") {
+                            if let url = URL(string: "https://github.com/richard-skn/whisperless/releases") {
+                                NSWorkspace.shared.open(url)
+                            }
                         }
+                    } else {
+                        Button("Jetzt prüfen") { updates.check() }
                     }
-                } else {
-                    Button("Jetzt prüfen") { updates.check() }
+                    Menu {
+                        Toggle(
+                            "Privater Zugriff über GitHub CLI",
+                            isOn: Binding(
+                                get: { updates.privateGitHub }, set: updates.setPrivateGitHub
+                            ))
+                    } label: {
+                        Image(systemName: "ellipsis.circle").frame(width: 22, height: 22)
+                    }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 22)
+                    .disabled(updates.checking).accessibilityLabel("GitHub-Zugriff")
+                    .help("Nur bei einem privaten Repository nötig. Die Anmeldung erfolgt über die GitHub CLI.")
                 }
             }
             FineLine()
             PreferenceRow(
-                "Automatisch aktualisieren",
-                "Beim Start und alle sechs Stunden prüfen. Installation beim Beenden.", icon: "clock"
+                "Automatisch aktualisieren", icon: "clock"
             ) {
                 Toggle(
                     "Automatisch aktualisieren",
                     isOn: Binding(get: { updates.automatic }, set: updates.setAutomatic)
                 ).toggleStyle(.switch).controlSize(.small).labelsHidden()
             }
-            FineLine()
-            PreferenceRow(
-                "Privater GitHub-Zugriff",
-                "Für private Updates einmal mit „gh auth login“ anmelden. Dein Konto braucht Lesezugriff.",
-                icon: "lock"
-            ) {
-                Toggle(
-                    "Privater GitHub-Zugriff",
-                    isOn: Binding(get: { updates.privateGitHub }, set: updates.setPrivateGitHub)
-                ).toggleStyle(.switch).controlSize(.small).labelsHidden()
-            }
+            .help("Beim Start und alle sechs Stunden prüfen. Geprüfte Updates beim Beenden installieren.")
         }.disabled(!updates.available)
     }
 }
@@ -161,7 +169,7 @@ private struct RetentionPicker: View {
         }
     }
     var body: some View {
-        Menu {
+        SettingMenu(name, description(current), width: 180) {
             ForEach((disabledAllowed ? [0] : []) + [1, 7, 30, 90, 365, -1], id: \.self) { days in
                 Button {
                     apply(days)
@@ -178,10 +186,7 @@ private struct RetentionPicker: View {
                 input = current > 0 ? String(current) : ""
                 custom = true
             }
-        } label: {
-            Text(description(current))
         }
-        .frame(width: 157).accessibilityLabel(name).accessibilityValue(description(current))
         .popover(isPresented: $custom) {
             VStack(alignment: .leading, spacing: 13) {
                 Text("Eigene Aufbewahrungsdauer").font(.headline)
@@ -283,35 +288,24 @@ struct PrivacyPage: View {
 
     var body: some View {
         PageColumn {
-            HStack {
-                PageTitle("Datenschutz", "Du entscheidest, was Whisperless speichert und beim Diktieren nutzt.")
-                HelpButton(title: "Datenschutz") {
-                    Text(
-                        "Der Privatmodus pausiert das Speichern von Diktaten. Für vollständig lokale Spracherkennung wähle unter „Anbieter“ ein Modell auf deinem Mac."
-                    )
-                    Text("Bei einem API-Anbieter gelten dessen Bedingungen für die übermittelten Daten.")
-                    if model.prefs.supportsLive || model.prefs.allowOpenAIText {
-                        Link(
-                            "Datenverarbeitung bei OpenAI",
-                            destination: URL(string: "https://developers.openai.com/api/docs/guides/your-data")!)
+            PanelGroup {
+                PreferenceRow("Privatmodus", icon: "hand.raised") {
+                    HStack(spacing: 17) {
+                        HelpButton(title: "Datenschutz") {
+                            Text(
+                                "Der Privatmodus pausiert Verlauf, Tonablage, Statistik, Kontext und automatisches Kopieren. Du kannst weiterhin bewusst Notizen sichern."
+                            )
+                            Text(
+                                "Die gewählten Dienste bleiben aktiv. Bei API-Anbietern gelten deren Bedingungen. Für Offline-Diktate wähle ein lokales Modell."
+                            )
+                            Text("Die lokale Datenbank nutzt macOS-Dateirechte und hat keine eigene Verschlüsselung.")
+                            Text(
+                                "Die Aufbewahrungsdauer gilt auch für Favoriten und archivierte Diktate. Notizen bleiben davon unabhängig."
+                            )
+                        }
+                        toggle("Privatmodus", "privateMode")
                     }
                 }
-            }
-            PanelGroup {
-                PreferenceRow(
-                    "Privatmodus",
-                    "Pausiert Verlauf, Tonablage und Statistik. Der Chat bleibt ungenutzt. Bewusst gesicherte Notizen bleiben möglich.",
-                    icon: "hand.raised"
-                ) {
-                    toggle("Privatmodus", "privateMode")
-                }
-            }
-            VStack(alignment: .leading, spacing: 10) {
-                HelpLine(
-                    model.prefs.isLocal
-                        ? "Lokale Modelle verarbeiten die Sprache auf diesem Mac. Die lokale Datenbank ist durch macOS-Dateirechte geschützt und hat keine eigene Verschlüsselung."
-                        : "Die Spracherkennung läuft auch im Privatmodus über \(model.prefs.providerName). Die lokale Datenbank ist durch macOS-Dateirechte geschützt und hat keine eigene Verschlüsselung.",
-                    icon: "lock")
             }
             retention
             context
@@ -319,7 +313,7 @@ struct PrivacyPage: View {
             statistics
             PanelGroup("Daten löschen") {
                 PreferenceRow(
-                    "Lokal gespeicherte Inhalte", "Notizen löschst du einzeln direkt in den Notizen.", icon: "trash"
+                    "Lokal gespeicherte Inhalte", icon: "trash"
                 ) {
                     Menu("Auswählen") {
                         clear(
@@ -338,7 +332,7 @@ struct PrivacyPage: View {
                         )
                         clear(
                             "resetStats", "Statistik zurücksetzen", "Alle Tageswerte und Wortzähler werden entfernt.")
-                    }.frame(width: 157)
+                    }.frame(width: 180)
                 }
             }
         }
@@ -359,7 +353,7 @@ struct PrivacyPage: View {
 
     private var retention: some View {
         PanelGroup("Speicherung") {
-            PreferenceRow("Textverlauf", "Original, Ergebnis und App-Name", icon: "text.alignleft") {
+            PreferenceRow("Textverlauf", icon: "text.alignleft") {
                 RetentionPicker(
                     name: "Textverlauf", current: model.settings.int("historyDays"), disabledAllowed: true
                 ) {
@@ -367,12 +361,17 @@ struct PrivacyPage: View {
                 }
             }
             FineLine()
-            PreferenceRow("Tonaufnahmen", "Zum Anhören oder erneuten Transkribieren.", icon: "waveform") {
-                Picker("Tonaufnahmen", selection: Binding(get: { audioMode }, set: changeAudio)) {
-                    Text("Aus").tag("off")
-                    Text("Nur bei Fehlern").tag("failures")
-                    Text("Alle Diktate").tag("all")
-                }.labelsHidden().frame(width: 157)
+            PreferenceRow("Tonaufnahmen", icon: "waveform") {
+                SettingMenu(
+                    "Tonaufnahmen", ["failures": "Nur bei Fehlern", "all": "Alle Diktate"][audioMode] ?? "Aus",
+                    width: 180
+                ) {
+                    Picker("Tonaufnahmen", selection: Binding(get: { audioMode }, set: changeAudio)) {
+                        Text("Aus").tag("off")
+                        Text("Nur bei Fehlern").tag("failures")
+                        Text("Alle Diktate").tag("all")
+                    }.pickerStyle(.inline).labelsHidden()
+                }
             }
             if audioMode != "off" {
                 FineLine()
@@ -387,37 +386,37 @@ struct PrivacyPage: View {
         }.disabled(model.privateMode)
     }
 
+    private var contextDetail: String {
+        guard let id = model.correctionModel(for: .dictation) else {
+            return "Erst bei aktiver Textkorrektur verfügbar."
+        }
+        let text = SpeechCatalog.name(SpeechCatalog.provider(id))
+        let recipients = model.prefs.provider == "openai" && text != "OpenAI" ? "OpenAI und " + text : text
+        return "Bis zu 480 Zeichen aus dem aktiven Gespräch an \(recipients) senden."
+    }
+
     private var context: some View {
         PanelGroup("Erkennung verbessern") {
             PreferenceRow(
                 "Aktuelles Gespräch berücksichtigen",
-                model.correctDictations
-                    ? "Bei Freigabe können bis zu 480 Zeichen an OpenAI gehen. Dazu kann Text anderer Personen gehören."
-                    : "Die Textkorrektur mit OpenAI ist aus. Der Gesprächsausschnitt bleibt deaktiviert, auch bei gesetztem Schalter.",
+                contextDetail,
                 icon: "bubble.left"
             ) {
                 Toggle(
                     "Kontext",
                     isOn: Binding(
-                        get: { model.prefs.useContext },
-                        set: { enable in
-                            model.prefs.useContext = enable
-                            if !enable {
-                                model.projectLinks.removeAll()
-                                model.lastContext = nil
-                            }
-                        })
+                        get: { model.correctDictations && !model.privateMode && model.prefs.useContext },
+                        set: { model.prefs.useContext = $0 })
                 ).toggleStyle(.switch).controlSize(.small).labelsHidden()
             }
-        }.disabled(model.privateMode)
+        }.disabled(model.privateMode || !model.correctDictations)
     }
 
     private var apps: some View {
         VStack(alignment: .leading, spacing: 9) {
             PanelGroup("Ausnahmen je App") {
                 PreferenceRow(
-                    "App ausschließen",
-                    "Verhindert den Zugriff auf den Gesprächskontext und Meeting-Hinweise für diese App. Diktate und Speicherfristen bleiben unverändert.",
+                    "Kontext und Anruferkennung ausschließen",
                     icon: "app.dashed"
                 ) {
                     Button("App auswählen …") {
@@ -425,7 +424,7 @@ struct PrivacyPage: View {
                             !model.prefs.excludes(id)
                         else { return }
                         updateApp(id, rule: "all")
-                    }
+                    }.buttonStyle(TextAction())
                 }
                 ForEach(exceptions, id: \.self) { id in
                     FineLine()
@@ -458,17 +457,18 @@ struct PrivacyPage: View {
     private var statistics: some View {
         PanelGroup("Statistik") {
             PreferenceRow(
-                "Wörter und Diktierzeit zählen", "Tageswerte bleiben auch beim Löschen des Verlaufs erhalten.",
+                "Wörter und Diktierzeit zählen",
                 icon: "chart.bar"
             ) {
                 toggle("Statistik", "stats")
             }
             FineLine()
-            PreferenceRow("Dein Tipptempo", "Grundlage für die geschätzte Zeitersparnis.", icon: "keyboard") {
+            PreferenceRow("Tipptempo", icon: "keyboard") {
                 Button("\(model.settings.int("typingWpm")) Wörter/Min.") {
                     input = String(model.settings.int("typingWpm"))
                     editTempo = true
                 }
+                .buttonStyle(TextAction())
                 .popover(isPresented: $editTempo) {
                     VStack(alignment: .leading, spacing: 13) {
                         Text("Wörter pro Minute").font(.headline)

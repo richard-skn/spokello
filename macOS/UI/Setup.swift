@@ -7,7 +7,7 @@ struct LoginRow: View {
         PreferenceRow(
             "Beim Anmelden starten",
             model.autostart == .requiresApproval
-                ? "macOS wartet auf deine Freigabe." : "Whisperless bleibt in der Menüleiste bereit.",
+                ? "macOS wartet auf deine Freigabe." : "",
             icon: "power"
         ) {
             HStack {
@@ -154,36 +154,22 @@ struct SetupView: View {
     @ViewBuilder private var section: some View {
         switch step {
         case 1:
-            title(
-                "Mikrofon und Berechtigungen",
-                "Wähle dein Mikrofon. Es startet erst beim Test oder Diktat.")
+            title("Berechtigungen", "Erlaube das Mikrofon und das Einfügen in Textfelder.")
             PermissionControls()
-            SetupOptions(name: "Sprachen wählen") {
-                PanelGroup { LanguageControl() }
+            SetupOptions(name: "Mikrofon und Sprachen") {
+                PanelGroup {
+                    MicrophoneControl()
+                    FineLine()
+                    LanguageControl()
+                }
             }
         case 2:
             title(
                 "Spracherkennung wählen",
-                model.prefs.isLocal
-                    ? "Lade einmal ein Modell. Danach kannst du auch ohne Internet diktieren."
-                    : model.prefs.liveEnabled
-                        ? "Im Live-Modus erhält OpenAI deine Stimme schon beim Sprechen. Die Kosten hängen vom Modell ab."
-                        : "Deine Aufnahme geht nach dem Diktat an \(model.prefs.providerName). Die Kosten hängen vom Modell ab."
+                "Bei einem API-Anbieter fallen je nach Modell Kosten an. Lokale Modelle verarbeiten Ton auf deinem Mac."
             )
-            SpeechSourcePicker(editing: editingCredential)
-            if model.prefs.isLocal {
-                LocalModelsPanel(setup: true)
-            } else {
-                PanelGroup { ProviderSelection(editing: editingCredential) }
-                ProviderNotice()
-                AccessPanel(editingCredential: $editingCredential).id(model.keyFieldID)
-                SetupOptions(name: "Modelle wählen") {
-                    ModelSelection(showProvider: false, editing: editingCredential)
-                    HelpLine(
-                        "Die Prüfung läuft ohne Audio. Die Spracherkennung kannst du im nächsten Schritt testen.",
-                        icon: "lock.shield")
-                }
-            }
+            ProviderCatalog(editing: $editingCredential)
+                .onAppear { model.refreshKeyStatus(catalog: true) }
         case 3:
             title("Dein erstes Diktat", "Lies den Satz vor oder sag etwas Eigenes. Der Text bleibt hier im Test.")
             PanelGroup { ProbeControl() }

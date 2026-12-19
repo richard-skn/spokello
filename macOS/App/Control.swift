@@ -91,7 +91,7 @@ extension AppModel {
     }
 
     func chooseKey(_ id: Int, code: UInt16, label: String, flags: NSEvent.ModifierFlags = []) {
-        guard !label.isEmpty, var key = prefs.visibleShortcuts.first(where: { $0.id == id }) else { return }
+        guard !label.isEmpty, var key = prefs.editableShortcuts.first(where: { $0.id == id }) else { return }
         key.key = label
         key.code = code
         key.modifiers = flags.rawValue
@@ -130,7 +130,7 @@ extension AppModel {
     }
 
     var showsProbe: Bool {
-        mainVisible && (setup ? prefs.step == 3 : selected == .audio)
+        mainVisible && setup && prefs.step == 3
     }
 
     // The user chose to record a test inside our window. Only an intentional release
@@ -251,8 +251,7 @@ extension AppModel {
                 self.pendingMeterAccess = nil
                 self.updateSystem()
                 if allowed && self.mainVisible && test
-                    && (self.setup
-                        ? self.prefs.step == 1 : [.audio, .permissions].contains(self.selected))
+                    && (self.setup ? self.prefs.step == 1 : self.selected == .audio)
                 {
                     self.beginMeter()
                 }
@@ -260,6 +259,12 @@ extension AppModel {
         } else {
             openPrivacy("Microphone")
         }
+    }
+
+    func askInputAccess() {
+        guard !isolated, !busy, !closing, !isLocked else { return }
+        if !CGRequestListenEventAccess() { openPrivacy("ListenEvent") }
+        refreshPermissions()
     }
 
     func askAccessibility() {
@@ -272,7 +277,9 @@ extension AppModel {
 
     @discardableResult
     func openPrivacy(_ pane: String) -> Bool {
-        guard !isolated, !closing, !isLocked, ["Accessibility", "Microphone"].contains(pane) else { return false }
+        guard !isolated, !closing, !isLocked, ["Accessibility", "Microphone", "ListenEvent"].contains(pane) else {
+            return false
+        }
         // On 27.3, Accessibility is a separate list for assistive technology.
         // Open Privacy & Security and let the card identify the app-specific list.
         let overview = pane == "Accessibility" && InsertionGuide.current == .selectedApps

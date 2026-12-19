@@ -248,11 +248,17 @@ pub(super) fn record(
 
 struct SearchText {
     plain: String,
-    expanded: String,
+    expanded: Option<String>,
 }
 
 impl SearchText {
     fn new(text: &str) -> Self {
+        if text.is_ascii() {
+            return Self {
+                plain: text.to_ascii_lowercase(),
+                expanded: None,
+            };
+        }
         let lower = if is_nfc_quick(text.chars()) == IsNormalized::Yes {
             text.to_lowercase()
         } else {
@@ -279,11 +285,20 @@ impl SearchText {
                 expanded.push('e');
             }
         }
-        Self { plain, expanded }
+        Self {
+            plain,
+            expanded: Some(expanded),
+        }
     }
 
     fn contains(&self, term: &Self) -> bool {
-        self.plain.contains(&term.plain) || self.expanded.contains(&term.expanded)
+        self.plain.contains(&term.plain)
+            || (self.expanded.is_some() || term.expanded.is_some())
+                && self
+                    .expanded
+                    .as_ref()
+                    .unwrap_or(&self.plain)
+                    .contains(term.expanded.as_ref().unwrap_or(&term.plain))
     }
 }
 
@@ -317,21 +332,55 @@ pub(super) fn history_match(
     Ok(Some(raw.get().is_some()))
 }
 
-fn history(db: &Connection, v: &Value) -> DbResult<Value> {
+fn history(db: &Connection, v: &Value, months: bool) -> DbResult<Value> {
     let (limit, offset) = page(v)?;
     let query = optional(v, "query", 512)?.unwrap_or("").trim();
     let project = project_filter(v)?;
-    list(db,"SELECT id,created_at,mode,coalesce(body,''),coalesce(raw_text,''),
-        duration_ms,model,source_app,project_id,failed,EXISTS(SELECT 1 FROM audio WHERE audio.id=history.id),sample_rate,
-        CASE WHEN ?2='' THEN 0 ELSE wl_history_match(?2,body,raw_text,source_app) END AS matched_original
-        FROM history WHERE (?1 IS NULL OR coalesce(project_id,'')=?1)
-        AND matched_original IS NOT NULL
-        ORDER BY created_at DESC,rowid DESC LIMIT ?3 OFFSET ?4",
-        params![project,query,limit,offset], |r| {
+    let archived = flag(v, "archived", false)?;
+    let direction = if flag(v, "oldest", false)? {
+        "ASC"
+    } else {
+        "DESC"
+    };
+    let pins = flag(v, "favoritesFirst", true)?;
+    let filter = "FROM history h LEFT JOIN history_flags f ON f.id=h.id
+        WHERE (?1 IS NULL OR coalesce(h.project_id,'')=?1)
+        AND coalesce(f.archived,0)=?3 AND matched_original IS NOT NULL";
+    let matched = "CASE WHEN ?2='' THEN 0 ELSE wl_history_match(?2,body,raw_text,source_app) END";
+    if months {
+        // Count across all matches so jumping years never requires reading all intervening texts.
+        return list(
+            db,
+            &format!(
+                "SELECT bucket, count(*), max(created_at) FROM (
+            SELECT CASE WHEN f.favorite=1 AND ?4 THEN 'favorites'
+                ELSE strftime('%Y-%m',created_at,'unixepoch','localtime') END AS bucket,
+                created_at, {matched} AS matched_original {filter})
+            GROUP BY bucket ORDER BY bucket='favorites' DESC,bucket {direction}"
+            ),
+            params![project, query, archived, pins],
+            |row| {
+                Ok(json!({
+                    "id":row.get::<_,String>(0)?, "count":row.get::<_,i64>(1)?, "createdAt":row.get::<_,i64>(2)?
+                }))
+            },
+        );
+    }
+    let priority = if pins {
+        "coalesce(f.favorite,0) DESC,"
+    } else {
+        ""
+    };
+    list(db,&format!("SELECT h.id,created_at,mode,coalesce(body,''),coalesce(raw_text,''),
+        duration_ms,model,source_app,project_id,failed,EXISTS(SELECT 1 FROM audio WHERE audio.id=h.id),sample_rate,
+        {matched} AS matched_original,coalesce(f.favorite,0),coalesce(f.archived,0)
+        {filter} ORDER BY {priority} created_at {direction},h.rowid {direction} LIMIT ?4 OFFSET ?5"),
+        params![project,query,archived,limit,offset], |r| {
         let mut item = json!({"id":r.get::<_,String>(0)?,"createdAt":r.get::<_,i64>(1)?,
             "mode":r.get::<_,String>(2)?,"text":r.get::<_,String>(3)?,"rawText":r.get::<_,String>(4)?,"durationMs":r.get::<_,i64>(5)?,
             "model":r.get::<_,String>(6)?,"sourceApp":r.get::<_,String>(7)?,"projectId":r.get::<_,Option<String>>(8)?,
-            "failed":r.get::<_,bool>(9)?,"hasAudio":r.get::<_,bool>(10)?,"sampleRate":r.get::<_,i64>(11)?});
+            "failed":r.get::<_,bool>(9)?,"hasAudio":r.get::<_,bool>(10)?,"sampleRate":r.get::<_,i64>(11)?,
+            "favorite":r.get::<_,bool>(13)?, "archived":r.get::<_,bool>(14)?});
         if r.get::<_, bool>(12)? {
             item["matchedOriginal"] = json!(true);
         }
@@ -339,9 +388,53 @@ fn history(db: &Connection, v: &Value) -> DbResult<Value> {
     })
 }
 
+fn mark(db: &Connection, v: &Value) -> DbResult<()> {
+    let column = match required(v, "field", 16)? {
+        "favorite" => "favorite",
+        "archived" => "archived",
+        _ => return Err(INVALID),
+    };
+    let enabled = v["enabled"].as_bool().ok_or(INVALID)?;
+    let source = id(v)?;
+    if db.execute(
+        &format!(
+            "INSERT INTO history_flags (id,{column}) SELECT id,?2 FROM history WHERE id=?1
+         ON CONFLICT(id) DO UPDATE SET {column}=?2"
+        ),
+        params![source, enabled],
+    )? == 0
+    {
+        return Err(MISSING);
+    }
+    db.execute(
+        "DELETE FROM history_flags WHERE id=?1 AND NOT favorite AND NOT archived",
+        [source],
+    )?;
+    Ok(())
+}
+
+fn edit(db: &Connection, v: &Value) -> DbResult<()> {
+    let new_text = required(v, "text", MAX_TEXT)?;
+    let old_text = required(v, "previous", MAX_TEXT)?;
+    // Don't revive expired text or overwrite a concurrent edit. Raw transcription and totals stay intact.
+    if db.execute(
+        "UPDATE history SET body=?1 WHERE id=?2 AND body=?3 AND failed=0",
+        params![new_text, id(v)?, old_text],
+    )? != 1
+    {
+        return Err(Error(
+            "Das Diktat wurde geändert oder gelöscht. Prüfe den Verlauf.",
+        ));
+    }
+    Ok(())
+}
+
 pub(super) fn call(db: &Connection, op: &str, v: &Value, s: &Settings, at: i64) -> DbResult<Value> {
     match op {
-        "history" => return history(db, v),
+        "history" | "historyMonths" => return history(db, v, op == "historyMonths"),
+        "markHistory" => mark(db, v)?,
+        "editHistory" => edit(db, v)?,
+
         "stats" => return stats(db, s, at),
         "resetStats" => db.execute_batch("DELETE FROM totals; DELETE FROM counted;")?,
         "clearAudio" => {

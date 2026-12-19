@@ -20,7 +20,7 @@ fn note(db: &Connection, id: &str) -> DbResult<Value> {
         .ok_or(MISSING)
 }
 
-fn search(db: &Connection, v: &Value) -> DbResult<Value> {
+fn search(db: &Connection, v: &Value, op: &str) -> DbResult<Value> {
     let (limit, offset) = page(v)?;
     let project = project_filter(v)?;
     let query = optional(v, "query", 512)?.unwrap_or("").trim();
@@ -43,13 +43,43 @@ fn search(db: &Connection, v: &Value) -> DbResult<Value> {
     } else {
         terms.as_str()
     };
+    let direction = if flag(v, "oldest", false)? {
+        "ASC"
+    } else {
+        "DESC"
+    };
+    let filters = format!("WHERE {predicates} AND (?2 IS NULL OR coalesce(project_id,'')=?2)");
+    let bucket = "strftime('%Y-%m',updated_at,'unixepoch','localtime')";
+    if op == "noteMonths" {
+        return list(
+            db,
+            &format!(
+                "SELECT {bucket},max(updated_at) FROM notes {filters}
+            GROUP BY 1 ORDER BY 1 {direction}"
+            ),
+            params![term, project],
+            |r| Ok(json!({"id":r.get::<_,String>(0)?, "updatedAt":r.get::<_,i64>(1)?})),
+        );
+    }
+    let month = optional(v, "month", 7)?;
+    let kind = if op == "meetings" {
+        " AND origin='meeting'"
+    } else {
+        ""
+    };
+    // Search the whole note, but avoid copying long transcripts into every list row.
+    let fields = if flag(v, "brief", false)? {
+        "SELECT id,title,substr(body,1,220),project_id,origin,source_id,created_at,updated_at FROM notes"
+    } else {
+        FIELDS
+    };
     list(
         db,
         &format!(
-            "{FIELDS} WHERE {predicates} AND (?2 IS NULL OR coalesce(project_id,'')=?2)
-        ORDER BY updated_at DESC,n DESC LIMIT ?3 OFFSET ?4"
+            "{fields} {filters} {kind} AND (?3 IS NULL OR {bucket}=?3)
+        ORDER BY updated_at {direction},n {direction} LIMIT ?4 OFFSET ?5"
         ),
-        params![term, project, limit, offset],
+        params![term, project, month, limit, offset],
         note_row,
     )
 }
@@ -102,7 +132,10 @@ fn save(db: &Connection, v: &Value, at: i64) -> DbResult<Value> {
         return note(db, nid);
     }
     let origin = optional(v, "origin", 20)?.unwrap_or("manual");
-    if !matches!(origin, "manual" | "dictation" | "summary" | "prompt") {
+    if !matches!(
+        origin,
+        "manual" | "dictation" | "summary" | "prompt" | "meeting"
+    ) {
         return Err(INVALID);
     }
     let source = identifier(v, "sourceId")?;
@@ -169,7 +202,7 @@ pub(super) fn call(db: &Connection, op: &str, v: &Value, at: i64) -> DbResult<Va
             |r| Ok(json!({"id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?})),
         ),
         "saveProject" => save_project(db, v),
-        "notes" => search(db, v),
+        "notes" | "noteMonths" | "meetings" => search(db, v, op),
         "note" => note(db, id(v)?),
         "saveNote" => save(db, v, at),
         "deleteNote" | "deleteProject" => {

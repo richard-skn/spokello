@@ -76,10 +76,14 @@ pub(super) fn newest(bytes: &[u8], platform: Platform) -> Result<Option<Release>
             }
             Ok(Some(item.remote))
         };
-        if let (Some(manifest), Some(signature), Some(package)) = (
+        // A release may deliberately target just one platform. Only a package for this
+        // installation requires a complete signed catalog.
+        let Some(package) = find(&platform.filename(v), MAX_PACKAGE)? else {
+            continue;
+        };
+        if let (Some(manifest), Some(signature)) = (
             find(MANIFEST, MAX_MANIFEST)?,
             find(SIGNATURE, MAX_SIGNATURE)?,
-            find(&platform.filename(v), MAX_PACKAGE)?,
         ) {
             best = candidate;
             selected = Some(Release {
@@ -326,7 +330,11 @@ impl Source for Client {
         match response.status() {
             StatusCode::OK => {}
             StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN | StatusCode::NOT_FOUND => {
-                return Err(ACCESS);
+                return Err(if self.authorization.is_some() {
+                    ACCESS
+                } else {
+                    NETWORK
+                });
             }
             _ => return Err(NETWORK),
         }

@@ -1,12 +1,14 @@
 use super::*;
 use gtk::Align;
+mod processing;
 mod settings;
 
 fn duration(seconds: u64) -> String {
     match seconds {
-        0..=59 => format!("{seconds} Sek."),
-        60..=3599 => format!("{} Min. {} Sek.", seconds / 60, seconds % 60),
-        _ => format!("{} Std. {} Min.", seconds / 3600, (seconds / 60) % 60),
+        0..=59 => format!("{seconds} s"),
+        60..=3599 => format!("{} min {} s", seconds / 60, seconds % 60),
+        3600..=3599999 => format!("{} h {} min", seconds / 3600, (seconds / 60) % 60),
+        _ => format!("{} h", words(seconds / 3600)),
     }
 }
 fn words(n: u64) -> String {
@@ -74,21 +76,22 @@ fn chart(stats: &Value) -> gtk::Box {
         stack.append(&day);
         bars.append(&stack)
     }
-    bars.set_height_request(112);
+    bars.set_height_request(105);
     chart.append(&bars);
     chart
 }
 fn metrics(stats: &Value) -> gtk::Box {
     let card = panel();
+    card.set_vexpand(false);
     let top = row(22);
-    pad(&top, 21, 20);
+    pad(&top, 20, 13);
     top.set_homogeneous(true);
     let figure = column(5);
     let number = label("0");
     number.add_css_class("total");
     number.set_ellipsize(gtk::pango::EllipsizeMode::End);
     let tiles = row(8);
-    pad(&tiles, 21, 16);
+    pad(&tiles, 20, 11);
     tiles.set_homogeneous(true);
     let indices = ["Diktate", "Gesprochen", "Gespart · ca."].map(|t| {
         let group = column(5);
@@ -122,16 +125,80 @@ fn metrics(stats: &Value) -> gtk::Box {
     card.append(&top);
     line(&card);
     card.append(&tiles);
-    let detail = hint(&format!(
-        "Schätzung bei {} getippten Wörtern pro Minute, abzüglich deiner Sprechzeit.",
+    tiles.set_tooltip_text(Some(&format!(
+        "Geschätzt bei {} getippten Wörtern pro Minute.",
         stats["typingWpm"].as_u64().unwrap_or(45)
-    ));
-    pad(&detail, 21, 0);
-    detail.set_margin_bottom(14);
-    tiles.set_margin_bottom(7);
-    card.append(&detail);
+    )));
     card
 }
+// Keep active recordings, problems and all key bindings reachable even on small screens.
+// Fill the remaining space with complete recent rows, never a clipped fragment.
+fn fit_home(
+    page: &gtk::Box,
+    viewport: &gtk::ScrolledWindow,
+    keys: &gtk::Box,
+    recent: &gtk::Box,
+    items: &gtk::Box,
+) {
+    let size = Cell::new(0);
+    viewport.vadjustment().connect_changed(glib::clone!(
+        #[weak]
+        page,
+        #[weak]
+        recent,
+        #[weak]
+        items,
+        #[weak]
+        keys,
+        move |a| {
+            let height = a.page_size() as i32;
+            if height == 0 || size.replace(height) == height {
+                return;
+            }
+            glib::idle_add_local_once(glib::clone!(
+                #[weak]
+                page,
+                #[weak]
+                recent,
+                #[weak]
+                items,
+                #[weak]
+                keys,
+                move || {
+                    let compact = height < 590;
+                    let mut key = keys.first_child();
+                    while let Some(child) = key {
+                        if child.is::<gtk::Box>() {
+                            let y = if compact { 3 } else { 10 };
+                            child.set_margin_top(y);
+                            child.set_margin_bottom(y)
+                        }
+                        key = child.next_sibling();
+                    }
+                    let mut row = items.first_child();
+                    recent.set_visible(true);
+                    while let Some(child) = row {
+                        child.set_visible(true);
+                        row = child.next_sibling()
+                    }
+                    let mut last = items.last_child();
+                    while page.measure(gtk::Orientation::Vertical, page.width()).0 > height {
+                        let Some(child) = last else { break };
+                        if let Some(separator) = child.prev_sibling() {
+                            child.set_visible(false);
+                            separator.set_visible(false);
+                            last = separator.prev_sibling();
+                        } else {
+                            recent.set_visible(false);
+                            break;
+                        }
+                    }
+                }
+            ));
+        }
+    ));
+}
+
 fn section(name: &str, action: &str, go: impl Fn() + 'static) -> gtk::Box {
     let header = row(9);
     let label = heading(name);
@@ -144,18 +211,73 @@ fn section(name: &str, action: &str, go: impl Fn() + 'static) -> gtk::Box {
     header
 }
 
+fn local_issue(catalog: &Value, id: &str) -> Option<&'static str> {
+    if catalog["runtime"] == false {
+        return Some("Helfer fehlt");
+    }
+    let row = catalog["models"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|m| m["id"] == id);
+    match row {
+        Some(m) if m["downloading"] == true => Some("Modell lädt"),
+        Some(m) if m["installed"] == false => Some("Modell fehlt"),
+        Some(m) if m["sizeOK"] == true => None,
+        _ => Some("Modell prüfen"),
+    }
+}
+
 impl App {
-    pub(super) fn home(&self) -> gtk::Box {
-        let page = column(14);
-        let head = row(9);
-        head.append(&title("Übersicht"));
+    fn dictation_action(&self, prefs: &Prefs) -> gtk::Button {
         let app = self.clone();
-        if !self.busy() {
-            head.append(&primary("Diktat starten", move || {
-                app.begin_dictation("standard", false, false)
-            }))
+        let action = button("Diktat starten", move || {
+            if app.0.local_issue.get().is_some() {
+                app.0.task.set(Task::Dictation);
+                app.go(Page::Account);
+            } else {
+                app.begin_dictation("standard", false, false);
+            }
+        });
+        if prefs.local() {
+            // Metadata only. The audio worker still verifies the file before capture.
+            action.set_sensitive(false);
+            let button = action.downgrade();
+            let engine = self.engine();
+            let model = prefs.model.clone();
+            let epoch = self.0.epoch.get();
+            let app = self.clone();
+            work(
+                move || engine.call("localModels", Value::Null),
+                move |result| {
+                    let Some(button) = button.upgrade() else {
+                        return;
+                    };
+                    if app.0.epoch.get() != epoch || app.locked() || app.busy() {
+                        return;
+                    }
+                    let issue = match result {
+                        Ok(catalog) => local_issue(&catalog, &model),
+                        Err(_) => Some("Modell prüfen"),
+                    };
+                    if let Some(message) = issue {
+                        button.set_label("Zum Modell");
+                        button.set_tooltip_text(Some(&format!(
+                            "{} · {message}",
+                            preferences::model_title(&model)
+                        )));
+                    }
+                    button.set_sensitive(true);
+                    app.0.local_issue.set(issue);
+                    app.refresh_status();
+                },
+            );
         }
-        page.append(&head);
+        action
+    }
+
+    pub(super) fn home(&self) -> gtk::ScrolledWindow {
+        let page = column(14);
         if let Some(panel) = self.live_panel() {
             page.append(&panel)
         }
@@ -171,7 +293,7 @@ impl App {
                 "dialog-warning-symbolic",
                 "Kürzel nicht aktiv",
                 "Prüfe die Freigabe deines Desktops.",
-                &button("Prüfen", move || app.go(Page::Permissions)),
+                &button("Prüfen", move || app.go(Page::Shortcuts)),
             );
             page.append(&card)
         }
@@ -181,25 +303,18 @@ impl App {
         }
         let app = self.clone();
         let group = column(6);
-        group.append(&section("Deine Kürzel", "Bearbeiten", move || {
-            app.go(Page::Shortcuts)
-        }));
+        let header = section("Tastenkürzel", "Anpassen", move || app.go(Page::Shortcuts));
+        if !self.busy() {
+            header.append(&self.dictation_action(&p));
+        }
+        group.append(&header);
         let shortcuts = panel();
         for i in p.visible_keys() {
-            let detail = if !p.shortcuts {
-                "Nur im Fenster"
-            } else {
-                match p.style.as_str() {
-                    "toggle" => "Zum Starten und Beenden drücken",
-                    "hybrid" => "Halten oder doppelt drücken",
-                    _ => "Zum Sprechen halten",
-                }
-            };
             item(
                 &shortcuts,
                 "audio-input-microphone-symbolic",
                 MODES[i].1,
-                detail,
+                "",
                 &caps(&p.keys[i]),
             )
         }
@@ -212,7 +327,7 @@ impl App {
         }));
         let latest = panel();
         if !self.private()
-            && let Ok(records) = self.call("history", json!({"limit":3}))
+            && let Ok(records) = self.call("history", json!({"limit":3,"favoritesFirst":false}))
             && let Some(rows) = records.as_array()
         {
             for record in rows {
@@ -258,7 +373,12 @@ impl App {
         }
         group.append(&latest);
         page.append(&group);
-        page
+        pad(&page, 26, 15);
+        page.set_vexpand(true);
+        page.update_property(&[gtk::accessible::Property::Label("Übersicht")]);
+        let viewport = scroll(&page);
+        fit_home(&page, &viewport, &shortcuts, &group, &latest);
+        viewport
     }
 }
 impl App {
@@ -388,53 +508,45 @@ impl App {
         let app = self.clone();
         segmented(
             "Bedienung",
-            &["Halten", "Umschalten", "Beides"],
+            &["Halten", "Umschalten", "Kombiniert"],
             styles.iter().position(|s| *s == p.style).unwrap_or(0),
             move |i| app.change_keys(|p| p.style = styles[i].into()),
         )
     }
     pub(super) fn shortcuts(&self) -> gtk::Box {
         let page = column(15);
-        page.append(&title("Tastenkürzel"));
         let p = self.prefs();
+        let toolbar = row(10);
+        let standard = heading("Standardbedienung");
+        standard.set_hexpand(true);
+        toolbar.append(&standard);
+        toolbar.append(&label("Erweitert"));
+        let app = self.clone();
+        toolbar.append(&switch("Erweitert", p.advanced, move |v| {
+            app.change_keys(|p| p.advanced = v)
+        }));
+        toolbar.set_sensitive(!self.busy());
+        page.append(&toolbar);
+        let style = self.style_picker();
+        style.set_sensitive(!self.busy());
+        page.append(&style);
         let card = panel();
         let app = self.clone();
         item(
             &card,
             "input-keyboard-symbolic",
             "Globale Kürzel",
-            "Auch bei geschlossenem Fenster.",
+            "",
             &switch("Globale Kürzel", p.shortcuts, move |v| {
                 app.change_keys(|p| p.shortcuts = v)
             }),
         );
-        item(
-            &card,
-            "",
-            "Bedienung",
-            match p.style.as_str() {
-                "toggle" => "Drücken zum Starten und Beenden.",
-                "hybrid" => "Halten oder doppelt drücken für freihändiges Diktieren.",
-                _ => "Loslassen beendet die Aufnahme.",
-            },
-            &self.style_picker(),
-        );
         let app = self.clone();
         item(
             &card,
-            "",
-            "Drei Modi",
-            "Eigene Kürzel für Original, Korrektur und Prompt.",
-            &switch("Drei Modi", p.advanced, move |v| {
-                app.change_keys(|p| p.advanced = v)
-            }),
-        );
-        let app = self.clone();
-        item(
-            &card,
-            "",
+            "document-edit-symbolic",
             "Schnelle Notiz",
-            "Direkt als Notiz speichern.",
+            "",
             &switch("Schnelle Notiz", p.note, move |v| {
                 app.change_keys(|p| p.note = v)
             }),
@@ -456,19 +568,13 @@ impl App {
                 "{} ändern",
                 MODES[i].1
             ))]);
-            let details = [
-                "Wortlaut und Struktur passend zur App.",
-                "Gibt den gesprochenen Wortlaut wieder.",
-                "Korrigiert Versprecher und gliedert Absätze.",
-                "Strukturiert Arbeitsaufträge für KI-Chats.",
-                "Speichert den Text in deinen Notizen.",
-            ];
-            item(&list, "", MODES[i].1, details[i], &b)
+            item(&list, "", MODES[i].1, "", &b)
         }
         list.set_sensitive(!self.busy());
         page.append(&list);
-        page.append(&hint("Wähle ein Kürzel zum Ändern. Nutze Strg, Alt oder Super zusammen mit einer Taste oder eine Funktionstaste."));
-        page.append(&self.binding_status());
+        if self.0.registering.get() || !self.0.key_error.borrow().is_empty() {
+            page.append(&self.binding_status());
+        }
         page
     }
     fn binding_status(&self) -> gtk::Box {

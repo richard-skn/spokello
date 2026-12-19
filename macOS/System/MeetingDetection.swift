@@ -59,7 +59,19 @@ struct MeetingHint: Hashable {
         return Self(app: String(name.prefix(64)), isBrowser: false, bundleID: entry.key)
     }
 
-    fileprivate var group: String {
+    static func automaticChoices(excluding excluded: [String], including included: [String: String]) -> [MeetingHint]
+    {
+        let ids = Set(apps.keys).union(included.keys)
+        let choices = ids.compactMap { match($0, excluding: Set(excluded), including: included) }.filter {
+            !$0.isBrowser
+        }
+        var groups = Set<String>()
+        return choices.sorted { ($0.app, $0.bundleID) < ($1.app, $1.bundleID) }.filter {
+            groups.insert($0.group).inserted
+        }
+    }
+
+    var group: String {
         if Self.apps[bundleID] != nil || Self.sharedHelpers[bundleID.lowercased()] != nil { return app }
         return bundleID.lowercased()
     }

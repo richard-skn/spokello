@@ -10,8 +10,8 @@ use crate::{
     App,
     ui::{
         button, clear, column, heading, hint, icon_button, label, pad, panel, primary, row, scroll,
-        title,
     },
+    work,
 };
 use gtk::{gdk, gio, glib, pango, prelude::*};
 use serde_json::{Value, json};
@@ -23,12 +23,15 @@ use std::{
 
 thread_local! {
     // The single application window owns one navigation queue. Never hold the text here.
-    static REQUEST: RefCell<Option<String>> = const { RefCell::new(None) };
+    static REQUEST: RefCell<Option<(String,bool)>> = const { RefCell::new(None) };
     static STYLES: std::cell::OnceCell<gtk::CssProvider> = const { std::cell::OnceCell::new() };
 }
 
 pub fn open_note(id: &str) {
-    REQUEST.with(|queue| queue.replace(Some(id.to_owned())));
+    REQUEST.with(|queue| queue.replace(Some((id.to_owned(), false))));
+}
+pub fn analyze_note(id: &str) {
+    REQUEST.with(|queue| queue.replace(Some((id.to_owned(), true))));
 }
 
 pub fn new_note() {
@@ -77,6 +80,64 @@ fn date(unix: &Value) -> (String, String) {
         }
     }
     (day, render(&at, "%H:%M"))
+}
+
+fn month_name(id: &str, abbreviated: bool) -> String {
+    const MONTHS: [&str; 12] = [
+        "Januar",
+        "Februar",
+        "März",
+        "April",
+        "Mai",
+        "Juni",
+        "Juli",
+        "August",
+        "September",
+        "Oktober",
+        "November",
+        "Dezember",
+    ];
+    if id == "favorites" {
+        return "Favoriten".into();
+    }
+    if let Some((year, month)) = id.split_once('-')
+        && let Ok(n @ 1..=12) = month.parse::<usize>()
+    {
+        let name = MONTHS[n - 1];
+        if abbreviated {
+            return format!("{} {year}", name.chars().take(3).collect::<String>());
+        }
+        return format!("{name} {year}");
+    }
+    id.to_owned()
+}
+
+fn order_button(oldest: &Cell<bool>, action: impl Fn(bool) + 'static) -> gtk::Button {
+    let button = gtk::Button::new();
+    let update = |b: &gtk::Button, ascending| {
+        let (icon, text) = if ascending {
+            (
+                "view-sort-ascending-symbolic",
+                "Älteste zuerst · Neueste zuerst anzeigen",
+            )
+        } else {
+            (
+                "view-sort-descending-symbolic",
+                "Neueste zuerst · Älteste zuerst anzeigen",
+            )
+        };
+        b.set_icon_name(icon);
+        b.set_tooltip_text(Some(text));
+        accessible(b, text);
+    };
+    let state = Cell::new(oldest.get());
+    update(&button, state.get());
+    button.connect_clicked(move |b| {
+        state.set(!state.get());
+        update(b, state.get());
+        action(state.get());
+    });
+    button
 }
 
 fn styles() {
@@ -135,6 +196,9 @@ fn sheet(parent: &impl IsA<gtk::Window>, caption: &str, width: i32) -> (gtk::Win
         .destroy_with_parent(true)
         .default_width(width)
         .build();
+    if let Some(app) = parent.as_ref().application() {
+        window.set_application(Some(&app))
+    }
     window.add_css_class("whisperless");
     window.add_css_class("wl-library-dialog");
     let inner = column(15);
@@ -210,17 +274,4 @@ fn editor_view(name: &str) -> gtk::TextView {
 fn all_text(buffer: &gtk::TextBuffer) -> String {
     let (start, end) = buffer.bounds();
     buffer.text(&start, &end, false).to_string()
-}
-
-// I/O and model requests must never block GTK or carry widget handles to the worker.
-fn background<T: Send + 'static>(
-    work: impl FnOnce() -> Result<T, String> + Send + 'static,
-    done: impl FnOnce(Result<T, String>) + 'static,
-) {
-    glib::spawn_future_local(async move {
-        let result = gio::spawn_blocking(work)
-            .await
-            .unwrap_or_else(|_| Err("Der Vorgang wurde abgebrochen.".to_string()));
-        done(result);
-    });
 }

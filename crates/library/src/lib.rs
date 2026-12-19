@@ -389,6 +389,14 @@ impl Library {
                  PRAGMA user_version=4;",
             )?;
         }
+        // Additive to schema 4. Older clients keep working and delete flags by cascade.
+        tx.execute_batch(
+            "CREATE TABLE IF NOT EXISTS history_flags (
+              id TEXT PRIMARY KEY REFERENCES history(id) ON DELETE CASCADE,
+              favorite INTEGER NOT NULL DEFAULT 0 CHECK(favorite IN (0,1)),
+              archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0,1))
+            ) STRICT, WITHOUT ROWID;",
+        )?;
         dictation::purge(&tx, &Settings::read(&tx)?, now())?;
         tx.commit()?;
         Ok(Self {
@@ -429,9 +437,11 @@ impl Library {
             "setSettings" => s.update(db, &data, at),
             "purge" => Ok(ok()),
             "projects" | "saveProject" | "deleteProject" | "notes" | "note" | "saveNote"
-            | "deleteNote" => notes::call(db, operation, &data, at),
-            "history" | "deleteHistory" | "clearHistory" | "clearAudio" | "clearText" | "stats"
-            | "resetStats" => dictation::call(db, operation, &data, &s, at),
+            | "deleteNote" | "noteMonths" | "meetings" => notes::call(db, operation, &data, at),
+            "history" | "historyMonths" | "editHistory" | "markHistory" | "deleteHistory"
+            | "clearHistory" | "clearAudio" | "clearText" | "stats" | "resetStats" => {
+                dictation::call(db, operation, &data, &s, at)
+            }
             "knowledge" | "saveKnowledge" | "deleteKnowledge" | "blockKnowledge"
             | "clearKnowledge" | "learnCorrection" | "context" | "suggestions" => {
                 knowledge::call(db, operation, &data, &s, at)

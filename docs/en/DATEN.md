@@ -1,0 +1,143 @@
+# Local data, retention and privacy
+
+[Documentation](../README.md) · [Getting started](../GETTING-STARTED.md) · [Inside Whisperless](../INSIDE.md) · [Project](../../README.md) · [Deutsch](../DATEN.md)
+
+**Private mode pauses automatic storage. It does not take a cloud provider offline.** If you select a cloud speech model, your audio leaves the device even with history disabled. To process speech locally, download [Whisper](LOKAL.md) and choose it for each relevant task. Keep correction, note summaries and meeting analysis local too. Text inserted into another app is subject to that app's storage and transmission policies.
+
+## Find and back up your library
+
+The desktop apps keep history, notes, projects and statistics in `library.sqlite3`. The SQLite library itself never contacts the network or credential store. GTK also keeps app preferences in `desktop.json` alongside the database.
+
+| Platform | Data directory |
+| --- | --- |
+| [macOS](MAC-SYSTEM.md) | `~/Library/Application Support/Whisperless/` |
+| [Linux](LINUX.md) | `$XDG_DATA_HOME/whisperless/`, usually `~/.local/share/whisperless/` |
+| [Windows](WINDOWS.md) | `%LOCALAPPDATA%\Whisperless\` |
+
+**Quit Whisperless completely, including any background process, before copying the whole folder to a private location.** The backup includes downloaded models and may include saved audio. It does not include provider credentials stored by the operating system.
+
+On Linux, the [library guard](../../crates/arch-cli/src/storage.rs) compares the inode of `library.sqlite3` with the marker in `.arch-library`. A copied database usually has a different inode and may not reopen directly. Keep the original intact and in place for normal updates. Never remove or edit the marker by hand.
+
+Downloaded weights live in `models/` beside the database. A download in progress can leave a `.part` file. Clearing history or recordings keeps the models. To reclaim space without removing text, delete an individual model under **Anbieter → Lokal · Open Source** on Mac or **Anbieter → Lokal & Open Source** in GTK.
+
+### Upgrading an older library
+
+Alpha 9 uses schema 4. Opening a library from Alpha 4 or earlier upgrades it. Alpha 4 cannot reopen the upgraded database. Back up before switching versions if you want a way back. Later edits are absent from that backup.
+
+The [migration](../../crates/library/src/lib.rs) applies earlier schema changes as needed and adds the recognized phrase `alias`, its normalized `alias_key` and a unique index per scope. Existing terms start with an empty phrase. Old learning evidence creates no automatic replacements. The migration runs in one transaction. If it fails, the previous schema remains. Opening successfully also applies current retention limits.
+
+Schema 4 adds `history_flags` on demand for favorites and archive membership. Removing a history item also removes its flags.
+
+## Decide how much to keep
+
+Open **Datenschutz** (privacy) to review storage. **Shortening a retention period or switching audio mode can delete existing content as soon as you save the change.** Turning off text history leaves audio retention and statistics under their own settings.
+
+| Setting | Library default | Effect |
+| --- | --- | --- |
+| `historyDays` | 30 | Retain the original transcript, current text and source app name. |
+| `audioMode` | `off` | `failures` keeps failed recordings only. `all` also keeps successful ones. |
+| `audioDays` | 1 | Expire audio independently of text. |
+| `stats` | On | Record daily totals and IDs already counted. Turning this off preserves existing totals. |
+| `typingWpm` | 45 | Estimate time saved using a typing speed from 1 to 500 words per minute. |
+| `privateMode` | Off | Pause automatic storage, learning, suggestions, statistics, conversation context and automatic copying. You can explicitly save a note. |
+| `learning` | On | Compatibility setting for older callers. Desktop Alpha 9 neither learns new terms nor applies previous replacements. |
+
+A fresh Linux library starts with `historyDays` set to `0` and learning off. GTK and the Linux command line normally use the same directory. The CLI requires empty history, text and audio storage off, learning off and statistics on. To keep the CLI library separate, set `XDG_DATA_HOME` to a different absolute directory for that process.
+
+For text and audio, `0` disables retention and `-1` removes the time limit. A positive period means 1 to 36,500 days of 24 hours each, counted from the original recording. The library applies expiry on opening, before each operation and on explicit `purge`. There is no separate cleanup service. A background process can still access the library while the window is closed.
+
+### Favorites, archives and notes
+
+- **Favorisieren** and **Archivieren** never extend retention. Use **Als Notiz sichern** for a copy independent of history.
+- Editing a dictation changes the current text. The original transcript, recording time and counters stay unchanged. Search matches both versions. The library rejects stale edits.
+- **Schnelle Notiz** creates an independent note. If text history is enabled, the dictation can also appear there. Deleting one leaves the other.
+- Saving the same dictation again reuses the existing note when its source ID, project and text match. A changed text or a different project creates a new version. The lookup and write share a transaction.
+- A saved meeting is a note with origin `meeting`. Its source identifies the app icon. Deleting that note removes its row from **Meetings**. Separately saved summaries and prompts remain.
+
+Project deletion is unavailable during recording and processing so that the destination remains valid. If a save succeeds but refreshing the list fails, the affected view clears and reports the reload problem separately.
+
+### What happens on a retry
+
+When text expires first, an audio-only row can retain the recording, ID, time, duration, mode, model, sample rate, failure state and optional project. A repeat transcription uses the same recording ID and never resets the clock. Expired text and app names stay deleted. An existing app name is not sent as context for the retry.
+
+If the source is deleted or expires during processing, the result is temporary. The retry adds no new history row, note, learning evidence or extra statistics. In `failures` mode, success removes the failed audio. A successful private retry also removes the corresponding failed entry in that mode. With `all` enabled, a private retry leaves the source unchanged. Canceling or failing again also leaves it unchanged.
+
+For a private retry, the library checks the source, removes eligible failed audio and writes any explicitly requested note in one transaction. A failed note save preserves the recording. Setup dictation is neither stored nor counted.
+
+### Drafts and clipboard
+
+On Mac, a missing or uncertain insertion target leaves a temporary draft in memory, including in private mode or with history off. Open it from the menu bar. The automatic insertion window starts off. Under **Tastenkürzel → Diktat bereithalten**, choose 30 seconds, 90 seconds (default), three minutes or five minutes. A sixth waiting draft displaces the oldest unopened one. Open drafts are unaffected by this limit. Locking, switching users or quitting discards drafts. See [Mac integration](MAC-SYSTEM.md).
+
+**Allgemein → Automatisch kopieren** starts off and must be enabled at both capture and delivery. It replaces the system clipboard for eligible dictations. Setup dictation, retries, note destinations, private mode, detected credentials and results held for review are excluded. Other apps can read clipboard contents. Clearing history cannot remove a copy already placed there. Credential detection is imperfect.
+
+## Meeting privacy
+
+Recording and sending audio are separate permissions. On Mac, confirm that everyone agrees before recording. From macOS 15.2, you can add one app's output to the microphone. Other tabs and notifications from that app may be audible. The picker supplies audio only. A microphone can still pick up nearby conversations.
+
+On Windows and Linux, a manual recording can include the entire default output, including other apps and notifications. One-time automatic recording in GTK uses the microphone alone.
+
+On Mac, up to 60 minutes of audio stay in memory. After stopping, choose local transcription or confirm transfer to the named provider. The app sends outstanding audible segments in sequence, usually about three minutes each. Typed notes and chat context do not accompany the audio. Silence is skipped before transmission. A noisy segment may already have reached the provider when recognition reports no speech.
+
+Processed audio is released. Meeting segments bypass live dictation, extra correction, dictation history, audio storage, learning and statistics. A failure leaves completed text and outstanding audio temporarily available. **Fortsetzen** requires fresh approval for cloud processing and may resend the last segment at additional cost. Separately enabled cloud analysis can receive the transcript. A saved meeting submitted for fresh analysis can also include typed notes.
+
+**Als Notiz sichern** saves the current text and, after confirmation, discards outstanding audio. Closing the Mac window keeps recording active. Locking, switching users, display or Mac sleep, quitting and a confirmed switch to private mode discard the unsaved meeting. See [recording and reviewing meetings](MEETINGS.md).
+
+## Delete selected data
+
+On Mac, open **Datenschutz → Daten löschen → Auswählen**. The following operations describe the [library's deletion rules](../../crates/library/src/lib.rs). Available controls vary by platform.
+
+| Operation | What changes |
+| --- | --- |
+| `clearText` or `clearAudio` | Removes only that content type. Rows with no remaining content disappear. |
+| `clearHistory` | Clears dictation text and audio. Notes, dictionary data and totals remain. |
+| `deleteHistory` by `id` | Removes one dictation and its audio. With `forget` enabled it also removes related learning evidence, which can eliminate a term learned solely from that source. |
+| `deleteNote` by `id` | Removes the note and search matches. Independent summaries and prompts remain. |
+| `deleteProject` by `id` | Removes the project, its terms and blocks. Notes and dictations become unassigned. Project knowledge never becomes a global suggestion as a result. |
+| `deleteKnowledge` | Removes a term, including manual edits and evidence. It does not block the term. |
+| `blockKnowledge` by `id` | Keeps the blocked term but clears its replacement, explanation, evidence and last use. Unblocking restores a manual entry without its previous replacement. |
+| `blockKnowledge` by `term` | Checks whether the personal suggestion is still eligible and creates a global block. |
+| `clearKnowledge` | Clears terms, blocks and evidence, optionally restricted by `projectId`. |
+| `resetStats` | Removes totals and IDs used to avoid double counting. |
+
+Desktop dictation disables dictionary use and learning, including learning from later edits in a destination field. Projects still organize notes. An update does not automatically erase older vocabulary. To remove dictionary terms, replacements, blocks and evidence across all projects on Mac, choose **Frühere Sprachdaten löschen** and confirm. Notes, projects, history and statistics remain. GTK has no dedicated command for this cleanup.
+
+## Credentials and device protection
+
+Each [provider](ANBIETER.md) has a separate credential outside SQLite. Models from the same provider share it. OpenAI, Groq, Mistral, Deepgram, ElevenLabs and xAI have separate entries. Switching providers preserves existing credentials. Removing a local entry affects only that provider. Revoke access with the provider separately when necessary.
+
+| Platform | Credential store |
+| --- | --- |
+| Mac | Local login Keychain with synchronization disabled |
+| Linux | Secret Service through `secret-tool` in the user's D-Bus session |
+| Windows | Windows Credential Manager for the current user on this machine |
+
+Before saving, Whisperless makes a provider-specific read request without audio or dictation text. A successful ElevenLabs model listing alone does not establish key validity or Scribe access. The interface receives status after saving. If [credential access](../../crates/core/src/vault.rs) fails, Whisperless does not silently switch providers or store credentials in a file.
+
+Live dictation uses OpenAI. The text provider selected in **Audio & Sprache** can receive the transcript and permitted context hints. Selecting a text model does not authorize an additional audio upload. The Mac app's ad hoc identity changes between builds, so macOS may ask again after an update. A locked screen does not guarantee a locked login Keychain. Whisperless cancels active dictation and drops temporary drafts on lock.
+
+New Mac and Linux library directories use `0700` and databases use `0600`. The library rejects symlinked database files, additional hard links and unexpected ownership. [Windows storage checks](../../crates/library/src/windows.rs) use local drive paths, reject reparse points and keep directory handles open to prevent redirection. New directories inherit profile permissions.
+
+**The SQLite database has no separate encryption.** Other processes running as the same user may be able to read it. SQLite enables `secure_delete` and FTS5 secure deletion. These settings cannot guarantee physical erasure on an SSD. Local cleanup does not affect backups, snapshots or data already sent to a provider.
+
+### What credential filtering can miss
+
+Use only the provider's credential field for an API key. The [shared filter](../../crates/credentials/src/lib.rs) looks for private-key markers and known provider or source-hosting credential prefixes in runs of at least 20 ASCII letters, digits, hyphens or underscores. The [provider adapter](../../crates/speech/src/providers.rs) rejects recognizable mismatches, OpenAI administration credentials and ElevenLabs single-use tokens. Your provider selection determines the destination. A prefix never reroutes a request.
+
+Suspicious text can be rejected during storage. Context selection skips flagged legacy terms, explanations and either side of a replacement without sanitizing existing data. [Conversation filtering](../../crates/core/src/safety.rs) drops suspicious lines, including email addresses, long number sequences and some password labels. If recognized text or a replacement looks sensitive, the core skips extra rewriting and refuses separate note processing of that text.
+
+**These checks do not inspect audio.** Cloud recognition sends sound before a transcript exists. Unknown, short, split or spoken secrets can slip through. Harmless text can also trigger a match. A storage error alone does not prevent insertion into another app.
+
+## Library reference
+
+The local Rust library accepts a database file path through `Library::open(path)`. Operations take JSON objects with string IDs, Unix timestamps in seconds and durations in milliseconds. `settings` and `setSettings` return the full settings object. Updates accept a partial object. Successful deletion returns an affirmative `ok` flag.
+
+- **Dictation.** Per-request `privateMode` in `begin` can add privacy for one dictation. Omitting it or setting it to false never overrides global protection. It leaves recognition and permitted text processing available. Only an explicitly requested note that needs no review can be saved.
+- **Text versions.** `rawText` precedes replacements and editing. `text` is the finished version. If review is required, the core uses the original for history and word counts and creates no note. If processing falls back automatically, it counts the adopted version, including any local formatting.
+- **Target changes.** A Mac destination change reported before storage drops the previous app name, project and learning scope. A later change cannot rewrite the saved record. The target is checked again before insertion.
+- **Audio.** `record(data, pcm)` accepts the ID, both text versions, mode, duration, sample rate, model, source app, optional project and capture flags. It reports words, counting status, audio availability and any note ID. `audio(id)` retrieves signed 16-bit little-endian mono PCM at 24 kHz. History lists expose an availability flag. `finish_private` receives text and project only for an explicit note and returns its ID if saved.
+- **Search.** `history`, `notes` and `knowledge` accept `query`, `offset`, `projectId` and `limit` from 1 to 500, default 100. Omit the project filter for all entries. Explicit `null` selects unassigned entries. History and note queries accept up to 512 UTF-8 bytes. Notes combine up to 20 word prefixes across title and body. History and dictionary searches match substrings case-insensitively, including umlauts.
+- **History and months.** `markHistory` takes an ID, `field` and `enabled` for favorites or archive membership. `editHistory` compares `previous` before writing `text`. `historyMonths` returns matching groups and counts. `noteMonths` lists months. `notes` accepts `month` as `YYYY-MM`. `meetings` selects meeting notes.
+- **Projects and notes.** `projects` lists projects and `saveProject` takes a name. `note` loads by ID. `saveNote` accepts text, optional title, project, origin and source ID. Supply an ID to update an existing item. Origins include `manual`, `dictation`, `summary`, `prompt` and `meeting`. Deleting a source may leave its reference unresolved.
+- **Legacy vocabulary.** `saveKnowledge` accepts a term, optional alias, explanation and project. Omitting the alias on edit preserves it. An empty alias clears it. `createOnly` prevents overwriting. `learnCorrection` checks the source ID, before and after values and scope. Global suggestions require explicit learning, global scope and a source app. `suggestions` returns terms and counts. Temporary corrections carry a single hit and can be cleared with `discardCorrections`.
+- **Legacy context.** `context` accepts project, text, learning and privacy flags, and a keyword limit of 1 to 64, default 24. It can return keywords, an explanatory prompt up to 600 characters and local alias pairs. Private mode returns empty keywords and prompt and omits aliases.
+- **Statistics.** `stats` returns totals, today's figures and recorded local dates from the last 30 days. Estimated seconds saved equal `max(0, words × 60 / typingWpm − recording seconds)` rounded to the nearest second. Waiting and editing time are excluded.

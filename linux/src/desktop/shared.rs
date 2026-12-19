@@ -22,7 +22,7 @@ pub(super) fn dispatch(action: &str, mode: &str) {
 pub struct Target {
     pub name: String,
     pub icon: String,
-    pub(super) pid: u32,
+    pub(crate) pid: u32,
     window: String,
 }
 

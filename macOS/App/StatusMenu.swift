@@ -173,12 +173,17 @@ extension MacDelegate {
             add(child, "processing.live", "Live", checked: live, detail: "Audio schon beim Sprechen an OpenAI")
             child.addItem(.separator())
             child.addItem(.sectionHeader(title: "Textkorrektur"))
-            let rewrite = model.prefs.correctWithOpenAI
+            let rewrite = !model.prefs.textChoice(for: .dictation).isEmpty
             add(
                 child, "processing.quick", "Schnell", checked: !rewrite,
                 detail: "Lokal gliedern, keine zweite Anfrage")
             add(
-                child, "processing.rewrite", "Mit OpenAI", checked: rewrite,
+                child, "processing.rewrite",
+                "Mit "
+                    + (rewrite
+                        ? SpeechCatalog.name(SpeechCatalog.provider(model.prefs.textChoice(for: .dictation)))
+                        : "OpenAI"),
+                checked: rewrite,
                 detail: "Zusätzlich den Text korrigieren lassen")
         }
     }
@@ -279,7 +284,11 @@ extension MacDelegate {
             model.refreshMenu()
         case "status.processing.quick", "status.processing.rewrite":
             guard model.prefs.supportsLive else { return }
-            model.prefs.correctWithOpenAI = id == "status.processing.rewrite"
+            if id == "status.processing.quick" {
+                model.prefs.assignText("", to: .dictation)
+            } else if model.prefs.textChoice(for: .dictation).isEmpty {
+                model.prefs.assignText(model.prefs.textModel, to: .dictation)
+            }
             model.refreshMenu()
         case "status.processing.batch", "status.processing.live":
             guard model.prefs.supportsLive else { return }

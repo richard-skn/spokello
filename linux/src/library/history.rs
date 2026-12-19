@@ -5,11 +5,21 @@ use std::sync::{
 };
 use zeroize::Zeroizing;
 
-const PAGE_SIZE: usize = 32;
+const PAGE_SIZE: usize = 16;
+const WINDOW_SIZE: usize = 4 * PAGE_SIZE;
 
 struct History {
     app: App,
     items: gtk::Box,
+    viewport: gtk::ScrolledWindow,
+    rail: gtk::Box,
+    timeline: gtk::ScrolledWindow,
+    sections: RefCell<Vec<(usize, gtk::Button)>>,
+    anchors: RefCell<Vec<(usize, glib::WeakRef<gtk::Box>)>>,
+    oldest: Cell<bool>,
+    archived: Cell<bool>,
+    next: Cell<Option<usize>>,
+    start: Cell<usize>,
     query: RefCell<String>,
     revision: Cell<usize>,
     player: RefCell<Option<(gtk::MediaFile, glib::WeakRef<gtk::Button>)>>,
@@ -20,10 +30,10 @@ struct History {
 pub fn history(app: &App) -> gtk::Box {
     styles();
     let page = column(18);
-    let header = row(18);
+    let header = row(8);
     let input = search("Diktate durchsuchen");
-    input.set_width_request(230);
-    header.append(&title("Verlauf"));
+    input.set_width_request(150);
+    input.set_hexpand(true);
     header.append(&input);
     page.append(&header);
     let recording_disabled = app.settings()["historyDays"] == 0;
@@ -35,16 +45,79 @@ pub fn history(app: &App) -> gtk::Box {
         };
         page.append(&hint(notice));
     }
+    let rail = column(2);
+    rail.add_css_class("wl-months");
+    let timeline = scroll(&rail);
+    timeline.set_hexpand(false);
+    timeline.set_width_request(87);
+    timeline.set_visible(false);
+    let items = column(9);
+    items.set_margin_start(4);
+    items.set_margin_end(8);
+    items.set_margin_bottom(6);
+    let viewport = scroll(&items);
+    let body = row(10);
+    body.append(&viewport);
+    body.append(&timeline);
+    page.append(&body);
     let list = Rc::new(History {
         app: app.clone(),
-        items: column(12),
+        items,
+        viewport,
+        rail,
+        timeline,
+        sections: RefCell::new(Vec::new()),
+        anchors: RefCell::new(Vec::new()),
+        oldest: Cell::default(),
+        archived: Cell::default(),
+        next: Cell::default(),
+        start: Cell::default(),
         query: RefCell::new(String::new()),
         revision: Cell::new(0),
         player: RefCell::new(None),
         play_serial: Cell::new(0),
         retry: RefCell::new(None),
     });
-    page.append(&list.items);
+    header.append(&crate::ui::segmented(
+        "Bereich",
+        &["Aktiv", "Archiv"],
+        0,
+        glib::clone!(
+            #[weak]
+            list,
+            move |i| {
+                list.archived.set(i == 1);
+                list.reload()
+            }
+        ),
+    ));
+    header.append(&order_button(
+        &list.oldest,
+        glib::clone!(
+            #[weak]
+            list,
+            move |value| {
+                list.oldest.set(value);
+                list.reload()
+            }
+        ),
+    ));
+    list.viewport
+        .vadjustment()
+        .connect_value_changed(glib::clone!(
+            #[weak]
+            list,
+            move |a| {
+                list.track(a.value() as i32);
+                if a.value() > 0.0
+                    && a.value() + a.page_size() >= a.upper() - 120.0
+                    && let Some(offset) = list.next.get()
+                    && offset - list.start.get() < WINDOW_SIZE
+                {
+                    list.more();
+                }
+            }
+        ));
     input.connect_search_changed(glib::clone!(
         #[weak]
         list,
@@ -79,27 +152,135 @@ pub fn history(app: &App) -> gtk::Box {
 
 impl History {
     fn reload(self: &Rc<Self>) {
-        self.stop();
-        self.revision.set(self.revision.get() + 1);
-        clear(&self.items);
-        self.load(0, String::new());
+        self.seek(0, true)
     }
-
-    fn load(self: &Rc<Self>, offset: usize, mut previous: String) {
+    fn seek(self: &Rc<Self>, offset: usize, update_months: bool) {
+        self.stop();
+        self.revision.set(self.revision.get().wrapping_add(1));
+        self.next.set(None);
+        self.start.set(offset);
+        self.anchors.borrow_mut().clear();
+        self.viewport.vadjustment().set_value(0.);
+        clear(&self.items);
+        if update_months {
+            self.sections.borrow_mut().clear();
+            self.timeline.set_visible(false);
+            clear(&self.rail);
+        }
+        if offset > 0 {
+            let previous = button(
+                "Vorherige Diktate",
+                glib::clone!(
+                    #[weak(rename_to=list)]
+                    self,
+                    move || list.seek(offset.saturating_sub(PAGE_SIZE), false)
+                ),
+            );
+            previous.set_halign(gtk::Align::Center);
+            self.items.append(&previous);
+        }
+        self.load(offset, update_months);
+    }
+    fn more(self: &Rc<Self>) {
+        let Some(offset) = self.next.take() else {
+            return;
+        };
+        if offset - self.start.get() >= WINDOW_SIZE {
+            // Bound the number of resident GTK rows, including long original transcripts.
+            self.seek(offset, false)
+        } else {
+            if let Some(b) = self.items.last_child() {
+                self.items.remove(&b)
+            }
+            self.load(offset, false)
+        }
+    }
+    fn mark_active(&self, offset: usize, follow: bool) {
+        let sections = self.sections.borrow();
+        let Some(current) = sections.iter().rposition(|(start, _)| *start <= offset) else {
+            return;
+        };
+        for (i, (_, button)) in sections.iter().enumerate() {
+            if i == current {
+                if button.has_css_class("current") {
+                    continue;
+                }
+                button.add_css_class("current");
+                if follow && let Some(bounds) = button.compute_bounds(&self.rail) {
+                    self.timeline
+                        .vadjustment()
+                        .clamp_page(bounds.y() as f64, (bounds.y() + bounds.height()) as f64)
+                }
+            } else if button.has_css_class("current") {
+                button.remove_css_class("current")
+            }
+        }
+    }
+    fn track(&self, top: i32) {
+        let anchors = self.anchors.borrow();
+        let offset = anchors
+            .iter()
+            .rev()
+            .find(|(_, widget)| {
+                widget.upgrade().is_some_and(|row| {
+                    row.height() > 0
+                        && row
+                            .compute_bounds(&self.items)
+                            .is_some_and(|b| b.y() <= (top + 50) as f32)
+                })
+            })
+            .map_or(self.start.get(), |(offset, _)| *offset);
+        self.mark_active(offset, true)
+    }
+    fn months(self: &Rc<Self>, groups: &Value) {
+        let mut offset = 0usize;
+        let mut sections = self.sections.borrow_mut();
+        for month in groups.as_array().into_iter().flatten() {
+            let id = field(month, "id");
+            let count = month["count"].as_u64().unwrap_or(0) as usize;
+            let start = offset;
+            let button = button(
+                &month_name(id, true),
+                glib::clone!(
+                    #[weak(rename_to=list)]
+                    self,
+                    move || list.seek(start, false)
+                ),
+            );
+            button.add_css_class("flat");
+            let detail = format!("{} · {count}", month_name(id, false));
+            accessible(&button, &detail);
+            button.set_tooltip_text(Some(&detail));
+            self.rail.append(&button);
+            sections.push((start, button));
+            offset += count;
+        }
+        self.timeline.set_visible(sections.len() > 1)
+    }
+    fn load(self: &Rc<Self>, offset: usize, update_months: bool) {
         let query = self.query.borrow().clone();
         let token = self.revision.get();
         let weak = Rc::downgrade(self);
         let engine = self.app.engine();
-        let args = json!({"query":query,"offset":offset,"limit":PAGE_SIZE+1});
-        background(
-            move || engine.call("history", args),
+        let args = json!({"query":query,"archived":self.archived.get(),"oldest":self.oldest.get(),
+            "favoritesFirst":true,"offset":offset,"limit":PAGE_SIZE+1});
+        work(
+            move || {
+                let groups = if update_months {
+                    Some(engine.call("historyMonths", args.clone())?)
+                } else {
+                    None
+                };
+                let rows = engine.call("history", args)?;
+                Ok((rows, groups))
+            },
             move |answer| {
                 let Some(list) = weak.upgrade() else { return };
                 if list.app.locked() || list.revision.get() != token {
                     return;
                 }
-                let response = match answer {
-                    Ok(rows) => rows,
+                let (response, groups) = match answer {
+                    Ok(data) => data,
                     Err(message) => {
                         list.items.append(&hint(&message));
                         list.items.append(&button(
@@ -113,127 +294,230 @@ impl History {
                         return;
                     }
                 };
-                let Some(rows) = response.as_array() else {
+                let Value::Array(rows) = response else {
                     return;
                 };
-                if offset == 0 && rows.is_empty() {
-                    let empty = column(10);
-                    empty.set_halign(gtk::Align::Center);
-                    empty.set_valign(gtk::Align::Center);
-                    empty.set_margin_top(110);
-                    let (icon, caption, note) = if query.is_empty() {
-                        (
-                            "document-open-recent-symbolic",
-                            "Hier findest du deine Diktate",
-                            "Gespeicherten Text kannst du kopieren oder als Notiz sichern.",
-                        )
+                if let Some(groups) = groups {
+                    list.months(&groups)
+                }
+                if offset == list.start.get() {
+                    list.mark_active(offset, false)
+                }
+                if rows.is_empty() {
+                    if offset > 0 {
+                        list.reload();
+                        return;
+                    }
+                    let caption = if !query.is_empty() {
+                        "Keine Treffer"
+                    } else if list.archived.get() {
+                        "Das Archiv ist leer."
                     } else {
-                        (
-                            "system-search-symbolic",
-                            "Keine Treffer",
-                            "Probiere einen kürzeren Suchbegriff.",
-                        )
+                        "Noch keine Diktate"
                     };
-                    let image = gtk::Image::from_icon_name(icon);
-                    image.set_pixel_size(32);
-                    image.add_css_class("dim-label");
-                    empty.append(&image);
-                    let head = heading(caption);
+                    let head = hint(caption);
                     head.set_halign(gtk::Align::Center);
-                    empty.append(&head);
-                    let detail = hint(note);
-                    detail.set_justify(gtk::Justification::Center);
-                    detail.set_halign(gtk::Align::Center);
-                    empty.append(&detail);
-                    list.items.append(&empty);
+                    head.set_margin_top(100);
+                    list.items.append(&head);
                     return;
                 }
                 let projects = projects::all(&list.app).unwrap_or_default();
-                for item in rows.iter().take(PAGE_SIZE) {
-                    let (day, time) = date(&item["createdAt"]);
-                    if previous != day {
-                        let caption = heading(&day);
-                        if !previous.is_empty() {
-                            caption.set_margin_top(9);
-                        }
-                        list.items.append(&caption);
-                        previous = day;
+                let mut day = String::new();
+                let has_more = rows.len() > PAGE_SIZE;
+                for (index, item) in rows.into_iter().take(PAGE_SIZE).enumerate() {
+                    let (mut caption, time) = date(&item["createdAt"]);
+                    let favorite = item["favorite"] == true;
+                    if favorite {
+                        caption = "Favoriten".into()
                     }
-                    list.items.append(&list.card(item, &time, &projects));
-                }
-                if rows.len() > PAGE_SIZE {
-                    let more = gtk::Button::with_label("Weitere Diktate laden");
-                    more.set_halign(gtk::Align::Center);
-                    more.connect_clicked(glib::clone!(
-                        #[weak]
-                        list,
-                        move |b| {
-                            list.items.remove(b);
-                            list.load(offset + PAGE_SIZE, previous.clone());
+                    if day != caption {
+                        if list
+                            .items
+                            .last_child()
+                            .is_none_or(|last| last.widget_name() != caption)
+                        {
+                            let title = heading(&caption);
+                            title.set_margin_top(6);
+                            list.items.append(&title);
                         }
-                    ));
-                    list.items.append(&more);
+                        day = caption;
+                    }
+                    let timestamp = if favorite {
+                        format!("{} · {time}", date(&item["createdAt"]).0)
+                    } else {
+                        time
+                    };
+                    let card = list.card(Rc::new(item), &timestamp, &projects);
+                    card.set_widget_name(&day);
+                    list.anchors
+                        .borrow_mut()
+                        .push((offset + index, card.downgrade()));
+                    list.items.append(&card);
+                }
+                if has_more {
+                    list.next.set(Some(offset + PAGE_SIZE));
+                    let more = button(
+                        "Weitere Diktate",
+                        glib::clone!(
+                            #[weak]
+                            list,
+                            move || list.more()
+                        ),
+                    );
+                    more.set_halign(gtk::Align::Center);
+                    list.items.append(&more)
                 }
             },
         );
     }
 
-    fn card(self: &Rc<Self>, item: &Value, time: &str, projects: &[Value]) -> gtk::Box {
+    fn flag(self: &Rc<Self>, item: &Value, key: &'static str) -> gtk::Button {
+        let on = item[key] == true;
+        let (icon, caption) = match (key, on) {
+            ("favorite", true) => ("starred-symbolic", "Aus Favoriten entfernen"),
+            ("favorite", false) => ("non-starred-symbolic", "Favorisieren"),
+            (_, true) => ("folder-open-symbolic", "Aus dem Archiv zurückholen"),
+            (_, false) => ("folder-download-symbolic", "Archivieren"),
+        };
+        let id = field(item, "id").to_string();
+        let weak = Rc::downgrade(self);
+        let b = icon_button(icon, caption, move || {
+            let Some(list) = weak.upgrade() else { return };
+            if list.app.locked() {
+                return;
+            }
+            match list
+                .app
+                .call("markHistory", json!({"id":id,"field":key,"enabled":!on}))
+            {
+                Ok(_) => list.reload(),
+                Err(e) => list.app.notice(&e),
+            }
+        });
+        if on {
+            b.add_css_class("wl-accent")
+        }
+        b
+    }
+
+    fn edit(self: &Rc<Self>, item: &Value) {
+        if self.app.locked() {
+            return;
+        }
+        self.stop();
+        let (window, body) = sheet(&self.app.window(), "Diktat bearbeiten", 570);
+        let text = editor_view("Diktat");
+        let original = field(item, "text").to_owned();
+        let id = field(item, "id").to_owned();
+        let buffer = text.buffer();
+        buffer.set_text(&original);
+        let view = scroll(&text);
+        view.set_min_content_height(205);
+        body.append(&view);
+        let error = hint("");
+        error.set_visible(false);
+        body.append(&error);
+        let actions = row(4);
+        let weak = Rc::downgrade(self);
+        actions.append(&button(
+            "Kopieren",
+            glib::clone!(
+                #[strong]
+                buffer,
+                #[strong]
+                weak,
+                move || if let Some(list) = weak.upgrade() {
+                    list.app.copy(&all_text(&buffer))
+                }
+            ),
+        ));
+        actions.append(&filler());
+        actions.append(&dismiss(&window, "Abbrechen"));
+        actions.append(&primary(
+            "Speichern",
+            glib::clone!(
+                #[weak]
+                window,
+                move || {
+                    let Some(list) = weak.upgrade() else { return };
+                    if list.app.locked() {
+                        return;
+                    }
+                    let data = json!({"id":id,"previous":original,"text":all_text(&buffer)});
+                    match list.app.call("editHistory", data) {
+                        Ok(_) => {
+                            window.close();
+                            list.reload()
+                        }
+                        Err(e) => {
+                            error.set_text(&e);
+                            error.set_visible(true)
+                        }
+                    }
+                }
+            ),
+        ));
+        body.append(&actions);
+        window.present();
+        text.grab_focus();
+    }
+
+    fn card(self: &Rc<Self>, record: Rc<Value>, time: &str, projects: &[Value]) -> gtk::Box {
+        let item = record.as_ref();
         let list = self;
         let card = panel();
         card.add_css_class("wl-history-card");
-        let content = column(10);
-        pad(&content, 15, 15);
-        let top = row(8);
-        let mode = match field(item, "mode") {
-            "raw" | "original" => "Originalgetreu",
-            "corrected" => "Intelligent korrigiert",
-            "prompt" => "KI-Prompt",
-            _ => "Diktat",
+        let content = column(8);
+        pad(&content, 15, 11);
+        let top = row(5);
+        let (mode, symbol) = match field(item, "mode") {
+            "raw" | "original" => ("Originalgetreu", "audio-x-generic-symbolic"),
+            "corrected" => ("Intelligent korrigiert", "document-edit-symbolic"),
+            "prompt" => ("KI-Prompt", "mail-message-new-symbolic"),
+            _ => ("Diktat", "audio-input-microphone-symbolic"),
         };
-        let glyph = gtk::Image::from_icon_name("audio-input-microphone-symbolic");
+        let glyph = gtk::Image::from_icon_name(symbol);
         glyph.add_css_class("wl-accent");
+        glyph.set_tooltip_text(Some(mode));
         top.append(&glyph);
-        top.append(&label(mode));
-        let source = hint(field(item, "sourceApp"));
+        let origin = field(item, "sourceApp");
+        let caption = if item["failed"] == true {
+            "Fehlgeschlagen"
+        } else if origin.is_empty() {
+            mode
+        } else {
+            origin
+        };
+        let source = label(caption);
+        source.add_css_class("label-strong");
         truncate(&source);
+        source.set_tooltip_text(Some(caption));
         top.append(&source);
-        if item["failed"] == true {
-            top.append(&hint("Fehlgeschlagen"));
-        }
-        top.append(&hint(time));
-        let id = field(item, "id").to_owned();
-        top.append(&icon_button(
-            "user-trash-symbolic",
-            "Diktat löschen",
-            glib::clone!(
-                #[weak]
-                list,
-                move || list.confirm_delete(&id)
-            ),
-        ));
+        let stamp = hint(time);
+        stamp.set_wrap(false);
+        top.append(&stamp);
+        top.append(&self.flag(item, "favorite"));
+        top.append(&self.flag(item, "archived"));
         content.append(&top);
 
         let text = field(item, "text");
         let raw = field(item, "rawText");
         let active = item["matchedOriginal"] == true;
-        let full = Rc::new(
-            if text.is_empty() {
-                if item["failed"] == true {
-                    "Kein fertiges Transkript vorhanden."
-                } else {
-                    "Kein Text gespeichert."
-                }
+        let preview = if text.is_empty() {
+            if item["failed"] == true {
+                "Kein fertiges Transkript vorhanden.".to_owned()
             } else {
-                text
+                "Kein Text gespeichert.".to_owned()
             }
-            .to_owned(),
-        );
-        let transcript = label("");
+        } else if let Some((end, _)) = text.char_indices().nth(440) {
+            format!("{}…", &text[..end])
+        } else {
+            text.to_owned()
+        };
+        let transcript = label(&preview);
         transcript.add_css_class("wl-history-body");
         transcript.set_wrap(true);
         transcript.set_wrap_mode(pango::WrapMode::WordChar);
-        transcript.set_selectable(!text.is_empty());
         transcript.set_xalign(0.);
         transcript.set_hexpand(true);
         transcript.set_max_width_chars(75);
@@ -248,8 +532,6 @@ impl History {
                 "Original"
             }));
             let body = label(raw);
-            body.set_wrap(true);
-            body.set_wrap_mode(pango::WrapMode::WordChar);
             body.set_selectable(true);
             body.set_max_width_chars(75);
             original.append(&body);
@@ -258,7 +540,8 @@ impl History {
         let seconds = item["durationMs"].as_u64().unwrap_or(0).div_ceil(1000);
         let duration = format!("{}:{:02} Min.", seconds / 60, seconds % 60);
         let meta = [
-            field(item, "model"),
+            mode,
+            crate::preferences::model_title(field(item, "model")),
             projects::name(projects, &item["projectId"]),
             &duration,
         ]
@@ -266,31 +549,61 @@ impl History {
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
         .join(" · ");
-        details.append(&hint(&meta));
+        let metadata = row(6);
+        let label = hint(&meta);
+        label.set_hexpand(true);
+        metadata.append(&label);
+        let id = field(item, "id").to_owned();
+        metadata.append(&icon_button(
+            "user-trash-symbolic",
+            "Diktat löschen",
+            glib::clone!(
+                #[weak]
+                list,
+                move || list.confirm_delete(&id)
+            ),
+        ));
+        details.append(&metadata);
         content.append(&details);
 
-        let actions = row(7);
+        let actions = row(4);
         let toggle = gtk::ToggleButton::new();
         toggle.add_css_class("flat");
-        let display = full.clone();
+        let tap = gtk::GestureClick::new();
+        tap.set_button(1);
+        tap.connect_released(glib::clone!(
+            #[weak]
+            toggle,
+            move |_, _, _, _| {
+                if !toggle.is_active() {
+                    toggle.set_active(true);
+                }
+            }
+        ));
+        transcript.add_controller(tap);
+        let display = record.clone();
         let show = move |b: &gtk::ToggleButton| {
             let visible = b.is_active();
             details.set_visible(visible);
             b.set_label(if visible { "Weniger" } else { "Details" });
-            transcript.set_lines(if visible { -1 } else { 4 });
+            transcript.set_lines(if visible { -1 } else { 3 });
             transcript.set_ellipsize(if visible {
                 pango::EllipsizeMode::None
             } else {
                 pango::EllipsizeMode::End
             });
-            transcript.set_text(&display);
+            let full = field(&display, "text");
+            let expanded = visible && !full.is_empty();
+            transcript.set_selectable(expanded);
+            transcript.set_cursor_from_name(Some(if expanded { "text" } else { "pointer" }));
+            transcript.set_text(if expanded { full } else { &preview });
         };
         toggle.set_active(active);
         show(&toggle);
         toggle.connect_toggled(show);
         actions.append(&toggle);
         actions.append(&filler());
-        let item = Rc::new(item.clone());
+        let item = record.clone();
         if item["hasAudio"] == true {
             let play = gtk::Button::with_label("Anhören");
             play.add_css_class("flat");
@@ -315,6 +628,19 @@ impl History {
             ));
         }
         if !text.is_empty() {
+            if item["failed"] != true {
+                actions.append(&icon_button(
+                    "document-edit-symbolic",
+                    "Diktat bearbeiten",
+                    glib::clone!(
+                        #[weak]
+                        list,
+                        #[strong]
+                        item,
+                        move || list.edit(&item)
+                    ),
+                ));
+            }
             let copy = button(
                 "Kopieren",
                 glib::clone!(
@@ -322,23 +648,23 @@ impl History {
                     list,
                     move || {
                         if !list.app.locked() {
-                            list.app.copy(&full)
+                            list.app.copy(field(&record, "text"))
                         }
                     }
                 ),
             );
             copy.add_css_class("flat");
-            actions.append(&copy);
-            let save = button(
-                "Als Notiz",
+            let save = icon_button(
+                "document-new-symbolic",
+                "Als Notiz speichern",
                 glib::clone!(
                     #[weak]
                     list,
                     move || list.save_result(&item, field(&item, "text"))
                 ),
             );
-            save.add_css_class("flat");
             actions.append(&save);
+            actions.append(&copy);
         }
         content.append(&actions);
         card.append(&content);
@@ -351,7 +677,11 @@ impl History {
         }
         let fields = json!({"origin":"dictation","sourceId":item["id"],"text":text,"projectId":item["projectId"]});
         match self.app.call("saveNote", fields) {
-            Ok(_) => self.app.notice("In den Notizen gesichert."),
+            Ok(note) => {
+                open_note(field(&note, "id"));
+                self.app.go(crate::Page::Notes);
+                self.app.notice("Als Notiz gesichert.");
+            }
             Err(message) => self.app.notice(&message),
         }
     }
@@ -449,7 +779,7 @@ impl History {
         window.present();
         let args = retry_request(&item, &job, &model, self.app.languages());
         let engine = self.app.engine();
-        background(
+        work(
             move || {
                 if cancel.load(Ordering::SeqCst) {
                     return Err("Vorgang abgebrochen.".into());
@@ -507,7 +837,12 @@ impl History {
                                 glib::clone!(
                                     #[weak]
                                     list,
-                                    move || list.save_result(&item, &text)
+                                    #[weak]
+                                    window,
+                                    move || {
+                                        list.save_result(&item, &text);
+                                        window.close()
+                                    }
                                 ),
                             ));
                         }
@@ -543,7 +878,7 @@ impl History {
         let engine = self.app.engine();
         let id = id.to_owned();
         let list = self;
-        background(
+        work(
             move || wav(engine.samples(&id)?, hz),
             glib::clone!(
                 #[weak]

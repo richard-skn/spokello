@@ -102,10 +102,6 @@ pub fn exists_for(model: &str) -> Result<bool, String> {
     Ok(read(model)?.is_some())
 }
 
-pub fn with_key<T>(job: impl FnOnce(&str) -> Result<T, String>) -> Result<T, String> {
-    with_model_key("gpt-transcribe", job)
-}
-
 pub fn with_model_key<T>(
     model: &str,
     job: impl FnOnce(&str) -> Result<T, String>,

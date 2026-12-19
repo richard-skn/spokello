@@ -16,6 +16,7 @@ final class MeetingCapture: NSObject, SCContentSharingPickerObserver, SCStreamDe
     private var picker: SCContentSharingPicker?
     private var filter: SCContentFilter?
     private var application: NSRunningApplication?
+    var bundleID: String? { application?.bundleIdentifier }
     private var stream: SCStream?
     private var excluded: [String] = []
 

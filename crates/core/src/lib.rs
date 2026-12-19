@@ -28,7 +28,7 @@ pub use vault::{
     exists as has_key, exists_for as has_model_key, remove as remove_key,
     remove_for as remove_model_key,
 };
-pub use whisperless_speech::{BATCH_MODELS, TEXT_MODELS};
+pub use whisperless_speech::{BATCH_MODELS, CHAT_MODELS, TEXT_MODELS, text_credential_model};
 use zeroize::Zeroize;
 
 static APP: OnceLock<Engine> = OnceLock::new();

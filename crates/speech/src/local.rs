@@ -41,10 +41,22 @@ fn runtime_path() -> Option<PathBuf> {
     }
     #[cfg(target_os = "linux")]
     {
-        ["/usr/bin/whisper-cli", "/usr/local/bin/whisper-cli"]
-            .into_iter()
-            .map(PathBuf::from)
-            .find(|path| executable(path))
+        use std::os::unix::fs::MetadataExt;
+        // Never search PATH or accept a user-writable executable / parent directory.
+        [
+            "/usr/lib/whisperless/whisper-cli",
+            "/usr/bin/whisper-cli",
+            "/usr/local/bin/whisper-cli",
+        ]
+        .into_iter()
+        .filter_map(|path| Path::new(path).canonicalize().ok())
+        .find(|path| {
+            executable(path)
+                && path.ancestors().all(|part| {
+                    part.symlink_metadata()
+                        .is_ok_and(|m| !m.is_symlink() && m.uid() == 0 && m.mode() & 0o022 == 0)
+                })
+        })
     }
     #[cfg(windows)]
     {
