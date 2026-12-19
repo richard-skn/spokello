@@ -82,7 +82,7 @@ struct AccessPanel: View {
             }
             if !model.setup {
                 HelpLine(
-                    "Die Prüfung fragt bei OpenAI die Modell-ID ab. Dafür braucht der Schlüssel Leserechte für Modelle. Den Ton und die Erkennung prüfst du separat mit einem Probediktat.",
+                    "Die Prüfung fragt bei OpenAI die Modell-ID ab. Dafür braucht der Schlüssel Leserechte für Modelle. Mikrofon und Erkennung testest du unter „Audio & Sprache“.",
                     icon: "lock.shield")
             }
         }
@@ -212,7 +212,6 @@ struct AccountPage: View {
             PageTitle("OpenAI", "Dein eigener Zugang für Spracherkennung und Textbearbeitung.")
             AccessPanel().id(model.keyFieldID)
             ModelSelection()
-            ProcessingChoice()
             PanelGroup {
                 PreferenceRow(
                     "Kosten und Nutzung", "Die Abrechnung erfolgt direkt über dein OpenAI-Projekt.", icon: "chart.bar"

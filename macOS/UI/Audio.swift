@@ -1,7 +1,7 @@
 import AVFoundation
 import SwiftUI
 
-struct SegmentedWave: View {
+private struct SegmentedWave: View {
     @ObservedObject var meter: InputLevel
     let enabled: Bool
     @Environment(\.accessibilityReduceMotion) private var reduce
@@ -22,18 +22,27 @@ struct SegmentedWave: View {
                     Path(roundedRect: box, cornerRadius: w / 2),
                     with: .color(enabled ? .whisper : .secondary.opacity(0.45)))
             }
-        }.frame(height: 43)
+        }.frame(height: 26)
             .animation(reduce ? nil : .easeOut(duration: 0.075), value: level)
             .accessibilityElement().accessibilityLabel("Mikrofonpegel").accessibilityValue(
-                "\(Int(level*100)) Prozent")
+                enabled ? "\(Int(level * 100)) Prozent" : "Aus")
     }
 }
 
 struct MicrophoneControl: View {
     @EnvironmentObject private var model: AppModel
+    var showPermission = false
+
+    private var device: String {
+        if !model.microphoneAvailable {
+            return model.devices.isEmpty ? "Kein Gerät verbunden" : "Bitte wähle ein anderes Gerät."
+        }
+        return model.prefs.microphone.isEmpty ? model.defaultMicrophoneName : ""
+    }
+
     var body: some View {
-        PanelGroup {
-            PreferenceRow("Mikrofon", icon: "mic") {
+        VStack(spacing: 0) {
+            PreferenceRow("Mikrofon", device, icon: "mic") {
                 HStack(spacing: 9) {
                     Picker("Mikrofon", selection: $model.prefs.microphone) {
                         Text("Systemstandard").tag("")
@@ -41,64 +50,78 @@ struct MicrophoneControl: View {
                         if !model.prefs.microphone.isEmpty && !model.microphoneAvailable {
                             Text("Nicht verbunden").tag(model.prefs.microphone)
                         }
-                    }.labelsHidden().frame(width: 235).disabled(model.busy)
+                    }.labelsHidden().frame(width: 225)
                         .onChange(of: model.prefs.microphone) { _, _ in model.stopMeter() }
                     Button {
                         model.updateSystem()
                     } label: {
                         Image(systemName: "arrow.clockwise")
                     }
-                    .buttonStyle(.borderless).help("Mikrofone aktualisieren").accessibilityLabel(
-                        "Mikrofone aktualisieren")
+                    .buttonStyle(.borderless).help("Mikrofone aktualisieren")
+                    .accessibilityLabel("Mikrofone aktualisieren")
                 }
             }
-            FineLine()
-            HStack(spacing: 18) {
-                SegmentedWave(meter: model.levels, enabled: model.metering)
-                Button {
-                    if model.metering { model.stopMeter() } else { model.microphoneAccess(test: true) }
-                } label: {
-                    Label(
-                        model.metering
-                            ? "Test beenden"
-                            : model.hasMic
-                                ? "Pegel testen"
-                                : model.micPermission == .notDetermined ? "Mikrofon erlauben" : "Freigabe öffnen",
-                        systemImage: model.metering ? "stop.fill" : "waveform")
-                }.disabled(model.busy).controlSize(.large)
-            }.padding(.horizontal, 16).padding(.vertical, 10)
-        }
+            HStack(spacing: 13) {
+                if model.hasMic {
+                    let testing = model.phase == .listening && model.active?.probe == true
+                    if showPermission { InfoBadge(name: "Erlaubt", good: true) }
+                    Text(model.metering || testing ? "Eingangspegel" : "Lokal · 12 Sek.")
+                        .font(.system(size: 12)).foregroundStyle(Color.supportingText)
+                        .fixedSize(horizontal: true, vertical: false)
+                    SegmentedWave(meter: model.levels, enabled: model.metering || testing)
+                    Button(model.metering ? "Test beenden" : "Pegel testen") {
+                        if model.metering { model.stopMeter() } else { model.microphoneAccess(test: true) }
+                    }
+                    .disabled(!model.microphoneAvailable && !model.metering)
+                    .help("Prüft den Ton auf deinem Mac, ohne ihn zu speichern oder zu senden.")
+                } else if model.micPermission == .restricted {
+                    InfoBadge(name: "Mikrofonzugriff auf diesem Mac eingeschränkt")
+                    Spacer()
+                } else {
+                    Text("Erlaube den Zugriff für Diktate und den lokalen Pegeltest.")
+                        .font(.system(size: 12)).foregroundStyle(Color.supportingText)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Button(model.micPermission == .notDetermined ? "Mikrofon erlauben" : "Einstellungen öffnen") {
+                        model.microphoneAccess(test: false)
+                    }.accessibilityHint("Öffnet die Mikrofonfreigabe in macOS.")
+                }
+            }
+            .padding(.horizontal, 16).padding(.bottom, 13)
+        }.disabled(model.busy || model.keyBusy)
     }
 }
 
-struct ProcessingChoice: View {
+private struct ProcessingChoice: View {
     @EnvironmentObject private var model: AppModel
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            PanelGroup {
-                PreferenceRow("Verarbeitung", icon: "waveform") {
-                    Picker("Verarbeitung", selection: $model.prefs.live) {
-                        Text("Nach dem Diktat").tag(false)
-                        Text("Live").tag(true)
-                    }.pickerStyle(.segmented).labelsHidden().frame(width: 234)
-                        .disabled(model.busy || model.keyBusy)
-                }
-                if model.prefs.live {
-                    FineLine()
-                    PreferenceRow("Live-Tempo", model.prefs.liveTempo.detail, icon: "speedometer") {
-                        Picker("Live-Tempo", selection: $model.prefs.liveTempo) {
-                            ForEach(LiveTempo.allCases, id: \.self) { item in
-                                Text(item.name).tag(item)
-                            }
-                        }.labelsHidden().frame(width: 145).disabled(model.busy)
+        PreferenceRow(
+            "Verarbeitung",
+            model.prefs.live
+                ? "OpenAI erkennt Wörter schon beim Sprechen. Du wartest oft kürzer. Eingefügt wird erst am Ende."
+                : "Die Aufnahme geht erst am Ende an OpenAI. Bis dahin kannst du sie mit Esc verwerfen.",
+            icon: "waveform"
+        ) {
+            Picker("Verarbeitung", selection: $model.prefs.live) {
+                Text("Nach dem Diktat").tag(false)
+                Text("Live").tag(true)
+            }.pickerStyle(.segmented).labelsHidden().frame(width: 234)
+                .disabled(model.busy || model.keyBusy)
+        }
+        if model.prefs.live {
+            DisclosureGroup("Live-Tempo · \(model.prefs.liveTempo.name)") {
+                HStack {
+                    Text(model.prefs.liveTempo.detail)
+                        .foregroundStyle(Color.supportingText).fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Picker("Live-Tempo", selection: $model.prefs.liveTempo) {
+                        ForEach(LiveTempo.allCases, id: \.self) { item in
+                            Text(item.name).tag(item)
+                        }
                     }
-                }
-            }
-            HelpLine(
-                model.prefs.live
-                    ? "OpenAI erhält Audio bereits beim Sprechen. Ein Abbruch stoppt weitere Pakete. Im Chat erscheint nur das fertige Ergebnis."
-                    : "Erst beim Loslassen oder Beenden geht die Aufnahme an OpenAI. Vorher kannst du sie mit Esc verwerfen.",
-                icon: "lock")
+                    .labelsHidden().frame(width: 145).disabled(model.busy)
+                }.padding(.top, 7)
+            }.font(.system(size: 12)).padding(.leading, 50).padding(.trailing, 16).padding(.bottom, 13)
         }
     }
 }
@@ -106,6 +129,7 @@ struct ProcessingChoice: View {
 struct LanguageControl: View {
     @EnvironmentObject private var model: AppModel
     @UIState private var custom = ""
+    @UIState private var adding = false
     private let options = [
         "de", "en", "es", "fr", "it", "nl", "pl", "pt", "tr", "ar", "zh", "ja", "ru", "uk", "sv", "el", "da", "ko",
         "hi", "cs", "fi",
@@ -121,8 +145,12 @@ struct LanguageControl: View {
         }
     }
     var body: some View {
-        PanelGroup {
-            PreferenceRow("Sprachen", "Eine oder mehrere Sprachen für dein Diktat.", icon: "globe") {
+        VStack(spacing: 0) {
+            PreferenceRow(
+                "Sprachen",
+                model.prefs.languages.count > 2 ? model.prefs.languages.map(name).joined(separator: " · ") : "",
+                icon: "globe"
+            ) {
                 Menu {
                     Button {
                         model.prefs.languages = []
@@ -145,6 +173,10 @@ struct LanguageControl: View {
                             }
                         }
                     }
+                    if !model.setup {
+                        Divider()
+                        Button("Weitere Sprache hinzufügen …") { adding = true }
+                    }
                 } label: {
                     Text(
                         model.prefs.languages.isEmpty
@@ -156,12 +188,15 @@ struct LanguageControl: View {
                     .lineLimit(1)
                 }.frame(width: 200)
             }
-            if !model.setup {
-                FineLine()
+            if adding {
                 HStack {
-                    Text("Weitere Sprachkürzel").font(.system(size: 13, weight: .medium))
+                    Text("Sprachkürzel").font(.system(size: 13, weight: .medium))
                     Spacer()
                     TextField("z. B. hu", text: $custom).frame(width: 100).textFieldStyle(.roundedBorder)
+                    Button("Abbrechen") {
+                        custom = ""
+                        adding = false
+                    }
                     Button("Hinzufügen") {
                         let code = custom.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                         guard code.range(of: "^[a-z]{2,3}$", options: .regularExpression) != nil,
@@ -172,12 +207,9 @@ struct LanguageControl: View {
                         }
                         if !model.prefs.languages.contains(code) { model.prefs.languages.append(code) }
                         custom = ""
+                        adding = false
                     }.disabled(custom.isEmpty)
-                }.padding(.horizontal, 16).padding(.vertical, 12)
-                if !model.prefs.languages.isEmpty {
-                    Text(model.prefs.languages.map(name).joined(separator: " · "))
-                        .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 16).padding(.bottom, 13)
-                }
+                }.padding(.horizontal, 16).padding(.bottom, 12)
             }
         }.disabled(model.busy)
     }
@@ -187,18 +219,19 @@ struct AudioSettings: View {
     @EnvironmentObject private var model: AppModel
     var body: some View {
         PageColumn {
-            PageTitle("Audio & Sprache", "Wähle, wie und wann Whisperless deine Stimme verarbeitet.")
-            VStack(alignment: .leading, spacing: 10) {
+            PageTitle("Audio & Sprache", "Halte die Taste oder ein Diktierkürzel. Das Ergebnis erscheint nur hier.")
+            PanelGroup {
                 MicrophoneControl()
-                HelpLine(
-                    "Der Pegeltest dauert maximal zwölf Sekunden. Er bleibt auf deinem Mac und speichert keine Aufnahme.",
-                    icon: "desktopcomputer")
+                FineLine()
+                ProbeControl()
             }
-            LanguageControl()
-            ProcessingChoice()
-            PanelGroup("Anzeige") {
+            PanelGroup {
+                ProcessingChoice()
+                FineLine()
+                LanguageControl()
+                FineLine()
                 PreferenceRow(
-                    "Aufnahmeleiste", "Das Symbol neben dem Pegel zeigt, wohin dein Diktat geht.",
+                    "Aufnahmeleiste", "Der Pfeil zeigt das Ziel. Bei „?“ ist das Feld noch offen.",
                     icon: "waveform.path"
                 ) {
                     HStack(spacing: 12) {
@@ -210,7 +243,6 @@ struct AudioSettings: View {
                     }.disabled(model.busy)
                 }
             }
-            Button("Probediktat öffnen") { model.navigate(.practice) }.controlSize(.large)
         }.onAppear { model.updateSystem() }
             .onDisappear { model.overlay.endPreview() }
     }
@@ -256,131 +288,136 @@ struct ProbeTiming: View {
                 }
             }
         }
-        .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+        .font(.caption).monospacedDigit().foregroundStyle(Color.supportingText)
         .accessibilityElement(children: .combine)
     }
 }
 
 struct ProbeControl: View {
     @EnvironmentObject private var model: AppModel
+    @UIState private var pressedJob: String?
+
+    private var listening: Bool { model.active?.probe == true && model.phase == .listening }
+    private var processing: Bool { model.active?.probe == true && model.phase == .processing }
+    private var ready: Bool { model.keyPresent && model.hasMic && model.microphoneAvailable }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 13) {
-            Picker("Modus", selection: $model.probeMode) {
-                ForEach(model.prefs.shortcuts.prefix(3)) { key in Text(key.name).tag(key.id) }
-            }.pickerStyle(.segmented).labelsHidden().disabled(model.busy)
-            PanelGroup {
-                VStack(spacing: 12) {
-                    if model.phase == .listening && model.active?.probe == true {
-                        SegmentedWave(meter: model.levels, enabled: true)
-                    } else {
-                        Text("„Verschiebe den Test auf Freitag um 14 Uhr. Bitte die alte Version nicht löschen.“")
-                            .font(.system(size: 16, weight: .medium, design: .rounded)).multilineTextAlignment(
-                                .center
-                            )
-                            .fixedSize(horizontal: false, vertical: true).lineSpacing(3).frame(
-                                maxWidth: 485, minHeight: 43)
-                    }
-                    if !model.keyPresent {
-                        Button("OpenAI-Schlüssel einrichten") {
-                            if model.setup { model.goToStep(2) } else { model.navigate(.account) }
-                        }.buttonStyle(PrimaryButton())
-                    } else if !model.hasMic {
-                        Button("Mikrofon freigeben") { model.microphoneAccess(test: false) }.buttonStyle(
-                            PrimaryButton())
-                    } else if !model.microphoneAvailable && !model.busy {
-                        Button("Mikrofon wählen") {
-                            if model.setup { model.goToStep(1) } else { model.navigate(.audio) }
-                        }.buttonStyle(PrimaryButton())
-                    } else {
-                        PressPad(
-                            label: "Probediktat aufnehmen",
-                            changed: { down in
-                                if down {
-                                    model.startTaking(key: model.prefs.shortcuts[model.probeMode], test: true)
-                                } else if model.active?.probe == true {
-                                    model.finishTaking()
-                                }
-                            },
-                            accessible: {
-                                if model.active?.probe == true {
-                                    model.finishTaking()
-                                } else {
-                                    model.startTaking(key: model.prefs.shortcuts[model.probeMode], test: true)
-                                }
-                            },
-                            interrupted: { model.cancelListeningProbe() }
-                        ) {
-                            HStack(spacing: 8) {
-                                if model.phase == .processing {
-                                    ProgressView().controlSize(.small).colorScheme(.dark)
-                                } else {
-                                    Image(systemName: "mic.fill")
-                                }
-                                Text(
-                                    model.phase == .processing
-                                        ? "Wird verarbeitet …"
-                                        : model.phase == .listening ? "Aufnahme läuft" : "Zum Sprechen halten")
-                            }.font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
-                                .padding(.horizontal, 20).frame(height: 36)
-                                .background(
-                                    Color.whisperAction, in: RoundedRectangle(cornerRadius: 10)
-                                )
-                        }.disabled(model.phase == .processing || model.keyBusy)
-                    }
-                    Text(model.prefs.model + (model.probeMode == 0 ? "" : "  ·  \(model.prefs.textModel)"))
-                        .font(.caption).foregroundStyle(.secondary).lineLimit(2).textSelection(.enabled)
-                    if !model.preview.isEmpty { Text(model.preview).foregroundStyle(.secondary).lineLimit(4) }
-                }.padding(18).frame(maxWidth: .infinity)
+        VStack(alignment: .leading, spacing: 11) {
+            HStack(spacing: 15) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Zum Vorlesen")
+                        .font(.system(size: 13, weight: .semibold)).accessibilityAddTraits(.isHeader)
+                    Text("„Hast du morgen Zeit für einen Kaffee?“")
+                        .font(.system(size: 15, weight: .medium, design: .rounded))
+                        .fixedSize(horizontal: false, vertical: true)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                action
+            }
+            if listening {
+                if model.setup { SegmentedWave(meter: model.levels, enabled: true) }
+                if !model.preview.isEmpty {
+                    Text(model.preview).foregroundStyle(Color.supportingText).lineLimit(4)
+                }
+            } else if !processing {
+                if !model.probeError.isEmpty {
+                    Label(model.probeError, systemImage: "exclamationmark.circle")
+                        .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                } else if let result = model.probeResults.first {
+                    feedback(result)
+                }
             }
             HelpLine(
                 model.prefs.live
-                    ? "OpenAI erhält die Probe live ab dem Start. Es entstehen Kosten. Verlauf und Statistik bleiben unverändert."
-                    : "Nach dem Loslassen verarbeitet OpenAI die Probe kostenpflichtig. Verlauf und Statistik bleiben unverändert.",
-                icon: "info.circle")
-            ForEach(Array(model.probeResults.enumerated()), id: \.offset) { index, result in
-                PanelGroup(index == 0 ? "Letzter Test" : "Vorheriger Test") {
-                    VStack(alignment: .leading, spacing: 9) {
-                        let mode = model.prefs.shortcuts.first { $0.mode == result.string("mode") }
-                        let requested = [result.string("model"), mode?.id == 0 ? "" : result.string("textModel")]
-                            .filter { !$0.isEmpty }.joined(separator: "  ·  ")
-                        Text(mode?.name ?? "Diktat").font(.headline)
-                        Text("Angefordert · \(requested)").font(.caption).foregroundStyle(.secondary).textSelection(
-                            .enabled)
-                        ProbeTiming(result: result)
-                        if !result.string("warning").isEmpty {
-                            Text(result.string("warning")).foregroundStyle(.orange)
-                        }
-                        Text(result.string("text")).textSelection(.enabled).fixedSize(
-                            horizontal: false, vertical: true)
-                        if result.string("rawText") != result.string("text") {
-                            DisclosureGroup("Original anzeigen") {
-                                Text(result.string("rawText")).textSelection(.enabled).frame(
-                                    maxWidth: .infinity, alignment: .leading)
-                            }
-                        }
-                    }.padding(15)
+                    ? "Kostenpflichtige Erkennung ab dem Start über OpenAI. Die Probe bleibt aus dem Verlauf."
+                    : "Kostenpflichtige Erkennung nach dem Loslassen über OpenAI. Die Probe bleibt aus dem Verlauf.",
+                icon: "lock")
+        }
+        .padding(16)
+    }
+
+    @ViewBuilder private var action: some View {
+        if !model.keyPresent {
+            Button("Schlüssel einrichten") {
+                if model.setup { model.goToStep(2) } else { model.navigate(.account) }
+            }.buttonStyle(PrimaryButton()).disabled(model.busy || model.keyBusy)
+        } else if !ready && model.setup {
+            Button("Mikrofon einrichten") { model.goToStep(1) }.buttonStyle(PrimaryButton()).disabled(model.busy)
+        } else {
+            PressPad(
+                label: listening ? "Probediktat beenden" : "Probediktat aufnehmen",
+                changed: { down in
+                    if down { start() } else { end(cancelled: false) }
+                },
+                accessible: {
+                    if listening { model.finishTaking() } else { start() }
+                },
+                interrupted: { end(cancelled: true) }
+            ) {
+                HStack(spacing: 8) {
+                    if processing {
+                        ProgressView().controlSize(.small).tint(Color.actionLabel)
+                    } else {
+                        Image(systemName: listening ? "waveform" : "mic.fill")
+                    }
+                    Text(processing ? "Wird verarbeitet …" : listening ? "Aufnahme läuft" : "Zum Sprechen halten")
                 }
+                .font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.actionLabel)
+                .frame(width: 188, height: 38)
+                .background(Color.whisperAction, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
             }
+            .disabled(!ready || model.keyBusy || (model.busy && !listening))
+            .help("Gedrückt halten, sprechen und loslassen. Mit Esc brichst du ab.")
         }
     }
-}
 
-struct ProbePage: View {
-    @EnvironmentObject private var model: AppModel
-    var body: some View {
-        PageColumn {
-            PageTitle(
-                "Probediktat",
-                "Sprich einen eigenen Satz oder nutze das Beispiel. Die letzten zwei Ergebnisse bleiben zum Vergleichen im Arbeitsspeicher."
-            )
-            ProcessingChoice()
-            ProbeControl()
-            if !model.probeResults.isEmpty {
-                Button("Testergebnisse entfernen") { model.probeResults = [] }
+    private func start() {
+        guard !model.busy else { return }
+        model.startTaking(key: model.prefs.shortcuts[0], test: true)
+        pressedJob = model.active?.job
+    }
+
+    private func end(cancelled: Bool) {
+        defer { pressedJob = nil }
+        guard listening, let pressedJob, model.active?.job == pressedJob else { return }
+        if cancelled { model.cancelListeningProbe() } else { model.finishTaking() }
+    }
+
+    @ViewBuilder private func feedback(_ result: Fields) -> some View {
+        let text = result.string("text")
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            HelpLine("Kein Text erkannt. Prüfe den Pegel und sprich noch einmal.", icon: "exclamationmark.circle")
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Label("Text erkannt", systemImage: "checkmark.circle.fill")
+                        .font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.whisper)
+                    Spacer()
+                    Button("Entfernen") { model.probeResults = [] }.buttonStyle(TextAction())
+                        .accessibilityLabel("Testergebnis entfernen")
+                }
+                Text(text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                if !result.string("warning").isEmpty {
+                    HelpLine(result.string("warning"), icon: "exclamationmark.triangle")
+                }
+                DisclosureGroup("Details") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ProbeTiming(result: result)
+                        let models = [
+                            result.string("model"), result.string("mode") == "raw" ? "" : result.string("textModel"),
+                        ]
+                        .filter { !$0.isEmpty }
+                        if !models.isEmpty {
+                            Text(models.joined(separator: " · ")).font(.caption)
+                                .foregroundStyle(Color.supportingText).textSelection(.enabled)
+                        }
+                        let original = result.string("rawText")
+                        if !original.isEmpty && original != text {
+                            Text("Original").font(.caption.bold())
+                            Text(original).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 5)
+                }
             }
-            HelpLine(
-                "Wenn dieses Fenster aktiv ist, landen auch deine Diktierkürzel im Testbereich. Bei einem Diktat gilt eine Höchstdauer von acht Minuten.",
-                icon: "keyboard")
         }
     }
 }

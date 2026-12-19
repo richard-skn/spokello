@@ -39,18 +39,21 @@ struct InterfaceTone {
             })
     }
 
-    static let whisper = InterfaceTone(normal: (0x2356A3, 0x92BFFF), increased: (0x123D81, 0xBEDAFF))
-    static let whisperAction = InterfaceTone(normal: (0x275BB1, 0x315FAF), increased: (0x153F86, 0x1D488E))
-    static let supportingText = InterfaceTone(normal: (0x4F5762, 0xB9C0CB), increased: (0x343C46, 0xE4E7ED))
-    static let page = InterfaceTone(normal: (0xF6F7F9, 0x1B1C20), increased: (0xF9FAFB, 0x121316))
-    static let navigation = InterfaceTone(normal: (0xEBEEF3, 0x22252A), increased: (0xEFF2F7, 0x1B1D20))
-    static let surface = InterfaceTone(normal: (0xFFFFFF, 0x27292E), increased: (0xFFFFFF, 0x202226))
-    static let edge = InterfaceTone(normal: (0xDEE1E6, 0x3B3E44), increased: (0x8D939E, 0x888F99))
+    // Neutral surfaces and inverted controls keep the waveform and the text in focus.
+    static let whisper = InterfaceTone(normal: (0x6244A8, 0xC7B4FF), increased: (0x442780, 0xE4DBFF))
+    static let whisperAction = InterfaceTone(normal: (0x18181B, 0xF5F4F7), increased: (0x000000, 0xFFFFFF))
+    static let actionLabel = InterfaceTone(normal: (0xFFFFFF, 0x17161A), increased: (0xFFFFFF, 0x000000))
+    static let supportingText = InterfaceTone(normal: (0x56555C, 0xBBBAC2), increased: (0x303034, 0xEAE9EF))
+    static let page = InterfaceTone(normal: (0xF8F8F9, 0x141416), increased: (0xFAFAFA, 0x0A0A0C))
+    static let navigation = InterfaceTone(normal: (0xF0F0F2, 0x1A1A1D), increased: (0xF6F6F7, 0x161617))
+    static let surface = InterfaceTone(normal: (0xFFFFFF, 0x212124), increased: (0xFFFFFF, 0x1C1C1F))
+    static let edge = InterfaceTone(normal: (0xE2E1E5, 0x363639), increased: (0x838189, 0x93929A))
 }
 
 extension Color {
     static let whisper = InterfaceTone.whisper.dynamic
     static let whisperAction = InterfaceTone.whisperAction.dynamic
+    static let actionLabel = InterfaceTone.actionLabel.dynamic
     static let supportingText = InterfaceTone.supportingText.dynamic
     static let page = InterfaceTone.page.dynamic
     static let navigation = InterfaceTone.navigation.dynamic
@@ -93,12 +96,11 @@ struct WhisperMark: View {
         .background(
             LinearGradient(
                 colors: [
-                    Color(red: 0.33, green: 0.65, blue: 0.96), Color(red: 0.17, green: 0.4, blue: 0.77),
-                    Color(red: 0.11, green: 0.22, blue: 0.55),
+                    Color(white: 0.29), Color(white: 0.125), Color(white: 0.04),
                 ], startPoint: .topLeading, endPoint: .bottomTrailing), in: tile
         )
         .overlay(tile.stroke(.white.opacity(0.27), lineWidth: 0.7))
-        .shadow(color: .whisper.opacity(0.16), radius: size * 0.10, y: size * 0.055)
+        .shadow(color: .black.opacity(0.17), radius: size * 0.10, y: size * 0.055)
         .accessibilityHidden(true)
         .task(id: reduced) {
             guard animated, !reduced else {
@@ -177,6 +179,18 @@ struct PageColumn<Content: View>: View {
     }
 }
 
+extension View {
+    func panelSurface(radius: CGFloat = 17) -> some View {
+        let outline = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return background {
+            outline.fill(Color.surface)
+                .shadow(color: .black.opacity(0.035), radius: 1, y: 1)
+                .shadow(color: .black.opacity(0.035), radius: 7, y: 3)
+        }
+        .overlay(outline.strokeBorder(Color.edge, lineWidth: 1).allowsHitTesting(false))
+    }
+}
+
 struct PanelGroup<Content: View>: View {
     var title: String
     @ViewBuilder let content: () -> Content
@@ -192,8 +206,7 @@ struct PanelGroup<Content: View>: View {
             }
             VStack(alignment: .leading, spacing: 0) { content() }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.edge))
+                .panelSurface()
         }
     }
 }
@@ -306,17 +319,25 @@ struct HelpLine: View {
     }
 }
 
+struct TextAction: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(Color.whisper)
+            .opacity(enabled ? (configuration.isPressed ? 0.62 : 1) : 0.5)
+            .contentShape(Rectangle())
+    }
+}
+
 struct PrimaryButton: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.system(size: 13, weight: .semibold))
             .padding(.horizontal, 17).frame(minHeight: 36)
-            .foregroundStyle(Color.white)
-            .background(
-                configuration.isPressed ? Color(red: 0.11, green: 0.25, blue: 0.52) : Color.whisperAction,
-                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-            )
-            .opacity(enabled ? 1 : 0.45).contentShape(Rectangle())
+            .foregroundStyle(Color.actionLabel)
+            .background(Color.whisperAction, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .opacity(enabled ? (configuration.isPressed ? 0.79 : 1) : 0.45).contentShape(Rectangle())
     }
 }
 
@@ -352,7 +373,7 @@ struct WorkspaceMaterial: View {
 
     private var tint: Double {
         switch role {
-        case .sidebar: scheme == .dark ? 0.50 : 0.55
+        case .sidebar: scheme == .dark ? 0.72 : 0.75
         case .content: 0.94
         case .setup: 0.84
         }

@@ -1,4 +1,4 @@
-# Whisperless 0.1.0-alpha.4
+# Whisperless 0.1.0-alpha.5
 
 This source snapshot contains the Mac app and the shared Rust components for this release.
 
@@ -6,5 +6,5 @@ This source snapshot contains the Mac app and the shared Rust components for thi
 
 ## Changes in this release
 
-- Compared the editor’s field value with the reported text range before insertion.
-- Kept an unconfirmed draft visible and reduced duplicate insertions.
+- The Mac recording indicator follows the active app during recording and processing.
+- Added an optional menu-based insertion method for supported editors.

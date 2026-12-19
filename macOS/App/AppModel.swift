@@ -51,7 +51,9 @@ final class AppModel: NSObject, ObservableObject {
     @Published var practiceShortcutID: Int?
     @Published var practiceActive = false
     @Published var practiceLabel = ""
-    @Published var probeMode = 1
+    @Published var probeMode = 0
+    @Published var probeError = ""
+    @Published var defaultMicrophoneName = ""
     @Published var probeResults: [Fields] = []
     @Published var preview = ""
     @Published var metering = false
@@ -108,7 +110,9 @@ final class AppModel: NSObject, ObservableObject {
     var partialTimer: Timer?
     var resetPractice: DispatchWorkItem?
     var currentCandidate: MacTextTarget?
+    @Published var terminalCandidate: TerminalTarget?
     var candidateMonitor: Any?
+    var pendingTargetRead: DispatchWorkItem?
     var player: AVAudioPlayer?
     @Published var isLocked = false
     var closing = false
@@ -207,7 +211,7 @@ final class AppModel: NSObject, ObservableObject {
     @objc nonisolated private func deviceListChanged(_ note: Notification) {
         Task { @MainActor [weak self] in
             guard let self, !self.closing, !self.isLocked else { return }
-            self.devices = MacMicrophone.devices()
+            self.refreshMicrophones()
             self.refreshMenu()
         }
     }
@@ -244,10 +248,15 @@ final class AppModel: NSObject, ObservableObject {
         refreshMenu()
     }
 
+    private func refreshMicrophones() {
+        devices = MacMicrophone.devices()
+        defaultMicrophoneName = AVCaptureDevice.default(for: .audio)?.localizedName ?? ""
+    }
+
     func updateSystem() {
         guard !isolated, !closing, !isLocked else { return }
         refreshPermissions()
-        devices = MacMicrophone.devices()
+        refreshMicrophones()
         autostart = SMAppService.mainApp.status
         refreshMenu()
     }
@@ -293,7 +302,11 @@ final class AppModel: NSObject, ObservableObject {
         updateSystem()
     }
 
-    func report(_ message: String, error: Bool = false) {
+    func report(_ message: String, error: Bool = false, probe: Bool = false) {
+        if error && probe && showsProbe {
+            probeError = message
+            return
+        }
         let item = Notice(text: message, error: error)
         notice = item
         if !mainVisible && !busy && !isLocked { overlay.toast(message, error: error) }
@@ -302,7 +315,9 @@ final class AppModel: NSObject, ObservableObject {
         }
     }
 
-    func showError(_ error: Error) { report(error.localizedDescription, error: true) }
+    func showError(_ error: Error, probe: Bool = false) {
+        report(error.localizedDescription, error: true, probe: probe)
+    }
 
     func searchInput(_ value: String) -> String {
         // Reject the whole value. A prefix can produce unrelated matches or hide a sensitive suffix.
@@ -619,6 +634,7 @@ final class AppModel: NSObject, ObservableObject {
     }
 
     func suspend() {
+        if !isolated { MacMenuPaste.finishPending() }
         insertionCheck?.cancel()
         insertionCheck = nil
         accessHelper.close()
@@ -639,6 +655,7 @@ final class AppModel: NSObject, ObservableObject {
         projectLinks.removeAll()
         nextProject = nil
         probeResults = []
+        probeError = ""
         preview = ""
     }
 

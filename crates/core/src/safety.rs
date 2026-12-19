@@ -131,18 +131,81 @@ fn token(text: &str) -> (&str, &str) {
     text.split_at(text.len() - tail.len())
 }
 
+fn amount_unit(text: &str) -> Option<&'static str> {
+    let text = text.trim_start();
+    match token(text).0 {
+        "euro" | "euros" | "eur" => Some("€"),
+        "dollar" | "dollars" | "usd" => Some("$"),
+        "us" if text.starts_with("us-dollar") => Some("$"),
+        "prozent" | "percent" => Some("%"),
+        "kg" | "kilo" | "kilogramm" | "kilogram" | "kilograms" => Some("kg"),
+        "g" | "gramm" | "gram" | "grams" => Some("g"),
+        "ms" | "millisekunde" | "millisekunden" | "millisecond" | "milliseconds" => Some("ms"),
+        "s" | "sekunde" | "sekunden" | "second" | "seconds" => Some("s"),
+        _ if text.starts_with('€') => Some("€"),
+        _ if text.starts_with('$') => Some("$"),
+        _ if text.starts_with('%') => Some("%"),
+        _ => None,
+    }
+}
+
+// Split "15kg" like "15 kg", but keep alphanumeric IDs intact.
+fn quantity_token(text: &str) -> (&str, &str) {
+    let (word, tail) = token(text);
+    let suffix = word.trim_start_matches(|c: char| c.is_ascii_digit());
+    if suffix.len() < word.len() && !suffix.is_empty() && amount_unit(suffix).is_some() {
+        text.split_at(word.len() - suffix.len())
+    } else {
+        (word, tail)
+    }
+}
+
+fn month(word: &str) -> Option<u8> {
+    Some(match word {
+        "januar" | "january" => 1,
+        "februar" | "february" => 2,
+        "märz" | "march" => 3,
+        "april" => 4,
+        "mai" | "may" => 5,
+        "juni" | "june" => 6,
+        "juli" | "july" => 7,
+        "august" => 8,
+        "september" => 9,
+        "oktober" | "october" => 10,
+        "november" => 11,
+        "dezember" | "december" => 12,
+        _ => return None,
+    })
+}
+
+// Keep the day with its month when prompt mode rearranges complete dates.
+fn date_month(tail: &str) -> Option<(u8, &str)> {
+    let (word, end) = token(tail.strip_prefix('.')?.trim_start());
+    if let Some(m) = month(word) {
+        return Some((m, end));
+    }
+    if word.len() <= 2 && end.starts_with('.') {
+        let m = word.parse::<u8>().ok()?;
+        return (1..=12).contains(&m).then_some((m, end));
+    }
+    None
+}
+
 fn minutes<'a>(tail: &'a str, unit: &str, rest: &'a str) -> Option<(u8, &'a str)> {
     let (word, end) = if unit == "uhr" {
-        let (word, end) = token(rest.trim_start());
+        let (word, end) = quantity_token(rest.trim_start());
         // In "um neun Uhr 25 Euro" the amount is independent of the hour.
-        let next = end.trim_start();
-        if next.starts_with(['€', '%']) || matches!(token(next).0, "euro" | "prozent") {
+        if amount_unit(end).is_some()
+            || end
+                .strip_prefix([',', '.'])
+                .is_some_and(|s| s.starts_with(char::is_numeric))
+        {
             return None;
         }
         (word, end)
     } else {
-        let (word, end) = token(tail.strip_prefix(':')?);
-        if word.len() != 2 {
+        let (word, end) = token(tail.strip_prefix([':', '.'])?);
+        if word.len() != 2 || (tail.starts_with('.') && token(end.trim_start()).0 != "uhr") {
             return None;
         }
         (word, end)
@@ -159,21 +222,28 @@ fn quantities(mut text: &str) -> Vec<std::borrow::Cow<'_, str>> {
         let next = text.trim_start_matches(|c: char| !c.is_alphanumeric());
         let gap = &text[..text.len() - next.len()];
         // Bind a sign to its value. A hyphen in A-007 or 1-3 is not a minus.
-        let negative = (spoken_minus && gap.trim().is_empty())
-            || gap.trim_end().ends_with('−')
-            || (gap.ends_with('-') && (first || gap.len() > 1));
-        let (word, tail) = token(next);
+        let sign = gap.trim_end().trim_end_matches(['€', '$', '%']).trim_end();
+        let negative = (spoken_minus && sign.is_empty())
+            || sign.ends_with('−')
+            || (sign.ends_with('-') && (first || sign.len() > 1));
+        let (word, tail) = quantity_token(next);
         first = false;
         spoken_minus = word == "minus";
         let start = values.len();
         text = tail;
         let (unit, rest) = token(tail.trim_start());
-        let value = match (word, unit) {
-            ("ein", "uhr" | "euro") => Some(1),
+        let value = match word {
+            "ein" if unit == "uhr" => Some(1),
+            "ein" | "eine" if amount_unit(tail).is_some() => Some(1),
             _ => small_number(word),
         };
-        // Keep a clock together even when prompt mode sorts independent quantities.
-        if let Some(hour @ 0..=23) = value
+        if let Some(day @ 1..=31) = value
+            && word.starts_with(char::is_numeric)
+            && let Some((month, end)) = date_month(tail)
+        {
+            text = end;
+            values.push(Cow::Owned(format!("{day}.{month}.")));
+        } else if let Some(hour @ 0..=23) = value
             && let Some((m, end)) = minutes(tail, unit, rest)
         {
             text = end;
@@ -186,6 +256,30 @@ fn quantities(mut text: &str) -> Vec<std::borrow::Cow<'_, str>> {
             && (unit == "uhr" || !word.starts_with(char::is_numeric))
         {
             values.push(Cow::Owned(n.to_string()));
+        } else if !word.is_empty() && word.bytes().all(|c| c.is_ascii_digit()) {
+            // Compare German decimal amounts as one value. Never sort their cents separately.
+            let mut number = Cow::Borrowed(word);
+            while let Some(rest) = text.strip_prefix('.') {
+                let (group, end) = quantity_token(rest);
+                if group.len() != 3 || !group.bytes().all(|c| c.is_ascii_digit()) {
+                    break;
+                }
+                number.to_mut().push_str(group);
+                text = end;
+            }
+            if let Some(rest) = text.strip_prefix([',', '.'])
+                && let (fraction, end) = quantity_token(rest)
+                && !fraction.is_empty()
+                && fraction.bytes().all(|c| c.is_ascii_digit())
+                && (text.starts_with(',')
+                    || amount_unit(end).is_some()
+                    || gap.trim_end().ends_with(['€', '$']))
+            {
+                number.to_mut().push(',');
+                number.to_mut().push_str(fraction);
+                text = end;
+            }
+            values.push(number);
         } else {
             // Keep digit runs in IDs and version numbers, including leading zeroes.
             values.extend(
@@ -194,41 +288,107 @@ fn quantities(mut text: &str) -> Vec<std::borrow::Cow<'_, str>> {
                     .map(Cow::Borrowed),
             );
         }
-        if negative && let Some(value) = values.get_mut(start) {
-            *value = Cow::Owned(format!("-{value}"));
+        if let Some(value) = values.get_mut(start) {
+            if negative {
+                value.to_mut().insert(0, '-');
+            }
+            let prefix = gap.trim_end().trim_end_matches(['−', '-', '+']).trim_end();
+            if let Some(unit) = amount_unit(text) {
+                value.to_mut().push_str(unit);
+            } else if let Some(unit) = prefix
+                .chars()
+                .next_back()
+                .filter(|c| matches!(c, '€' | '$'))
+            {
+                value.to_mut().push(unit);
+            }
         }
     }
     values
 }
 
-fn negations(text: &str) -> usize {
+fn negations(text: &str) -> (usize, Vec<u8>) {
     const QUOTES: [char; 3] = ['\'', '’', '‘'];
-    text.split(|c: char| !c.is_alphabetic() && !QUOTES.contains(&c))
+    let mut count = 0;
+    let mut labels = Vec::new();
+    let mut previous = "";
+    for w in text
+        .split(|c: char| !c.is_alphabetic() && !QUOTES.contains(&c))
         .map(|w| w.trim_matches(QUOTES))
-        .filter(|&w| {
-            matches!(
-                w,
-                "nicht"
-                    | "nie"
-                    | "nichts"
-                    | "niemals"
-                    | "ohne"
-                    | "kein"
-                    | "keine"
-                    | "keinen"
-                    | "keinem"
-                    | "keiner"
-                    | "keines"
-                    | "never"
-                    | "not"
-                    | "no"
-                    | "without"
-                    | "cannot"
-            ) || w.ends_with("n't")
-                || w.ends_with("n’t")
-                || w.ends_with("n‘t")
-        })
-        .count()
+        .filter(|s| !s.is_empty())
+    {
+        if matches!(
+            w,
+            "nicht"
+                | "nie"
+                | "nichts"
+                | "niemals"
+                | "ohne"
+                | "kein"
+                | "keine"
+                | "keinen"
+                | "keinem"
+                | "keiner"
+                | "keines"
+                | "keinesfalls"
+                | "keineswegs"
+                | "keinerlei"
+                | "never"
+                | "not"
+                | "no"
+                | "without"
+                | "cannot"
+        ) || w.ends_with("n't")
+            || w.ends_with("n’t")
+            || w.ends_with("n‘t")
+        {
+            count += 1;
+            // "A nicht löschen, B löschen" may be reordered as a list, never inverted.
+            if previous.len() == 1 {
+                labels.push(previous.as_bytes()[0]);
+            }
+        }
+        previous = w;
+    }
+    labels.sort_unstable();
+    (count, labels)
+}
+
+// A single "nicht" can change sides while both actions or labels survive.
+fn moved_negation(source: &str, result: &str) -> bool {
+    fn words(text: &str) -> impl Iterator<Item = &str> {
+        text.split(|c: char| !c.is_alphanumeric())
+            .filter(|s| !s.is_empty())
+    }
+    fn context(text: &str) -> Option<(&str, &str)> {
+        let mut previous = "";
+        let mut words = words(text);
+        while let Some(word) = words.next() {
+            if word == "nicht" {
+                return Some((previous, words.next()?));
+            }
+            previous = word;
+        }
+        None
+    }
+    let (Some((a, action)), Some((b, other))) = (context(source), context(result)) else {
+        return false;
+    };
+    if action != other {
+        // Restrict to likely German infinitives to allow changes such as "nicht die Datei öffnen".
+        return [action, other]
+            .iter()
+            .all(|w| w.len() > 3 && w.ends_with('n'))
+            && words(source).any(|w| w == other)
+            && words(result).any(|w| w == action);
+    }
+    a != b
+        && words(source)
+            .zip(words(source).skip(1))
+            .any(|pair| pair == (b, action))
+        && words(result)
+            .zip(words(result).skip(1))
+            .any(|pair| pair == (a, action))
 }
 
 // Only collapse an explicit change of day such as "Montag, nein, doch am Freitag".
@@ -279,21 +439,154 @@ fn amount_units(text: &str) -> [usize; 3] {
     units
 }
 
+// Only consecutive markers on separate lines are layout. Leave dates, IDs, and
+// standalone ordinals in the comparison, including quantities inside each item.
+fn list_item(line: &str) -> Option<(usize, &str)> {
+    let (marker, body) = line.trim().split_once(char::is_whitespace)?;
+    let digits = marker.strip_suffix(['.', ')'])?;
+    if digits.starts_with('0') || !digits.bytes().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let body = body.trim_start();
+    if month(token(body).0).is_some() {
+        return None;
+    }
+    Some((digits.parse().ok()?, body))
+}
+
+fn without_list_markers<'a>(text: &'a str, other: &str) -> std::borrow::Cow<'a, str> {
+    if !text.contains('\n') {
+        return text.into();
+    }
+    let bullets = text
+        .lines()
+        .filter(|s| s.trim_start().starts_with("- "))
+        .nth(1)
+        .is_some();
+    if !bullets && !text.contains("1.") && !text.contains("1)") {
+        return text.into();
+    }
+    // If both versions already contain the numbers, compare them as written.
+    // The speech model may have put all items on a single line.
+    let mut markers = other
+        .split_whitespace()
+        .zip(other.split_whitespace().skip(1))
+        .filter_map(|(label, body)| match label {
+            "punkt" => small_number(token(body).0),
+            "1." | "2." if month(token(body).0).is_some() => None,
+            "1." | "1)" => Some(1),
+            "2." | "2)" => Some(2),
+            _ => None,
+        });
+    if !bullets && markers.any(|n| n == 1) && markers.any(|n| n == 2) {
+        return text.into();
+    }
+    let mut lines = text.lines().filter(|s| !s.trim().is_empty()).peekable();
+    let mut result = String::with_capacity(text.len());
+    let mut previous = 0;
+    while let Some(line) = lines.next() {
+        let line = line
+            .trim_start()
+            .strip_prefix("- ")
+            .filter(|_| bullets)
+            .unwrap_or(line);
+        let item = list_item(line).filter(|&(n, _)| {
+            if n == 1 {
+                lines
+                    .peek()
+                    .and_then(|s| list_item(s))
+                    .is_some_and(|(m, _)| m == 2)
+            } else {
+                n == previous + 1
+            }
+        });
+        let (number, content) = item.unwrap_or((0, line));
+        previous = number;
+        result.push_str(content);
+        result.push('\n');
+    }
+    result.into()
+}
+
+fn missing_name(original: &str, lower: &str, refined: &str, keywords: &[String]) -> bool {
+    use std::{cell::LazyCell, collections::HashSet};
+
+    let includes = |text: &str, term: &str| {
+        text.match_indices(term).any(|(start, _)| {
+            !text[..start].ends_with(char::is_alphanumeric)
+                && !text[start + term.len()..].starts_with(char::is_alphanumeric)
+        })
+    };
+    if keywords.iter().any(|word| {
+        let term = word.trim().to_lowercase();
+        !term.is_empty() && includes(lower, &term) && !includes(refined, &term)
+    }) {
+        return true;
+    }
+    // German nouns are capitalized too. Only protect distinctive spellings
+    // and explicitly introduced names, not every capitalized noun.
+    let boundary = |c: char| !c.is_alphanumeric();
+    let words = LazyCell::new(|| refined.split(boundary).collect::<HashSet<_>>());
+    let mut introduced = false;
+    for word in original.split(boundary).filter(|s| !s.is_empty()) {
+        let mixed = word
+            .chars()
+            .skip_while(|c| !c.is_lowercase())
+            .any(char::is_uppercase);
+        let name = introduced && word.starts_with(char::is_uppercase);
+        if mixed || name {
+            let term = word.to_lowercase();
+            // Lowercasing İ adds a combining dot, which is itself a word boundary.
+            let found = if term.contains(boundary) {
+                includes(refined, &term)
+            } else {
+                words.contains(term.as_str())
+            };
+            if !found {
+                return true;
+            }
+        }
+        introduced = matches!(
+            word,
+            "Herr" | "Herrn" | "Frau" | "Dr" | "namens" | "heiße" | "heißt"
+        );
+    }
+    false
+}
+
 /// A hint for manual review, not proof of semantic equivalence.
-pub fn review_reason(original: &str, refined: &str, mode: &str) -> Option<&'static str> {
+pub fn review_reason(
+    original: &str,
+    refined: &str,
+    mode: &str,
+    keywords: &[String],
+) -> Option<&'static str> {
     if refined.trim().is_empty() {
         return Some("Die Überarbeitung war leer. Der ursprüngliche Text ist verfügbar.");
     }
     if original == refined {
         return None;
     }
-    let original = original.to_lowercase();
+    let lower = original.to_lowercase();
     let refined = refined.to_lowercase();
-    if negations(&original) != negations(&refined) {
+    if missing_name(original, &lower, &refined, keywords) {
+        return Some(
+            "Ein Name oder Fachbegriff könnte sich verändert haben. Bitte prüfe das Diktat.",
+        );
+    }
+    let original = lower;
+    let (negated, labels) = negations(&original);
+    let (new_negated, new_labels) = negations(&refined);
+    if negated != new_negated
+        || (labels.len() == new_labels.len() && labels != new_labels)
+        || (negated == 1 && moved_negation(&original, &refined))
+    {
         return Some("Eine Verneinung könnte sich verändert haben. Bitte prüfe das Diktat.");
     }
-    let mut before = quantities(&original);
-    let mut after = quantities(&refined);
+    let source = without_list_markers(&original, &refined);
+    let result = without_list_markers(&refined, &original);
+    let mut before = quantities(&source);
+    let mut after = quantities(&result);
     let mut days = weekdays(&original);
     let mut new_days = weekdays(&refined);
     // A structured prompt may reorder statements but changes in quantities still need review.

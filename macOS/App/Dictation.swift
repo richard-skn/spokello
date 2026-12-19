@@ -6,7 +6,9 @@ final class Taking {
     let job = UUID().uuidString
     let queue = DispatchQueue(label: "app.whisperless.take", qos: .userInitiated)
     let shortcut: Shortcut
-    let target: MacTextTarget?
+    let initialTarget: MacTextTarget?
+    private(set) var target: MacTextTarget?
+    private var lastField: MacTextTarget?
     let noteCaret: NoteCaret?
     let stillMissing: (() -> Bool)?
     let project: String?
@@ -17,20 +19,55 @@ final class Taking {
     let destination: Destination
     var started = false
     var ending = false
-    var destinationChanged = false
+    private(set) var destinationChanged = false
+    private(set) var contextInFlight = false
+    var indication: OverlayDestination = .undetermined
+    var displayedPID: pid_t?
+    var pinnedPID: pid_t?
+    var focusTimer: Timer?
+    var focusRead: Task<Void, Never>?
 
-    @MainActor var indication: OverlayDestination {
-        if probe { return .probe }
-        if retry { return .undetermined }
-        if destination == .note { return .note }
-        if destinationChanged { return .undetermined }
-        if noteCaret != nil { return .note }
-        guard let target, !target.requiresConfirmation, let icon = target.frontmostApp?.icon else {
-            return .undetermined
-        }
-        let bounds = NSScreen.screens.count > 1 ? target.windowBounds : nil
-        return .application(icon: icon, name: target.appName, window: bounds)
+    var followsFocus: Bool { !probe && !retry && destination != .note && noteCaret == nil }
+    var needsConfirmation: Bool {
+        guard let target, !target.requiresConfirmation else { return true }
+        // A newly focused field may have auto-selected its entire contents.
+        return target !== initialTarget && (target.hasSelection || contextInFlight)
     }
+
+    func stopTracking() {
+        focusTimer?.invalidate()
+        focusTimer = nil
+        focusRead?.cancel()
+        focusRead = nil
+    }
+
+    func changedDestination() {
+        guard !destinationChanged else { return }
+        destinationChanged = true
+        let cleared = try? Core.call("targetChanged", ["id": job]) as? Bool
+        contextInFlight = cleared != true && (initialTarget?.context.isEmpty == false || project != nil)
+    }
+
+    func follow(_ current: MacTextTarget?) {
+        guard followsFocus, target !== current else { return }
+        if initialTarget.map({ current?.sameRecipient(as: $0) == true }) != true {
+            changedDestination()
+        }
+        guard let current else {
+            target = nil
+            return
+        }
+        // A recycled editor must not silently authorise a new recipient or
+        // replace a draft modified since the last deliberate focus change.
+        if let prior = [initialTarget, lastField].compactMap({ $0 }).first(where: { $0.sameField(as: current) }) {
+            target = prior.sameRecipient(as: current) ? prior : nil
+        } else {
+            target = current
+            lastField = current
+        }
+    }
+
+    deinit { stopTracking() }
 
     init(
         key: Shortcut, target: MacTextTarget?, project: String?, probe: Bool,
@@ -38,6 +75,7 @@ final class Taking {
         stillMissing: (() -> Bool)? = nil
     ) {
         shortcut = key
+        initialTarget = target
         self.target = target
         self.noteCaret = noteCaret
         self.stillMissing = stillMissing
@@ -47,22 +85,134 @@ final class Taking {
         self.retry = retry
         self.learn = learn
         destination = (probe || retry) ? .ask : key.destination
+        if probe { indication = .probe }
+        if !probe && !retry && (destination == .note || noteCaret != nil) { indication = .note }
     }
 }
 
 extension AppModel {
+    private func prepareEditor(_ app: NSRunningApplication) {
+        if !isolated && !prefs.excludes(app.bundleIdentifier) { MacTextTarget.prepareEditor(in: app) }
+    }
+
     func applicationActivated() {
-        guard let take = active, !take.probe, !take.retry, !take.destinationChanged,
-            take.destination != .note, take.target?.frontmostApp == nil
-        else { return }
-        // Returning to the original app does not undo a deliberate target switch.
-        take.destinationChanged = true
-        guard prefs.showLevels else { return }
-        if phase == .processing {
-            overlay.process(destination: .undetermined)
-        } else if take.started {
-            overlay.listen(destination: .undetermined)
+        if active == nil {
+            refreshOpenDestination()
+            return
         }
+        guard let take = active, !isLocked, !closing, !take.probe, !take.retry, take.destination != .note else {
+            return
+        }
+        if take.noteCaret != nil {
+            take.changedDestination()
+            take.indication = .undetermined
+            overlay.retarget(take.indication)
+        } else {
+            readFocus(take)
+        }
+    }
+
+    func trackDestination(_ take: Taking, originPID: pid_t? = nil, expectedPID: pid_t? = nil) {
+        guard take.followsFocus, !isolated || expectedPID != nil, active === take else { return }
+        take.pinnedPID = expectedPID
+        let foreground = NSWorkspace.shared.frontmostApplication
+        // Opening a recording can take long enough for a second app to become active.
+        // Invalidate its predecessor's context before the live connection can be queued.
+        if !isolated && originPID != foreground?.processIdentifier {
+            take.changedDestination()
+            take.follow(nil)
+        }
+        if take.destinationChanged, let foreground { prepareEditor(foreground) }
+        showDestination(take, app: foreground)
+        let job = take.job
+        let timer = Timer(timeInterval: 0.22, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, let take = self.active, take.job == job else { return }
+                self.readFocus(take)
+            }
+        }
+        timer.tolerance = 0.04
+        take.focusTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    private func showDestination(_ take: Taking, app: NSRunningApplication?) {
+        take.displayedPID = app?.processIdentifier
+        if take.destinationChanged { lastContext = nil }
+        guard prefs.showLevels else { return }
+        if let app, app.processIdentifier != getpid(), let icon = app.icon {
+            let name = app.localizedName ?? app.bundleIdentifier ?? "App"
+            if let target = take.target, !take.needsConfirmation, target.frontmostApp != nil {
+                let bounds = NSScreen.screens.count > 1 ? target.windowBounds : nil
+                take.indication = .application(icon: icon, name: name, window: bounds)
+            } else {
+                take.indication = .frontmost(icon: icon, name: name)
+            }
+        } else {
+            take.indication = .undetermined
+        }
+        if take.started || phase == .processing { overlay.retarget(take.indication) }
+    }
+
+    // One background read at a time. Activation is reported immediately, the
+    // timer also covers keyboard focus changes inside the same application.
+    private func readFocus(_ take: Taking) {
+        guard active === take, take.focusTimer != nil, !isLocked, !closing,
+            let app = NSWorkspace.shared.frontmostApplication
+        else { return }
+        let pid = app.processIdentifier
+        guard take.pinnedPID == nil || take.pinnedPID == pid else { return }
+        if take.displayedPID != pid {
+            prepareEditor(app)
+            take.focusRead?.cancel()
+            take.focusRead = nil
+            take.changedDestination()
+            take.follow(nil)
+            showDestination(take, app: app)
+        }
+        guard take.focusRead == nil, pid != getpid() else { return }
+        let previous = take.target
+        let job = take.job
+        let menu = allowsChatPaste(in: app.bundleIdentifier)
+        take.focusRead = Task.detached(priority: .utility) { [weak self] in
+            guard !Task.isCancelled else { return }
+            let current = MacTextTarget.following(previous, expectedPID: pid, chatMenuPaste: menu)
+            await self?.acceptFocus(current, job: job, pid: pid)
+        }
+    }
+
+    private func acceptFocus(_ current: MacTextTarget?, job: String, pid: pid_t) {
+        guard !Task.isCancelled, let take = active, take.job == job, !isLocked, !closing else { return }
+        take.focusRead = nil
+        guard let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier == pid, take.target !== current
+        else { return }
+        let previous = take.target
+        take.follow(current)
+        if take.target !== previous { showDestination(take, app: app) }
+    }
+
+    private func finalFocus(_ take: Taking) {
+        guard take.followsFocus, !isolated || take.pinnedPID != nil else { return }
+        take.focusRead?.cancel()
+        take.focusRead = nil
+        let previous = take.target
+        let app = NSWorkspace.shared.frontmostApplication
+        let pid = app?.processIdentifier
+        if take.displayedPID != pid {
+            take.changedDestination()
+            if let app { prepareEditor(app) }
+        }
+        if let pid, take.pinnedPID == nil || take.pinnedPID == pid {
+            take.follow(
+                MacTextTarget.following(
+                    take.target, expectedPID: pid, chatMenuPaste: allowsChatPaste(in: app?.bundleIdentifier)))
+        } else {
+            take.follow(nil)
+        }
+        if take.focusTimer != nil, take.target !== previous || take.displayedPID != pid {
+            showDestination(take, app: app)
+        }
+        if take.destinationChanged { lastContext = nil }
     }
 
     var activeNoteCaret: NoteCaret? {
@@ -72,6 +222,10 @@ extension AppModel {
 
     func startTaking(key: Shortcut, test: Bool, retry: LocalItem? = nil) {
         guard !busy, !closing, !isLocked, !isolated else { return }
+        if test {
+            probeError = ""
+            probeResults = []
+        }
         guard retry != nil || (test ? showsProbe : (prefs.complete && !setup)) else {
             resetRecordingKeys()
             return
@@ -85,7 +239,7 @@ extension AppModel {
                 } else {
                     navigate(.account)
                 }
-                report("Zum Diktieren benötigst du deinen OpenAI-Schlüssel.", error: true)
+                report("Zum Diktieren benötigst du deinen OpenAI-Schlüssel.", error: true, probe: test)
             }
             return
         }
@@ -97,7 +251,7 @@ extension AppModel {
             } else {
                 navigate(.audio)
             }
-            report("Erlaube zuerst den Mikrofonzugriff und drücke dann dein Kürzel erneut.", error: true)
+            report("Erlaube zuerst den Mikrofonzugriff und drücke dann dein Kürzel erneut.", error: true, probe: test)
             return
         }
         if pending.count >= 5 && !test {
@@ -127,9 +281,10 @@ extension AppModel {
                 try microphone.start(uid: prefs.microphone.isEmpty ? nil : prefs.microphone)
             }
             let target = (external ? origin : nil).flatMap { app in
-                MacTextTarget.capture(
+                prepareEditor(app)
+                return MacTextTarget.capture(
                     contextLimit: readContext ? 960 : 0, excludedApps: Set(prefs.excluded),
-                    expectedPID: app.processIdentifier)
+                    expectedPID: app.processIdentifier, chatMenuPaste: allowsChatPaste(in: app.bundleIdentifier))
             }
             let bundle = target?.bundleID ?? origin?.bundleIdentifier
             let switched =
@@ -185,6 +340,8 @@ extension AppModel {
             }
             shortcuts.setEscapeEnabled(true, for: key.id)
             phase = .listening
+            if switched { take.changedDestination() }
+            trackDestination(take, originPID: origin?.processIdentifier)
             refreshMenu()
 
             if retry != nil {
@@ -214,7 +371,7 @@ extension AppModel {
         } catch {
             microphone.cancel()
             resetRecordingKeys()
-            showError(error)
+            showError(error, probe: test)
         }
     }
 
@@ -271,12 +428,17 @@ extension AppModel {
         }
         levels.value = 0
         phase = .processing
+        // Recheck a context-bearing request before the first batch upload.
+        if !take.destinationChanged && (take.initialTarget?.context.isEmpty == false || take.project != nil) {
+            finalFocus(take)
+        }
         // The last PCM packet is in Rust. Start work before looking up the app icon or redrawing the menu.
         let job = take.job
         take.queue.async { [weak self] in
             let result = Result { try Core.object("finish", ["id": job]) }
             DispatchQueue.main.async {
                 guard let self, let current = self.active, current.job == job else { return }
+                current.stopTracking()
                 self.active = nil
                 self.preview = ""
                 self.phase = .idle
@@ -290,7 +452,7 @@ extension AppModel {
                         reply["latencyMs"] = Int((DispatchTime.now().uptimeNanoseconds - released) / 1_000_000)
                     }
                     self.deliver(reply, take: current)
-                case .failure(let error): self.showError(error)
+                case .failure(let error): self.showError(error, probe: current.probe)
                 }
                 if !current.probe { self.refreshAfterDelivery() }
             }
@@ -314,6 +476,7 @@ extension AppModel {
 
     func cancel(silent: Bool = false) {
         guard let take = active else { return }
+        take.stopTracking()
         active = nil
         microphone.cancel()
         timeLimit?.cancel()
@@ -348,12 +511,16 @@ extension AppModel {
 
     func deliver(_ reply: Fields, take: Taking) {
         let text = reply.string("text")
-        guard !text.isEmpty, !isLocked else { return }
+        guard !text.isEmpty, !isLocked, !closing else { return }
         if take.probe {
-            probeResults.insert(reply, at: 0)
-            if probeResults.count > 2 { probeResults.removeLast() }
+            probeResults = [reply]
             if !mainVisible { report("Dein Probediktat ist in Whisperless bereit.") }
             return
+        }
+        if reply.flag("usedOriginal") {
+            let reason = reply.string("rewriteWarning")
+            let source = reply.flag("locallyFormatted") ? "Lokal gegliedert." : "Original verwendet."
+            report(reason.isEmpty ? source : "\(source) \(reason)")
         }
         if !reply.fields("saved").string("noteId").isEmpty {
             report("Notiz gesichert.")
@@ -364,7 +531,13 @@ extension AppModel {
         let review = reply["needsReview"] as? Bool == false ? "" : warning
         let storageError = !warning.isEmpty && review.isEmpty ? warning : nil
         if let storageError { report(storageError, error: true) }
+        if review.isEmpty { finalFocus(take) }
         var hint: String?
+        if take.contextInFlight, take.target !== take.initialTarget {
+            hint = "Das Diktat hatte Kontext aus einem anderen Feld. Prüfe das Ziel vor dem Einfügen."
+        } else if take.target !== take.initialTarget, take.target?.hasSelection == true {
+            hint = "Im neuen Feld ist Text markiert. Beim Einfügen wird die Auswahl ersetzt."
+        }
         if warning.isEmpty, !take.destinationChanged, take.destination == .fallbackNote, !privateMode,
             take.target == nil, take.noteCaret == nil, take.stillMissing?() == true
         {
@@ -383,13 +556,12 @@ extension AppModel {
             let details = [storageError, hint].compactMap { $0 }.joined(separator: " ")
             queueDraft(
                 text, raw: reply.string("rawText"), message: review, allowsNote: take.destination != .field,
-                sourceID: reply.string("id"), project: take.project,
+                sourceID: reply.string("id"), project: take.destinationChanged ? nil : take.project,
                 destinationHint: details.isEmpty ? nil : details, unconfirmed: take.target?.attempted == true)
         }
         // insert() checks window, editor identity, contents and selection immediately
         // before writing. Avoid another round of cross-process reads here.
-        guard !take.retry, !take.destinationChanged, review.isEmpty, take.destination != .note,
-            let target = take.target, !target.requiresConfirmation
+        guard take.followsFocus, review.isEmpty, let target = take.target, !take.needsConfirmation
         else {
             offer(hint)
             return
@@ -399,7 +571,7 @@ extension AppModel {
                 offer(error)
                 return
             }
-            if storageError == nil {
+            if storageError == nil, !take.destinationChanged {
                 self?.observeEdit(target, recordID: reply.string("id"), projectID: take.project, allowed: take.learn)
             }
         }

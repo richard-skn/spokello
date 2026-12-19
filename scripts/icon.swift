@@ -49,14 +49,14 @@ func render(size: Int) throws -> Data {
         to: NSPoint(x: 404, y: 100), controlPoint1: NSPoint(x: 189, y: 104), controlPoint2: NSPoint(x: 240, y: 100))
     tile.close()
     cg.saveGState()
-    cg.setShadow(offset: .init(width: 0, height: -16), blur: 22, color: rgb(13, 20, 61, 0.26).cgColor)
-    rgb(28, 56, 140).setFill()
+    cg.setShadow(offset: .init(width: 0, height: -16), blur: 22, color: rgb(8, 7, 12, 0.26).cgColor)
+    rgb(10, 10, 11).setFill()
     tile.fill()
     cg.restoreGState()
     cg.saveGState()
     tile.addClip()
-    NSGradient(colors: [rgb(28, 56, 140), rgb(43, 102, 196), rgb(84, 166, 245)])!.draw(in: tile.bounds, angle: 70)
-    NSGradient(starting: rgb(116, 192, 247, 0.35), ending: rgb(99, 199, 255, 0))!
+    NSGradient(colors: [rgb(10, 10, 11), rgb(30, 30, 33), rgb(59, 59, 65)])!.draw(in: tile.bounds, angle: 70)
+    NSGradient(starting: rgb(156, 153, 169, 0.35), ending: rgb(146, 143, 160, 0))!
         .draw(
             fromCenter: NSPoint(x: 242, y: 960), radius: 0, toCenter: NSPoint(x: 242, y: 960), radius: 710,
             options: [])
@@ -76,7 +76,7 @@ func render(size: Int) throws -> Data {
             roundedRect: NSRect(x: x - width / 2, y: 512 - height / 2, width: width, height: height),
             xRadius: width / 2, yRadius: width / 2)
         cg.saveGState()
-        cg.setShadow(offset: .init(width: 0, height: -9), blur: 14, color: rgb(16, 38, 139, 0.32).cgColor)
+        cg.setShadow(offset: .init(width: 0, height: -9), blur: 14, color: rgb(1, 1, 5, 0.32).cgColor)
         NSColor.white.setFill()
         bar.fill()
         cg.restoreGState()

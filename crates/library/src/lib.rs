@@ -346,7 +346,7 @@ impl Library {
                 CREATE INDEX IF NOT EXISTS knowledge_by_term ON knowledge(term_key,project_id);
                 PRAGMA user_version=2;",
             )?,
-            (DB_ID, 2 | 3) => (),
+            (DB_ID, 2..=4) => (),
             _ => {
                 return Err(Error(
                     "Diese Datenbank ist unbekannt oder benötigt eine andere App-Version.",
@@ -359,6 +359,17 @@ impl Library {
                 "DROP INDEX IF EXISTS note_per_dictation;
                  CREATE INDEX IF NOT EXISTS notes_by_dictation ON notes(source_id) WHERE origin='dictation';
                  PRAGMA user_version=3;",
+            )?;
+        }
+        if app == DB_ID && version < 4 {
+            tx.execute_batch(
+                "ALTER TABLE knowledge ADD COLUMN alias TEXT NOT NULL DEFAULT '';
+                 ALTER TABLE knowledge ADD COLUMN alias_key TEXT CHECK (
+                     (alias='' AND alias_key IS NULL) OR
+                     (alias<>'' AND alias_key IS NOT NULL AND origin='manual' AND NOT blocked));
+                 CREATE UNIQUE INDEX alias_in_project ON knowledge(alias_key,coalesce(project_id,''))
+                     WHERE alias_key IS NOT NULL;
+                 PRAGMA user_version=4;",
             )?;
         }
         dictation::purge(&tx, &Settings::read(&tx)?, now())?;

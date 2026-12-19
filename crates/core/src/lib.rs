@@ -3,10 +3,12 @@
 //! All network work runs on a worker thread, never in the audio callback.
 mod engine;
 mod gestures;
+mod layout;
 mod safety;
 mod vault;
 #[cfg(target_os = "linux")]
 mod vault_linux;
+mod wording;
 
 pub use engine::Engine;
 use serde_json::{Value, json};

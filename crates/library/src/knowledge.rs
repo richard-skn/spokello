@@ -2,7 +2,7 @@ use super::*;
 use rusqlite::params;
 use std::collections::{HashMap, HashSet};
 
-const FIELDS: &str = "SELECT id,term,detail,project_id,origin,uses,blocked,created_at,updated_at,last_used_at FROM vocabulary";
+const FIELDS: &str = "SELECT id,term,detail,project_id,origin,uses,blocked,created_at,updated_at,last_used_at,alias FROM vocabulary";
 
 fn row(r: &Row<'_>) -> rusqlite::Result<Value> {
     Ok(
@@ -10,7 +10,8 @@ fn row(r: &Row<'_>) -> rusqlite::Result<Value> {
         "detail":r.get::<_,String>(2)?,"projectId":r.get::<_,Option<String>>(3)?,
         "origin":r.get::<_,String>(4)?,"uses":r.get::<_,i64>(5)?,
         "blocked":r.get::<_,bool>(6)?,"createdAt":r.get::<_,i64>(7)?,
-        "updatedAt":r.get::<_,i64>(8)?,"lastUsedAt":r.get::<_,Option<i64>>(9)?}),
+        "updatedAt":r.get::<_,i64>(8)?,"lastUsedAt":r.get::<_,Option<i64>>(9)?,
+        "alias":r.get::<_,String>(10)?}),
     )
 }
 
@@ -20,8 +21,69 @@ fn get(db: &Connection, entry: &str) -> DbResult<Value> {
         .ok_or(MISSING)
 }
 
+fn spelling(value: &str, term: &str) -> DbResult<String> {
+    if value.contains(['<', '>']) || value.chars().any(char::is_control) {
+        return Err(INVALID);
+    }
+    let alias = value.split_whitespace().collect::<Vec<_>>().join(" ");
+    if alias.is_empty() {
+        return Ok(alias);
+    }
+    if alias.chars().filter(|c| c.is_alphanumeric()).count() < 2 {
+        return Err(Error(
+            "Die erkannte Schreibweise braucht mindestens zwei Buchstaben oder Ziffern.",
+        ));
+    }
+    if alias.nfc().eq(term.nfc()) {
+        return Err(Error(
+            "Die erkannte Schreibweise entspricht bereits dem Begriff.",
+        ));
+    }
+    let key = normalized(&alias);
+    if sensitive(&key)
+        || [
+            "bearer ",
+            "passwort:",
+            "passwort=",
+            "password:",
+            "password=",
+            "token:",
+            "token=",
+            "api_key=",
+            "api-key:",
+            "private key-----",
+        ]
+        .iter()
+        .any(|pattern| key.contains(pattern))
+    {
+        return Err(Error(
+            "Mögliche Zugangsdaten erkannt. Der Inhalt wird nicht gespeichert.",
+        ));
+    }
+    Ok(alias)
+}
+
+// Bound the effective dictionary, not the sum of unrelated projects.
+fn check_alias_limit(db: &Connection) -> DbResult<()> {
+    let count: i64 = db.prepare_cached(
+        "WITH globals AS (SELECT alias_key FROM knowledge WHERE project_id IS NULL AND alias_key IS NOT NULL)
+         SELECT (SELECT count(*) FROM globals) + coalesce((
+             SELECT count(*) AS n FROM knowledge
+             WHERE project_id IS NOT NULL AND alias_key IS NOT NULL AND alias_key NOT IN (SELECT alias_key FROM globals)
+             GROUP BY project_id ORDER BY n DESC LIMIT 1
+         ), 0)",
+    )?.query_row([], |r| r.get(0))?;
+    if count > 256 {
+        return Err(Error(
+            "Pro Projekt sind zusammen mit den allgemeinen Einträgen bis zu 256 Ersetzungen möglich.",
+        ));
+    }
+    Ok(())
+}
+
 fn save(db: &Connection, v: &Value, at: i64) -> DbResult<Value> {
-    let existing = identifier(v, "id")?.map(|eid| get(db, eid)).transpose()?;
+    let eid = identifier(v, "id")?;
+    let existing = eid.map(|id| get(db, id)).transpose()?;
     let old = existing.as_ref().unwrap_or(&Value::Null);
     let term = required(if v.get("term").is_some() { v } else { old }, "term", 192)?.trim();
     if term.contains(['<', '>']) || term.chars().any(char::is_control) {
@@ -36,20 +98,19 @@ fn save(db: &Connection, v: &Value, at: i64) -> DbResult<Value> {
     .trim();
     let pid = project(db, if v.get("projectId").is_some() { v } else { old })?;
     let key = normalized(term);
-    let conflict: Option<(String, bool)> = db
+    let conflict: Option<(String, bool, String)> = db
         .query_row(
-            "SELECT id,blocked FROM knowledge WHERE project_id IS ?1 AND term_key=?2",
+            "SELECT id,blocked,alias FROM knowledge WHERE project_id IS ?1 AND term_key=?2",
             params![pid, key],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .optional()?;
-    if let Some((_, true)) = conflict {
+    if let Some((_, true, _)) = conflict {
         return Err(Error(
             "Dieser Begriff ist gesperrt. Bitte zuerst freigeben.",
         ));
     }
-    let eid = identifier(v, "id")?;
-    if let Some((other, _)) = &conflict
+    if let Some((other, _, _)) = &conflict
         && (eid.is_some_and(|sid| sid != other)
             || (eid.is_none()
                 && flag(v, "createOnly", false)?
@@ -61,22 +122,53 @@ fn save(db: &Connection, v: &Value, at: i64) -> DbResult<Value> {
             "Dieser Begriff existiert bereits im gewählten Bereich.",
         ));
     }
-    let eid = if let Some(existing) = eid.or_else(|| conflict.as_ref().map(|x| x.0.as_str())) {
+    let prior = old["alias"]
+        .as_str()
+        .or_else(|| conflict.as_ref().map(|c| c.2.as_str()))
+        .unwrap_or("");
+    let alias = spelling(optional(v, "alias", 192)?.unwrap_or(prior), term)?;
+    if eid.is_none() && !prior.is_empty() && prior != alias {
+        return Err(Error(
+            "Bitte die bestehende Ersetzung im Wörterbuch bearbeiten.",
+        ));
+    }
+    let alias_key = (!alias.is_empty()).then(|| normalized(&alias));
+    if let Some(source) = &alias_key
+        && (blocked(db, pid, source)? || blocked(db, pid, &key)?)
+    {
+        return Err(Error("Diese Ersetzung enthält einen gesperrten Begriff."));
+    }
+    let target = eid.or_else(|| conflict.as_ref().map(|x| x.0.as_str()));
+    if db
+        .prepare_cached(
+            "SELECT 1 FROM knowledge WHERE project_id IS ?1 AND id IS NOT ?2
+         AND (alias_key IN (?3,?4) OR (term_key=?4 AND origin='manual'))",
+        )?
+        .exists(params![pid, target, key, alias_key])?
+    {
+        return Err(Error(
+            "Diese Schreibweise ist in diesem Bereich bereits vergeben.",
+        ));
+    }
+    let eid = if let Some(existing) = target {
         if old["blocked"] == true {
             return Err(Error("Gesperrte Begriffe bitte zuerst freigeben."));
         }
-        db.execute("UPDATE knowledge SET term=?1,term_key=?2,detail=?3,project_id=?4,origin='manual',updated_at=?5
-            WHERE id=?6",params![term,key,detail,pid,at,existing])?;
+        db.execute("UPDATE knowledge SET term=?1,term_key=?2,detail=?3,project_id=?4,origin='manual',updated_at=?5,
+            alias=?6,alias_key=?7 WHERE id=?8",params![term,key,detail,pid,at,alias,alias_key,existing])?;
         db.execute("DELETE FROM evidence WHERE entry_id=?1", [existing])?;
         existing.to_owned()
     } else {
         db.query_row(
-            "INSERT INTO knowledge(term,term_key,detail,project_id,origin,created_at,updated_at)
-            VALUES(?1,?2,?3,?4,'manual',?5,?5) RETURNING id",
-            params![term, key, detail, pid, at],
+            "INSERT INTO knowledge(term,term_key,detail,project_id,origin,created_at,updated_at,alias,alias_key)
+            VALUES(?1,?2,?3,?4,'manual',?5,?5,?6,?7) RETURNING id",
+            params![term, key, detail, pid, at, alias, alias_key],
             |r| r.get(0),
         )?
     };
+    if alias_key.is_some() {
+        check_alias_limit(db)?;
+    }
     get(db, &eid)
 }
 
@@ -97,22 +189,23 @@ fn remember(
     if blocked(db, pid, &key)? {
         return Ok(false);
     }
-    if pid.is_some() && db.prepare_cached(
-        "SELECT 1 FROM knowledge WHERE project_id IS NULL AND term_key=?1 AND origin='manual'"
-    )?.exists([&key])? {
+    if db
+        .prepare_cached(
+            "SELECT 1 FROM knowledge WHERE (project_id IS NULL OR project_id IS ?2)
+         AND origin='manual' AND (term_key=?1 OR alias_key=?1)",
+        )?
+        .exists(params![key, pid])?
+    {
         return Ok(false);
     }
     let origin = if correction { "correction" } else { "history" };
     db.execute("INSERT OR IGNORE INTO knowledge(term,term_key,detail,project_id,origin,created_at,updated_at)
         VALUES(?1,?2,'',?3,?4,?5,?5)",params![term,key,pid,origin,at])?;
-    let (eid, manual): (String, bool) = db.query_row(
-        "SELECT id,origin='manual' FROM knowledge WHERE project_id IS ?1 AND term_key=?2",
+    let eid: String = db.query_row(
+        "SELECT id FROM knowledge WHERE project_id IS ?1 AND term_key=?2",
         params![pid, key],
-        |r| Ok((r.get(0)?, r.get(1)?)),
+        |r| r.get(0),
     )?;
-    if manual {
-        return Ok(false);
-    }
     let changed=db.execute("INSERT INTO evidence(entry_id,dictation_id,corrected) VALUES(?1,?2,?3)
         ON CONFLICT(entry_id,dictation_id) DO UPDATE SET corrected=1 WHERE excluded.corrected AND NOT corrected",
         params![eid,source,correction])? > 0;
@@ -240,7 +333,8 @@ fn suggestions(db: &Connection, s: &Settings) -> DbResult<Value> {
             entry.1 += 1;
         }
     }
-    let mut existing = db.prepare_cached("SELECT 1 FROM knowledge WHERE term_key=?1 LIMIT 1")?;
+    let mut existing =
+        db.prepare_cached("SELECT 1 FROM knowledge WHERE term_key=?1 OR alias_key=?1 LIMIT 1")?;
     let mut ranked = Vec::new();
     for (key, (term, count)) in hits {
         if count >= 2 && !existing.exists([&key])? {
@@ -328,14 +422,33 @@ fn correct(db: &Connection, v: &Value, s: &Settings, at: i64) -> DbResult<Value>
     Ok(json!({"learned":true,"term":term}))
 }
 
+// Local replacement rules are independent of the smaller cloud hint selection.
+fn aliases(db: &Connection, pid: Option<&str>) -> DbResult<Value> {
+    list(
+        db,
+        "SELECT k.alias,k.term FROM knowledge k
+         WHERE k.alias_key IS NOT NULL AND k.origin='manual' AND NOT k.blocked
+           AND (k.project_id IS NULL OR k.project_id IS ?1)
+           AND NOT EXISTS (SELECT 1 FROM knowledge b WHERE b.blocked
+               AND b.term_key IN (k.alias_key,k.term_key) AND (b.project_id IS NULL OR b.project_id IS ?1))
+           AND (k.project_id IS NOT NULL OR NOT EXISTS (
+               SELECT 1 FROM knowledge p WHERE p.project_id=?1 AND p.origin='manual'
+               AND (p.alias_key=k.alias_key OR p.term_key=k.alias_key)))
+         ORDER BY k.project_id IS NOT NULL DESC, length(k.alias) DESC, k.alias_key",
+        [pid],
+        |r| Ok(json!([r.get::<_, String>(0)?, r.get::<_, String>(1)?])),
+    )
+}
+
 fn context(db: &Connection, v: &Value, s: &Settings, at: i64) -> DbResult<Value> {
-    if s.private_mode {
+    if s.private_mode || flag(v, "privateMode", false)? {
         return Ok(json!({"keywords":[],"prompt":""}));
     }
     let pid = project(db, v)?;
     let limit = number(v, "limit", 24, 1, 64)? as usize;
     let text = optional(v, "text", MAX_TEXT)?.unwrap_or("");
     let lookup = normalized(text);
+    let learn = s.learning && flag(v, "learn", true)?;
     let mut terms_out = Vec::new();
     let mut details = Vec::new();
     let mut seen = HashSet::new();
@@ -344,6 +457,9 @@ fn context(db: &Connection, v: &Value, s: &Settings, at: i64) -> DbResult<Value>
         WHERE (project_id IS NULL OR project_id IS ?1) AND NOT blocked
         AND NOT EXISTS (SELECT 1 FROM knowledge b WHERE b.blocked AND b.term_key=k.term_key
             AND (b.project_id IS NULL OR b.project_id IS ?1))
+        AND NOT EXISTS (SELECT 1 FROM knowledge a WHERE a.alias_key=k.term_key
+            AND (a.project_id IS NULL OR a.project_id IS ?1)
+            AND (k.origin<>'manual' OR (k.project_id IS NULL AND a.project_id IS NOT NULL)))
         ORDER BY (instr(?2,term_key)>0) DESC,project_id IS NOT NULL DESC,origin='manual' DESC,
         origin='correction' DESC,uses DESC,updated_at DESC,term_key LIMIT ?3",
     )?;
@@ -364,21 +480,22 @@ fn context(db: &Connection, v: &Value, s: &Settings, at: i64) -> DbResult<Value>
             ));
         }
         terms_out.push(term);
-        used.push(row.get::<_, String>(0)?);
+        if learn {
+            used.push(row.get::<_, String>(0)?);
+        }
         if terms_out.len() >= limit {
             break;
         }
     }
-    if s.learning && flag(v, "learn", true)? {
-        for entry in used {
-            db.execute(
-                "UPDATE knowledge SET last_used_at=?1 WHERE id=?2",
-                params![at, entry],
-            )?;
-        }
+    if !used.is_empty() {
+        db.prepare_cached(
+            "UPDATE knowledge SET last_used_at=?1 WHERE id IN (SELECT value FROM json_each(?2))
+             AND last_used_at IS NOT ?1",
+        )?
+        .execute(params![at, serde_json::to_string(&used)?])?;
     }
     let prompt: String = details.join("\n").chars().take(600).collect();
-    Ok(json!({"keywords":terms_out,"prompt":prompt}))
+    Ok(json!({"keywords":terms_out,"prompt":prompt,"aliases":aliases(db, pid)?}))
 }
 
 pub(super) fn call(db: &Connection, op: &str, v: &Value, s: &Settings, at: i64) -> DbResult<Value> {
@@ -391,7 +508,7 @@ pub(super) fn call(db: &Connection, op: &str, v: &Value, s: &Settings, at: i64) 
                 db,
                 &format!(
                     "{FIELDS} WHERE (?1 IS NULL OR coalesce(project_id,'')=?1)
-                AND (?2 = '' OR instr(term_key,?2)>0 OR wl_contains(detail,?2))
+                AND (?2 = '' OR instr(term_key,?2)>0 OR instr(alias_key,?2)>0 OR wl_contains(detail,?2))
                 ORDER BY blocked,updated_at DESC,term_key LIMIT ?3 OFFSET ?4"
                 ),
                 params![pid, query, limit, offset],
@@ -433,7 +550,7 @@ pub(super) fn call(db: &Connection, op: &str, v: &Value, s: &Settings, at: i64) 
             }
             let eid = id(v)?;
             if db.execute(
-                "UPDATE knowledge SET blocked=?1,detail='',updated_at=?2,origin='manual',
+                "UPDATE knowledge SET blocked=?1,detail='',alias='',alias_key=NULL,updated_at=?2,origin='manual',
                 last_used_at=NULL WHERE id=?3 AND blocked<>?1",
                 params![block, at, eid],
             )? > 0

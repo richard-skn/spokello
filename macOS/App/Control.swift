@@ -104,7 +104,7 @@ extension AppModel {
     }
 
     var showsProbe: Bool {
-        mainVisible && (setup ? prefs.step == 3 : selected == .practice)
+        mainVisible && (setup ? prefs.step == 3 : selected == .audio)
     }
 
     // The user chose to record a test inside our window. Only an intentional release
@@ -131,6 +131,7 @@ extension AppModel {
         stopMeter()
         stopPlayback()
         probeResults = []
+        probeError = ""
         if active?.probe == true { cancel(silent: true) }
         if setup && prefs.complete { setup = false }
         mainVisible = false
@@ -226,7 +227,7 @@ extension AppModel {
                 self.updateSystem()
                 if allowed && self.mainVisible && test
                     && (self.setup
-                        ? self.prefs.step == 1 : [.audio, .practice, .permissions].contains(self.selected))
+                        ? self.prefs.step == 1 : [.audio, .permissions].contains(self.selected))
                 {
                     self.beginMeter()
                 }
@@ -286,9 +287,10 @@ extension AppModel {
     }
 
     func audioError(_ message: String) {
+        let probe = active?.probe == true
         if busy { cancel(silent: true) }
         stopMeter()
         updateSystem()
-        report(message, error: true)
+        report(message, error: true, probe: probe)
     }
 }

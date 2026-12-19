@@ -19,7 +19,7 @@ struct KnowledgeView: View {
     var body: some View {
         PageColumn {
             HStack(spacing: 12) {
-                PageTitle("Wörterbuch", "Eigene Schreibweisen für Namen und Fachbegriffe.")
+                PageTitle("Wörterbuch", "Lege Schreibweisen und feste Ersetzungen fest.")
                 Button {
                     editor = KnowledgeDraft(scope: model.knowledgeScope)
                 } label: {
@@ -31,11 +31,34 @@ struct KnowledgeView: View {
                     "Privatmodus aktiv", "Whisperless lernt nicht und verwendet beim Diktieren keine Einträge.")
             } else if !model.prefs.useDictionary {
                 disabledNotice(
-                    "Wörterbuch pausiert", "Whisperless übermittelt beim Diktieren keine Begriffe oder Erklärungen.")
+                    "Wörterbuch pausiert", "Gespeicherte Schreibweisen und Ersetzungen bleiben beim Diktat aus.")
             } else if !model.settings.flag("learning") {
                 disabledNotice("Lernen pausiert", "Gespeicherte Begriffe können weiterhin beim Diktieren helfen.")
             }
-            projectUse
+            VStack(alignment: .leading, spacing: 12) {
+                DisclosureGroup("Wie lernt Whisperless?") {
+                    VStack(alignment: .leading, spacing: 9) {
+                        HelpLine(
+                            "Ohne Projekt schlägt Whisperless markante Begriffe aus mindestens zwei gespeicherten Diktaten vor. Erst wenn du sie sicherst, gehören sie zum Wörterbuch.",
+                            icon: "text.badge.plus")
+                        HelpLine(
+                            "Im Projekt kann Whisperless einen Begriff nach zwei Diktaten lernen. Fünf Sekunden nach dem Einfügen kann es auch eine einzelne Wortkorrektur im selben Feld übernehmen.",
+                            icon: "folder")
+                        HelpLine(
+                            "Feste Ersetzungen legst nur du fest. Aus „Klang Raum“ wird auf deinem Mac „Klangraum“, bevor das Textmodell den Text bearbeitet.",
+                            icon: "arrow.right")
+                        Button("Lernen und Datenschutz") { model.navigate(.privacy) }.buttonStyle(TextAction())
+                    }.padding(.top, 7)
+                }
+                DisclosureGroup {
+                    projectUse.padding(.top, 7)
+                } label: {
+                    Text("Projekt beim Diktieren")
+                    if !model.privateMode, let next = model.nextProject {
+                        Text("· \(model.project(next))").foregroundStyle(Color.supportingText).lineLimit(1)
+                    }
+                }
+            }
             filters
             if !suggestions.isEmpty { suggested }
             VStack(alignment: .leading, spacing: 12) {
@@ -87,15 +110,6 @@ struct KnowledgeView: View {
 
     private var projectUse: some View {
         VStack(alignment: .leading, spacing: 9) {
-            HStack {
-                Text("Projekt beim Diktieren").font(.system(size: 14, weight: .semibold)).accessibilityAddTraits(
-                    .isHeader)
-                Spacer()
-                Button("Projekte verwalten") {
-                    model.projectsRequested = true
-                    model.navigate(.notes)
-                }.buttonStyle(.link)
-            }
             if model.projects.isEmpty {
                 HelpLine(
                     "In den Notizen kannst du ein Projekt anlegen und ihm eigene Begriffe zuordnen.", icon: "folder")
@@ -141,12 +155,16 @@ struct KnowledgeView: View {
                     }
                 }.disabled(model.busy || model.isLocked)
             }
+            Button("Projekte verwalten") {
+                model.projectsRequested = true
+                model.navigate(.notes)
+            }.buttonStyle(TextAction())
         }
     }
 
     private var suggested: some View {
         let choices = suggestions
-        return PanelGroup("Vorschläge aus Diktaten ohne Projekt") {
+        return PanelGroup("Vorschläge · noch nicht im Wörterbuch") {
             ForEach(choices.prefix(showAll ? choices.count : 3)) { item in
                 if item.id != choices.first?.id { FineLine() }
                 let term = item.value.string("term")
@@ -154,7 +172,8 @@ struct KnowledgeView: View {
                     MiniIcon(name: "text.badge.plus")
                     VStack(alignment: .leading, spacing: 3) {
                         Text(term).font(.system(size: 14, weight: .medium)).lineLimit(1)
-                        Text("In \(item.value.int("hits")) Diktaten").font(.callout).foregroundStyle(.secondary)
+                        Text("In \(item.value.int("hits")) Diktaten ohne Projekt")
+                            .font(.callout).foregroundStyle(Color.supportingText)
                     }
                     Spacer()
                     Button("Sperren …") { confirmation = .reject(term) }
@@ -167,7 +186,7 @@ struct KnowledgeView: View {
                 FineLine()
                 Button(showAll ? "Weniger anzeigen" : "\(choices.count - 3) weitere Vorschläge") {
                     showAll.toggle()
-                }.buttonStyle(.link).padding(.vertical, 10)
+                }.buttonStyle(TextAction()).padding(.vertical, 10)
             }
         }
     }
@@ -185,7 +204,7 @@ struct KnowledgeView: View {
     }
 
     private var entries: some View {
-        PanelGroup(suggestions.isEmpty ? "" : "Gespeicherte Begriffe") {
+        PanelGroup("Gespeicherte Begriffe") {
             if let issue {
                 PreferenceRow("Abruf fehlgeschlagen", issue, icon: "exclamationmark.triangle") {
                     Button("Erneut versuchen") { reload() }
@@ -195,7 +214,7 @@ struct KnowledgeView: View {
                     EmptyMessage(
                         icon: "book.closed", title: "Noch keine Begriffe",
                         hint:
-                            "Mit „Neuer Begriff“ legst du die Schreibweise fest. Eine kurze Erklärung hilft bei ähnlichen Wörtern."
+                            "Mit „Neuer Begriff“ kannst du zum Beispiel festlegen, dass „Klang Raum“ als „Klangraum“ geschrieben wird."
                     )
                 } else {
                     EmptyMessage(
@@ -211,7 +230,8 @@ struct KnowledgeView: View {
                 }
                 if model.knowledgeHasMore {
                     FineLine()
-                    Button("Weitere Begriffe laden") { reload(more: true) }.buttonStyle(.link).padding(.vertical, 12)
+                    Button("Weitere Begriffe laden") { reload(more: true) }.buttonStyle(TextAction()).padding(
+                        .vertical, 12)
                 }
             }
         }
@@ -221,23 +241,26 @@ struct KnowledgeView: View {
         let entry = item.value
         let term = entry.string("term")
         let blocked = entry.flag("blocked")
+        let alias = item.manualAlias
         let area = item.projectID == nil ? "Global" : model.project(item.projectID)
         let origin: String
         switch entry.string("origin") {
-        case "correction": origin = "Aus Korrektur"
-        case "history": origin = "Aus \(entry.int("uses")) Diktaten"
-        default: origin = "Manuell"
+        case "correction": origin = "Aus einer Korrektur gelernt"
+        case "history": origin = "Aus \(entry.int("uses")) Diktaten gelernt"
+        default: origin = alias.isEmpty ? "Manuell" : "Eigene Ersetzung"
         }
         let used = entry.int("lastUsedAt")
-        let last =
-            used == 0 ? "Keine Nutzung erfasst" : "Zuletzt " + whenText(Date(timeIntervalSince1970: Double(used)))
+        let last = used == 0 ? "" : " · Zuletzt " + whenText(Date(timeIntervalSince1970: Double(used)))
         return HStack(spacing: 13) {
             MiniIcon(
                 name: blocked ? "lock" : (item.projectID == nil ? "textformat" : "folder"),
                 color: blocked ? .secondary : .whisper)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
-                    Text(term).font(.system(size: 14, weight: .semibold)).lineLimit(2)
+                    Text(alias.isEmpty ? term : "\(alias) → \(term)")
+                        .font(.system(size: 14, weight: .semibold)).lineLimit(2)
+                        .help(alias.isEmpty ? term : "\(alias) → \(term)")
+                        .accessibilityLabel(alias.isEmpty ? term : "Ersetze \(alias) durch \(term)")
                     if blocked { Text("Gesperrt").font(.callout).foregroundStyle(.secondary) }
                 }
                 if !entry.string("detail").isEmpty {
@@ -245,10 +268,10 @@ struct KnowledgeView: View {
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                     Text(area).lineLimit(1).help(area)
-                    Text(blocked ? "· Vom Lernen ausgeschlossen" : "· \(origin) · \(last)")
+                    Text(blocked ? "· Vom Lernen ausgeschlossen" : "· \(origin)\(last)")
                         .lineLimit(2).layoutPriority(1)
                 }
-                .font(.system(size: 12)).foregroundStyle(.secondary)
+                .font(.system(size: 12)).foregroundStyle(Color.supportingText)
                 .accessibilityElement(children: .combine)
             }.frame(maxWidth: .infinity, alignment: .leading)
             if !blocked {
@@ -272,29 +295,50 @@ struct KnowledgeView: View {
     }
 }
 
+extension LocalItem {
+    fileprivate var manualAlias: String {
+        value.string("origin") == "manual" && !value.flag("blocked") ? value.string("alias") : ""
+    }
+}
+
 struct KnowledgeDraft: Identifiable {
     let id = UUID()
     let existing: LocalItem?
     var term: String
+    var alias: String
     var detail: String
     var project: String
 
     init(existing: LocalItem? = nil, scope: String = "", suggestion: String = "") {
         self.existing = existing
         term = existing?.value.string("term") ?? suggestion
+        alias = existing?.manualAlias ?? ""
         detail = existing?.value.string("detail") ?? ""
         project = existing?.projectID ?? (scope == "*" ? "" : scope)
     }
 
     var problem: String? {
+        if existing?.value.flag("blocked") == true { return "Gib den Begriff zuerst frei." }
         if term.utf8.count > 192 { return "Bitte kürze die Schreibweise." }
+        if alias.utf8.count > 192 { return "Bitte kürze die zu ersetzende Wortfolge." }
+        let phrase = alias.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !phrase.isEmpty {
+            if phrase.filter({ $0.isLetter || $0.isNumber }).count < 2 {
+                return "Die Wortfolge braucht mindestens zwei Buchstaben oder Ziffern."
+            }
+            if phrase == term.trimmingCharacters(in: .whitespacesAndNewlines) {
+                return "Die erkannte und die gewünschte Schreibweise sind gleich."
+            }
+        }
         if detail.utf8.count > 1024 { return "Bitte kürze die Erklärung." }
         return nil
     }
 
     func save() throws {
+        if let problem { throw AppError(problem) }
         var fields: Fields = [
-            "term": term, "detail": detail, "projectId": project.isEmpty ? NSNull() as Any : project,
+            "term": term, "alias": alias.trimmingCharacters(in: .whitespacesAndNewlines),
+            "detail": detail, "projectId": project.isEmpty ? NSNull() as Any : project,
         ]
         if let existing { fields["id"] = existing.id } else { fields["createOnly"] = true }
         try Core.call("saveKnowledge", fields)
@@ -309,16 +353,27 @@ private struct KnowledgeEditor: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 12) {
             Text(draft.existing == nil ? "Neuer Begriff" : "Begriff bearbeiten").font(.title2.bold())
             VStack(alignment: .leading, spacing: 6) {
-                Text("Schreibweise").font(.headline)
-                TextField("Begriff oder Name", text: $draft.term).textFieldStyle(.roundedBorder).focused($focused)
+                Text("Gewünschte Schreibweise").font(.headline)
+                TextField("z. B. Klangraum", text: $draft.term)
+                    .accessibilityLabel("Gewünschte Schreibweise")
+                    .autocorrectionDisabled().textFieldStyle(.roundedBorder).focused($focused)
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Diese Wortfolge ersetzen").font(.headline)
+                TextField("Optional, z. B. Klang Raum", text: $draft.alias)
+                    .accessibilityLabel("Erkannte Wortfolge, optional")
+                    .autocorrectionDisabled().textFieldStyle(.roundedBorder)
+                Text("Whisperless ersetzt nur ganze Wörter auf deinem Mac, vor der Textbearbeitung.")
+                    .font(.system(size: 12)).foregroundStyle(Color.supportingText)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             VStack(alignment: .leading, spacing: 6) {
                 Text("Erklärung").font(.headline)
                 TextField("Optional, z. B. wofür die Abkürzung steht", text: $draft.detail, axis: .vertical)
-                    .lineLimit(2...5).textFieldStyle(.roundedBorder)
+                    .lineLimit(2...3).textFieldStyle(.roundedBorder)
                     .accessibilityLabel("Erklärung des Begriffs")
             }
             Picker("Gültig für", selection: $draft.project) {
@@ -333,7 +388,7 @@ private struct KnowledgeEditor: View {
             )
             if let existing = draft.existing, existing.value.string("origin") != "manual" {
                 HelpLine(
-                    "Beim Sichern wird daraus ein manueller Eintrag. Seine bisherigen Lernbelege werden entfernt.")
+                    "Beim Sichern bestätigst du diesen Begriff als eigenen Eintrag. Die Lernbelege werden entfernt.")
             }
             if let message = draft.problem ?? issue {
                 Text(message).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
@@ -357,7 +412,7 @@ private struct KnowledgeEditor: View {
                         || model.busy)
             }
         }
-        .padding(24).frame(width: 450)
+        .padding(22).frame(width: 490)
         .protectedWhileLocked(model.isLocked)
         .interactiveDismissDisabled(model.isLocked)
         .onAppear { focused = !model.isLocked }
@@ -413,10 +468,10 @@ enum KnowledgeAction {
         case .toggle(let item):
             if item.value.flag("blocked") {
                 return
-                    "Die Schreibweise wird \(area(item)) wieder als manueller Eintrag verfügbar. Die frühere Erklärung bleibt gelöscht."
+                    "Die Schreibweise gilt \(area(item)) wieder als manueller Eintrag. Frühere Ersetzungen und Erklärungen bleiben gelöscht."
             }
             return
-                "Die Schreibweise bleibt \(area(item)) als Sperre gespeichert. Erklärung, letzte Verwendung und Lernbelege werden gelöscht."
+                "Die Schreibweise bleibt \(area(item)) als Sperre gespeichert. Ersetzung, Erklärung, letzte Verwendung und Lernbelege werden gelöscht."
         case .remove(let item):
             let target = item.projectID == nil ? "Der globale Eintrag" : "Der Eintrag \(area(item))"
             return
@@ -426,7 +481,7 @@ enum KnowledgeAction {
                 "Nur die Schreibweise wird als Sperre übernommen. Whisperless lernt oder verwendet sie in keinem Projekt."
         case .clear:
             return
-                "Alle Begriffe, Erklärungen, Lernbelege und Sperren dieses Projekts werden entfernt, auch außerhalb der Suche. Notizen und Verlauf bleiben erhalten."
+                "Alle Begriffe, Ersetzungen, Erklärungen, Lernbelege und Sperren dieses Projekts werden entfernt, auch außerhalb der Suche. Notizen und Verlauf bleiben erhalten."
         case .link(_, _, let project):
             guard let project else { return "Das zuletzt verwendete Fenster erhält kein Projekt mehr automatisch." }
             return

@@ -177,7 +177,7 @@ private struct AccessCard: View {
                     NSWorkspace.shared.activateFileViewerSelecting([url])
                 } label: {
                     Label("Im Finder zeigen", systemImage: "folder")
-                }.buttonStyle(.link)
+                }.buttonStyle(TextAction())
             }.font(.system(size: 12))
         }
         .padding(17).frame(width: 316)

@@ -1,4 +1,4 @@
-use crate::{gestures::Gestures, safety, vault};
+use crate::{gestures::Gestures, layout, safety, vault, wording};
 use serde::Deserialize;
 use serde_json::{Value, from_value, json};
 use std::{
@@ -58,12 +58,56 @@ struct Request {
 struct Recording {
     request: Request,
     config: Config,
+    aliases: Vec<wording::Alias>,
     pcm: Zeroizing<Vec<i16>>,
     stream: Option<Live>,
     fault: Option<String>,
 }
 
 impl Recording {
+    // Only already finished acknowledgements. Length alone is never a reason to skip correction.
+    fn finished_reply(&self, text: &str) -> bool {
+        let q = &self.request;
+        q.mode == "corrected"
+            && !q.test
+            && !q.retry
+            && !q.note
+            && self.config.context.is_empty()
+            && self.config.keywords.is_empty()
+            && self.aliases.is_empty()
+            && text.strip_suffix(['.', '!']).is_some_and(|body| {
+                matches!(
+                    body,
+                    "Ja" | "Nein"
+                        | "Okay"
+                        | "Danke"
+                        | "Danke schön"
+                        | "Vielen Dank"
+                        | "Gerne"
+                        | "Alles klar"
+                        | "Bis später"
+                        | "Bis morgen"
+                        | "Passt"
+                        | "Verstanden"
+                        | "Yes"
+                        | "No"
+                        | "Thanks"
+                        | "Thank you"
+                        | "Got it"
+                )
+            })
+    }
+
+    fn forget_target(&mut self) {
+        self.request.project_id = None;
+        self.request.source_app = None;
+        self.request.learn = false;
+        self.request.use_dictionary = false;
+        self.config.context.zeroize();
+        self.config.keywords.zeroize();
+        self.aliases.clear();
+    }
+
     fn duration(&self) -> usize {
         self.pcm.len() * 1000 / safety::HZ
     }
@@ -137,9 +181,25 @@ impl Recording {
 struct Slot {
     active: Option<(String, Cancellation)>,
     audio: Option<Recording>,
+    target_changed: bool,
+    scoped_hints: bool,
+    scoped_sent: bool,
 }
 
 impl Slot {
+    // Linearize each dispatch with focus changes, including while finish owns the recording.
+    // No network or Keychain call is made with the slot locked.
+    fn dispatch(&mut self, cancel: &Cancellation, config: &mut Config) -> Result<(), String> {
+        self.current(cancel)?;
+        if self.target_changed {
+            config.context.zeroize();
+            config.keywords.zeroize();
+        } else if self.scoped_hints {
+            self.scoped_sent = true;
+        }
+        Ok(())
+    }
+
     fn check(&self, id: &str) -> Result<&Cancellation, String> {
         if let Some((job, cancel)) = &self.active
             && job == id
@@ -242,12 +302,14 @@ impl Engine {
             keywords: vec![],
             context: excerpt.clone(),
         };
+        let mut aliases = Vec::new();
         if q.use_dictionary {
-            let hints = db.call(
+            let mut hints = db.call(
                 "context",
                 json!({"projectId":q.project_id,"text":excerpt,"limit":24,"learn":q.learn}),
             )?;
-            config.keywords = from_value(hints["keywords"].clone()).unwrap_or_default();
+            config.keywords = from_value(hints["keywords"].take()).unwrap_or_default();
+            aliases = from_value(hints["aliases"].take()).unwrap_or_default();
             if let Some(prompt) = hints["prompt"].as_str().filter(|s| !s.is_empty()) {
                 config.context = format!("{}\n{}", prompt, excerpt);
             }
@@ -258,9 +320,17 @@ impl Engine {
             Vec::with_capacity(safety::HZ * 4)
         };
         slot.active = Some((q.job.clone(), Cancellation::default()));
+        slot.target_changed = false;
+        slot.scoped_sent = false;
+        slot.scoped_hints = !excerpt.is_empty()
+            || (q.project_id.is_some()
+                && (!config.context.is_empty()
+                    || !config.keywords.is_empty()
+                    || !aliases.is_empty()));
         slot.audio = Some(Recording {
             request: q,
             config,
+            aliases,
             pcm: Zeroizing::new(pcm),
             stream: None,
             fault: None,
@@ -269,7 +339,7 @@ impl Engine {
     }
 
     fn connect(&self, id: &str) -> Reply {
-        let (config, cancel) = {
+        let (mut config, cancel) = {
             let s = lock(&self.slot)?;
             let cancel = s.check(id)?.clone();
             let rec = s.audio.as_ref().ok_or(STOPPED)?;
@@ -282,7 +352,7 @@ impl Engine {
             (rec.config.clone(), cancel)
         };
         let stream = with_dictation_key(|key| {
-            lock(&self.slot)?.current(&cancel)?;
+            lock(&self.slot)?.dispatch(&cancel, &mut config)?;
             Live::start_with_cancel(key, &config, &cancel)
         });
         let mut s = lock(&self.slot)?;
@@ -308,12 +378,13 @@ impl Engine {
     fn process(&self, rec: &mut Recording, cancel: &Cancellation) -> Reply {
         let timer = Instant::now();
         let q = &rec.request;
+        let job = q.job.clone();
         // Release this job under the same lock that protects the write. An Esc
         // arriving after the write must never report a successful cancellation.
         let settle = || -> Result<MutexGuard<'_, Slot>, String> {
             let mut slot = lock(&self.slot)?;
             slot.current(cancel)?;
-            slot.stop(&q.job);
+            slot.stop(&job);
             Ok(slot)
         };
         if let Err(sound) = safety::sound_check(&rec.pcm) {
@@ -336,16 +407,19 @@ impl Engine {
                 .and_then(Live::finish)
         } else {
             with_dictation_key(|key| {
-                lock(&self.slot)?.current(cancel)?;
+                lock(&self.slot)?.dispatch(cancel, &mut rec.config)?;
                 session.transcribe(key, &rec.config, &rec.pcm)
             })
         };
         let raw = match transcript {
             Ok(text) => text,
             Err(reason) => {
-                let _slot = settle()?;
+                let slot = settle()?;
                 if q.test || q.retry || q.private_mode {
                     return Err(reason);
+                }
+                if slot.target_changed {
+                    rec.forget_target();
                 }
                 let info = lock(&self.library)?.record(rec.metadata("", "", true), &rec.pcm);
                 let tail = match info {
@@ -359,18 +433,38 @@ impl Engine {
             }
         };
         let transcription_ms = timer.elapsed().as_millis();
+        let mut dictated = wording::replace(&raw, &rec.aliases);
+        let finished = rec.finished_reply(&dictated);
+        let polish = !finished && matches!(q.mode.as_str(), "prompt" | "corrected");
         let mut rewrite_ms = None;
         let mut warning = None;
         let mut rewrite = None;
-        if matches!(q.mode.as_str(), "prompt" | "corrected") {
+        if polish {
             let started = Instant::now();
             lock(&self.slot)?.current(cancel)?;
             match with_dictation_key(|key| {
-                lock(&self.slot)?.current(cancel)?;
-                session.rewrite(key, &rec.config, &q.mode, &raw)
+                {
+                    let mut slot = lock(&self.slot)?;
+                    slot.dispatch(cancel, &mut rec.config)?;
+                    if slot.target_changed {
+                        dictated = raw.as_str().into();
+                        rec.aliases.clear();
+                    }
+                }
+                session.rewrite(key, &rec.config, &q.mode, &dictated)
             }) {
                 Ok(processed) => {
-                    warning = safety::review_reason(&raw, &processed, &q.mode).map(str::to_owned);
+                    let mut terms = rec.config.keywords.clone();
+                    if dictated != raw {
+                        terms.extend(
+                            rec.aliases
+                                .iter()
+                                .filter(|(_, term)| dictated.contains(term))
+                                .map(|(_, term)| term.clone()),
+                        );
+                    }
+                    warning = safety::review_reason(&dictated, &processed, &q.mode, &terms)
+                        .map(str::to_owned);
                     if !processed.trim().is_empty() {
                         rewrite = Some(processed);
                     }
@@ -379,16 +473,57 @@ impl Engine {
             }
             rewrite_ms = Some(started.elapsed().as_millis());
         }
-        let used_original = q.original_on_warning && !q.test && !q.retry && warning.is_some();
-        if used_original {
-            rewrite = None;
+        let mut used_original = q.original_on_warning && !q.test && !q.retry && warning.is_some();
+        let mut rewrite_warning = if used_original {
             warning = None;
+            // Never forward the suggestion or an upstream error in the fallback notice.
+            Some(if rewrite.take().is_some() {
+                "Die Überarbeitung könnte den Inhalt verändern.".to_owned()
+            } else {
+                "Die Textbearbeitung ist fehlgeschlagen.".to_owned()
+            })
+        } else {
+            None
+        };
+        let original = rewrite.as_deref().unwrap_or(&dictated);
+        let styled = if polish && warning.is_none() {
+            layout::format(
+                original,
+                &q.mode,
+                (!used_original).then_some(dictated.as_ref()),
+            )
+        } else {
+            original.into()
+        };
+        let slot = settle()?;
+        // A project-specific rewrite can finish after focus has moved. Do not archive its
+        // spellings or recipient-specific wording as a global result.
+        let drop_scoped =
+            slot.target_changed && (dictated != raw || (slot.scoped_sent && rewrite.is_some()));
+        let text = if drop_scoped {
+            warning = None;
+            if polish {
+                used_original = true;
+                rewrite_warning = Some("Das vorherige Feld hatte eigenen Kontext.".to_string());
+            }
+            raw.as_str()
+        } else {
+            styled.as_ref()
+        };
+        if slot.target_changed {
+            rec.forget_target();
         }
-        let text = rewrite.as_deref().unwrap_or(&raw);
-        let _slot = settle()?;
+        let q = &rec.request;
         // Older clients rely on warning for both storage failures and unsafe rewrites.
         let needs_review = warning.is_some();
-        let saved = match rec.save_result(&mut *lock(&self.library)?, text, &raw, needs_review) {
+        let skip_save =
+            q.test || (q.private_mode && !q.retry && (!q.note || q.automatic || needs_review));
+        let saved = if skip_save {
+            Ok(Value::Null)
+        } else {
+            rec.save_result(&mut *lock(&self.library)?, text, &raw, needs_review)
+        };
+        let saved = match saved {
             Ok(info) => info,
             Err(e) => {
                 let failure = format!("Das Diktat konnte nicht lokal gespeichert werden. {e}");
@@ -402,9 +537,10 @@ impl Engine {
         Ok(
             json!({"id":q.id,"rawText":raw,"text":text,"model":q.model,"textModel":q.text_model,
             "mode":q.mode,"durationMs":rec.duration(),"latencyMs":timer.elapsed().as_millis() as u64,
-            "transcriptionMs":transcription_ms,"rewriteMs":rewrite_ms,
+            "transcriptionMs":transcription_ms,"rewriteMs":rewrite_ms,"finishedReply":finished,
+            "locallyFormatted":styled != original && text == styled.as_ref(), "dictionaryApplied":dictated != raw && !slot.target_changed,
             "liveDelay":q.live.then(|| q.live_delay.as_deref().unwrap_or("medium")),
-            "warning":warning,"needsReview":needs_review,"usedOriginal":used_original,
+            "warning":warning,"needsReview":needs_review,"usedOriginal":used_original,"rewriteWarning":rewrite_warning,
             "saved":saved,"projectId":q.project_id}),
         )
     }
@@ -422,6 +558,15 @@ impl Engine {
                 ))
             }
             "begin" => self.begin(data),
+            "targetChanged" => {
+                let mut slot = lock(&self.slot)?;
+                slot.check(field(&data, "id")?)?;
+                slot.target_changed = true;
+                if let Some(rec) = &mut slot.audio {
+                    rec.forget_target();
+                }
+                Ok(json!(!slot.scoped_sent))
+            }
             "connect" => self.connect(field(&data, "id")?),
             "finish" => self.finish(field(&data, "id")?),
             "cancel" => Ok(json!(lock(&self.slot)?.stop(field(&data, "id")?))),

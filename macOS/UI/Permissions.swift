@@ -6,21 +6,7 @@ struct PermissionControls: View {
 
     var body: some View {
         PanelGroup {
-            PreferenceRow("Mikrofon", "Für deine Stimme und den lokalen Pegeltest.", icon: "mic") {
-                switch model.micPermission {
-                case .authorized:
-                    InfoBadge(name: "Erlaubt", good: true)
-                case .restricted:
-                    InfoBadge(name: "Auf diesem Mac eingeschränkt")
-                default:
-                    Button(model.micPermission == .notDetermined ? "Erlauben" : "Einstellungen öffnen") {
-                        model.microphoneAccess(test: false)
-                    }
-                    .accessibilityLabel(
-                        model.micPermission == .notDetermined
-                            ? "Mikrofon erlauben" : "Mikrofon in den Systemeinstellungen öffnen")
-                }
-            }
+            MicrophoneControl(showPermission: true)
             FineLine()
             PreferenceRow(
                 "Text einfügen",
@@ -80,13 +66,25 @@ struct PermissionsPage: View {
                         icon: "arrow.clockwise")
                 }
             }
-            if model.hasMic {
-                VStack(alignment: .leading, spacing: 10) {
-                    MicrophoneControl()
-                    HelpLine(
-                        "Der Pegeltest bleibt auf dem Mac. Nach zwölf Sekunden endet er automatisch.",
-                        icon: "waveform")
+            PanelGroup {
+                PreferenceRow(
+                    "Einsetzen über das App-Menü",
+                    "Für ChatGPT, Claude und Terminal nutzt Whisperless bei Bedarf kurz die Zwischenablage. Andere Apps können den Text dabei mitlesen. Im Privatmodus bleibt das aus.",
+                    icon: "doc.on.clipboard"
+                ) {
+                    Toggle(
+                        "Einsetzen über das App-Menü",
+                        isOn: model.privateMode ? .constant(false) : $model.prefs.chatMenuPaste
+                    )
+                    .labelsHidden().toggleStyle(.switch).controlSize(.small)
+                    .disabled(model.busy || model.privateMode)
+                    .accessibilityHint("Andere Apps können den Text in der Zwischenablage mitlesen.")
                 }
+                FineLine()
+                HelpLine(
+                    "Im Terminal nur eine Zeile und erst nach deiner Bestätigung. Die Eingabetaste drückst du selbst.",
+                    icon: "terminal"
+                ).padding(.horizontal, 16).padding(.vertical, 13)
             }
             PanelGroup("Systemeinstellungen") {
                 PreferenceRow("Datenschutz & Sicherheit", "Freigaben ansehen oder zurücknehmen.", icon: "lock") {

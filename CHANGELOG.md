@@ -1,5 +1,10 @@
 # Release notes
 
+## 0.1.0-alpha.5 · 16 December 2026
+
+- The Mac recording indicator follows the active app during recording and processing.
+- Added an optional menu-based insertion method for supported editors.
+
 ## 0.1.0-alpha.4 · 16 December 2026
 
 - Compared the editor’s field value with the reported text range before insertion.

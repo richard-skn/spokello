@@ -152,12 +152,11 @@ struct SetupView: View {
         switch step {
         case 1:
             title(
-                "Berechtigungen",
-                "Das Mikrofon ist nur beim Diktat und beim Pegeltest aktiv. Whisperless sendet deinen Text nie ab.")
+                "Mikrofon und Berechtigungen",
+                "Wähle dein Mikrofon. Es startet erst beim Test oder Diktat.")
             PermissionControls()
-            SetupOptions(name: "Mikrofon und Sprachen") {
-                MicrophoneControl()
-                LanguageControl()
+            SetupOptions(name: "Sprachen wählen") {
+                PanelGroup { LanguageControl() }
             }
         case 2:
             title(
@@ -166,8 +165,7 @@ struct SetupView: View {
                     ? "Im Live-Modus erhält OpenAI deine Stimme schon beim Sprechen. Die Kosten hängen vom Modell ab."
                     : "Deine Aufnahme geht nach dem Diktat an OpenAI. Die Kosten hängen vom Modell ab.")
             AccessPanel(editingCredential: $editingCredential).id(model.keyFieldID)
-            SetupOptions(name: "Modelle und Verarbeitung") {
-                ProcessingChoice()
+            SetupOptions(name: "Modelle wählen") {
                 ModelSelection()
                 HelpLine(
                     "Die Prüfung liest die Modell-ID bei OpenAI. Die Erkennung testest du mit einem Probediktat.",
@@ -175,7 +173,7 @@ struct SetupView: View {
             }
         case 3:
             title("Dein erstes Diktat", "Lies den Satz vor oder sag etwas Eigenes. Der Text bleibt hier im Test.")
-            ProbeControl()
+            PanelGroup { ProbeControl() }
         default:
             title(
                 "In deiner Menüleiste",
@@ -205,7 +203,6 @@ private struct SetupOptions<Content: View>: View {
         VStack(spacing: 15) {
             Button {
                 expanded.toggle()
-                if !expanded { model.stopMeter() }
             } label: {
                 HStack(spacing: 6) {
                     Text(name)

@@ -18,9 +18,10 @@ struct Draft: Identifiable {
         unconfirmed ? "Einfügen nicht bestätigt. Prüfe, ob der Text schon im Feld steht." : nil
     }
 
-    func candidate(expectedPID: pid_t? = nil) -> MacTextTarget? {
+    func candidate(expectedPID: pid_t? = nil, chatMenuPaste: Bool = false) -> MacTextTarget? {
         MacTextTarget.capture(
-            expectedPID: expectedPID, emptyOnly: sample, avoidingDuplicate: unconfirmed ? text : nil)
+            expectedPID: expectedPID, emptyOnly: sample, avoidingDuplicate: unconfirmed ? text : nil,
+            chatMenuPaste: chatMenuPaste)
     }
 
     func expiry(keepingDays days: Int) -> Date {
@@ -33,6 +34,11 @@ struct Draft: Identifiable {
 enum DraftAction { case discard, copy, insert, saveNote, collapse, review }
 
 extension AppModel {
+    func allowsChatPaste(in bundle: String?) -> Bool {
+        guard let bundle else { return false }
+        return prefs.chatMenuPaste && !privateMode && !prefs.excludes(bundle) && TargetPolicy.chatApp(bundle)
+    }
+
     var canStartInsertionTest: Bool {
         granted && !busy && !isLocked && !closing && !keyBusy && !transformBusy && startupError.isEmpty
             && pending.isEmpty && reviewDraft == nil
@@ -102,6 +108,8 @@ extension AppModel {
     }
 
     func stopCandidate() {
+        pendingTargetRead?.cancel()
+        pendingTargetRead = nil
         if let candidateMonitor {
             NSEvent.removeMonitor(candidateMonitor)
             self.candidateMonitor = nil
@@ -109,6 +117,23 @@ extension AppModel {
         collapse?.cancel()
         collapse = nil
         currentCandidate = nil
+        terminalCandidate = nil
+    }
+
+    private func selectCandidate(_ draft: Draft) {
+        currentCandidate = nil
+        terminalCandidate = nil
+        guard !isolated, !isLocked, !closing, draft.message.isEmpty,
+            let app = NSWorkspace.shared.frontmostApplication, let bundle = app.bundleIdentifier
+        else { return }
+        let pid = app.processIdentifier
+        if !prefs.excludes(bundle) { MacTextTarget.prepareEditor(in: app) }
+        currentCandidate = draft.candidate(expectedPID: pid, chatMenuPaste: allowsChatPaste(in: bundle))
+        guard currentCandidate == nil, prefs.chatMenuPaste, TerminalTarget.supports(bundle), !privateMode,
+            !prefs.excludes(bundle),
+            !draft.sample, !draft.unconfirmed, TerminalTarget.allows(draft.text)
+        else { return }
+        terminalCandidate = TerminalTarget.capture(expectedPID: pid)
     }
 
     func presentDraft(_ id: UUID? = nil, destinationHint: String? = nil) {
@@ -127,23 +152,44 @@ extension AppModel {
         let draftID = draft.id
         stopCandidate()
         if !isolated {
-            currentCandidate = draft.candidate()
-            // Only while the small picker is open. Do not read application context.
+            selectCandidate(draft)
             candidateMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { [weak self] _ in
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
-                    guard let self, self.candidateMonitor != nil, !self.busy,
-                        let current = self.pending.first, current.id == draftID
-                    else { return }
-                    self.currentCandidate = current.candidate()
-                    self.offerDestination(current)
-                }
+                self?.refreshOpenDestination()
             }
         }
         offerDestination(draft, hint: destinationHint)
         scheduleCollapse(draftID)
     }
 
+    // Coalesce a click and the activation it caused. Cmd-Tab can change the
+    // destination without a mouse event. A draft always needs a fresh confirmation.
+    func refreshOpenDestination() {
+        guard !isolated, !busy, !isLocked, !closing, collapse != nil, reviewDraft == nil,
+            let draft = pending.first, draft.message.isEmpty
+        else { return }
+        pendingTargetRead?.cancel()
+        let id = draft.id
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.collapse != nil, !self.busy, !self.isLocked, !self.closing,
+                let current = self.pending.first, current.id == id, current.expires > Date()
+            else { return }
+            self.pendingTargetRead = nil
+            self.selectCandidate(current)
+            self.offerDestination(current)
+        }
+        pendingTargetRead = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: work)
+    }
+
     private func offerDestination(_ draft: Draft, hint: String? = nil) {
+        if let terminalCandidate {
+            overlay.prompt(
+                draft, app: terminalCandidate.appName,
+                hint:
+                    "Eine Zeile über die Zwischenablage einsetzen. Prüfe den Text vor dem Ausführen. Whisperless drückt keine Eingabetaste."
+            )
+            return
+        }
         let needsAccess = !isolated && currentCandidate == nil && draft.message.isEmpty && !MacTextTarget.trusted
         let missing =
             draft.sample
@@ -151,7 +197,26 @@ extension AppModel {
             : "Kopiere den Text oder erlaube „Text einfügen“ unter „Berechtigungen“."
         overlay.prompt(
             draft, app: currentCandidate?.appName,
-            hint: needsAccess ? missing : hint)
+            hint: needsAccess ? missing : hint ?? missingFieldHint(draft))
+    }
+
+    private func missingFieldHint(_ draft: Draft) -> String? {
+        guard !isolated, currentCandidate == nil, !draft.unconfirmed, draft.message.isEmpty,
+            let app = NSWorkspace.shared.frontmostApplication, let bundle = app.bundleIdentifier
+        else { return nil }
+        if TargetPolicy.chatApp(bundle) {
+            let name = app.localizedName ?? "Die Chat-App"
+            return draft.sample
+                ? "\(name) ist aktiv. Klicke in ein leeres Nachrichtenfeld und bestätige den Test hier."
+                : "\(name) ist aktiv. Klicke ins Nachrichtenfeld und bestätige hier."
+        }
+        guard TerminalTarget.supports(bundle) else { return nil }
+        if draft.sample { return "Wähle für den Test ein leeres Textfeld außerhalb des Terminals." }
+        if !TerminalTarget.allows(draft.text) {
+            return
+                "Ins Terminal lässt sich nur eine kurze Zeile ohne Steuerzeichen einsetzen. Wähle ein anderes Textfeld."
+        }
+        return "Die Terminaleingabe ist nicht verfügbar. Wähle ein anderes Textfeld oder kopiere den Text."
     }
 
     // A late write failure may arrive after the previous timer fired while busy.
@@ -193,7 +258,8 @@ extension AppModel {
     ) {
         guard !busy, !isLocked, !closing else { return }
         do {
-            try target.insert(text, confirmed: confirmed) { read in
+            let paste = allowsChatPaste(in: target.bundleID)
+            try target.insert(text, confirmed: confirmed, allowMenuPaste: paste) { read in
                 self.checkChatWrite(read, completion: completion)
             }
             if insertionCheck == nil { completion(nil) }
@@ -215,7 +281,7 @@ extension AppModel {
                 }
             }
             self?.insertionCheck = nil
-            completion("ChatGPT hat das Einfügen nicht bestätigt. Sieh kurz nach, bevor du den Text erneut einfügst.")
+            completion("Einfügen nicht bestätigt. Prüfe das Feld, bevor du den Text erneut einfügst.")
         }
     }
 
@@ -264,8 +330,27 @@ extension AppModel {
                 forgetDraft(draft.id)
                 return
             }
+            if let terminal = terminalCandidate {
+                terminalCandidate = nil
+                guard !isolated, !draft.sample, !draft.unconfirmed, !privateMode, prefs.chatMenuPaste,
+                    let bundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
+                    !prefs.excludes(bundle), TerminalTarget.allows(draft.text), terminal.isCurrent()
+                else {
+                    offerDestination(draft, hint: "Das Ziel hat sich geändert.")
+                    return
+                }
+                do {
+                    try terminal.insert(draft.text)
+                    forgetDraft(draft.id)
+                } catch {
+                    if terminal.attempted { pending[0].unconfirmed = true }
+                    offerDestination(pending[0], hint: error.localizedDescription)
+                    scheduleCollapse(draft.id)
+                }
+                return
+            }
             guard let target = currentCandidate, target.isCurrent() else {
-                currentCandidate = isolated ? nil : draft.candidate()
+                selectCandidate(draft)
                 offerDestination(draft, hint: draft.sample ? nil : "Das Ziel hat sich geändert.")
                 return
             }

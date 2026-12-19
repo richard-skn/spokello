@@ -37,9 +37,8 @@ private struct NoteBrowser: View {
                     Divider()
                     editor.frame(maxWidth: .infinity)
                 }
-                .background(Color.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.edge))
+                .clipShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
+                .panelSurface()
             }
         }
         .padding(.horizontal, 28).padding(.top, 7).padding(.bottom, 28)
@@ -198,7 +197,7 @@ private struct NoteBrowser: View {
                         Button("Alle anzeigen") {
                             query = ""
                             scope = nil
-                        }.buttonStyle(.link)
+                        }.buttonStyle(TextAction())
                     } else {
                         Text("Deine erste Notiz erscheint hier, sobald du schreibst.")
                             .font(.callout).fixedSize(horizontal: false, vertical: true)
@@ -239,7 +238,7 @@ private struct NoteBrowser: View {
                 .contentShape(Rectangle()).tag(item.id)
             }
             if more {
-                Button("Weitere laden") { refresh(extend: true) }.buttonStyle(.link)
+                Button("Weitere laden") { refresh(extend: true) }.buttonStyle(TextAction())
             }
         }
         .listStyle(.inset).scrollContentBackground(.hidden)

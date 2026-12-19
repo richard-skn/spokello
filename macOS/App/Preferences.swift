@@ -6,7 +6,6 @@ enum SectionID: String, CaseIterable, Identifiable {
     case history = "Verlauf"
     case notes = "Notizen"
     case knowledge = "Wörterbuch"
-    case practice = "Probediktat"
     case shortcuts = "Tastenkürzel"
     case audio = "Audio & Sprache"
     case account = "OpenAI"
@@ -20,7 +19,6 @@ enum SectionID: String, CaseIterable, Identifiable {
         case .history: "clock.arrow.circlepath"
         case .notes: "note.text"
         case .knowledge: "book.closed"
-        case .practice: "waveform"
         case .shortcuts: "keyboard"
         case .audio: "mic"
         case .account: "key.horizontal"
@@ -89,9 +87,9 @@ struct Shortcut: Codable, Identifiable {
     }
     var detail: String {
         switch id {
-        case 0: "Dein Wortlaut, auch bei Selbstkorrekturen."
-        case 1: "Versprecher bereinigen und Sätze glätten."
-        case 2: "Aus deiner Idee einen klaren Auftrag machen."
+        case 0: "Dein Wortlaut ohne zweite KI-Anfrage."
+        case 1: "Entfernt Füllwörter, setzt Absätze und Listen."
+        case 2: "Formuliert den Auftrag und ordnet die Anforderungen."
         default: "Direkt im persönlichen Eingang sichern."
         }
     }
@@ -170,6 +168,12 @@ struct Preferences: Codable {
     }
     var batchModel = "gpt-transcribe"
     var textModel = "gpt-6-luna"
+    // Optional backing value keeps existing preferences decodable on update.
+    private var menuPasteEnabled: Bool?
+    var chatMenuPaste: Bool {
+        get { menuPasteEnabled ?? true }
+        set { menuPasteEnabled = newValue }
+    }
     var useContext = false
     var useDictionary = true
     var excluded: [String] = []

@@ -12,6 +12,7 @@ private final class FirstClick<Content: View>: NSHostingView<Content> {
 
 enum OverlayDestination {
     case application(icon: NSImage, name: String, window: CGRect? = nil)
+    case frontmost(icon: NSImage, name: String)
     case note, undetermined, probe
 
     // AX measures down from the top of the primary screen, AppKit up from its bottom.
@@ -46,6 +47,7 @@ enum OverlayDestination {
         }
         switch self {
         case .application(let icon, let name, _): return (icon, "Ziel \(name)")
+        case .frontmost(let icon, let name): return (icon, "\(name), Zielfeld offen")
         case .note: return (symbol("note.text"), "Ziel Notiz")
         case .undetermined: return (symbol("questionmark.circle.fill"), "Ziel offen")
         case .probe: return (NSApp.applicationIconImage, "Probediktat in Whisperless")
@@ -59,6 +61,7 @@ final class VoiceBars: NSView {
     private var phase: CGFloat = 0
     private var working = false
     private var icon: NSImage?
+    private var fieldUncertain = false
     private var pulse: Timer?
     override var isOpaque: Bool { false }
 
@@ -67,8 +70,13 @@ final class VoiceBars: NSView {
         self.working = working
         phase = 0
         meter = 0
+        retarget(destination, preview: preview)
+    }
+
+    func retarget(_ destination: OverlayDestination, preview: Bool = false) {
         let target = destination.display
         icon = target.icon
+        if case .frontmost = destination { fieldUncertain = true } else { fieldUncertain = false }
         let state = working ? "Verarbeitung" : "Aufnahme"
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
@@ -150,23 +158,35 @@ final class VoiceBars: NSView {
             ink.setFill()
             bar.fill()
         }
-        let nudge = progress < 1 ? 2 * exp(-pow((progress - 0.72) / 0.09, 2)) : 0
+        let nudge = progress < 1 && !fieldUncertain ? 2 * exp(-pow((progress - 0.72) / 0.09, 2)) : 0
         let x = bounds.midX + 29 + nudge
         let y = bounds.midY
-        let arrow = NSBezierPath()
-        arrow.move(to: .init(x: x, y: y + 4.5))
-        arrow.line(to: .init(x: x + 4.5, y: y))
-        arrow.line(to: .init(x: x, y: y - 4.5))
-        arrow.lineCapStyle = .round
-        arrow.lineJoinStyle = .round
-        arrow.lineWidth = strong ? 4.5 : 3.5
+        let marker = NSBezierPath()
+        if fieldUncertain {
+            marker.move(to: .init(x: x - 1, y: y + 3))
+            marker.curve(
+                to: .init(x: x + 5, y: y + 3),
+                controlPoint1: .init(x: x - 1, y: y + 6.5), controlPoint2: .init(x: x + 5, y: y + 7))
+            marker.curve(
+                to: .init(x: x + 2, y: y - 1.6),
+                controlPoint1: .init(x: x + 5, y: y + 0.6), controlPoint2: .init(x: x + 2, y: y + 0.6))
+            marker.move(to: .init(x: x + 2, y: y - 5))
+            marker.line(to: .init(x: x + 2, y: y - 5.2))
+        } else {
+            marker.move(to: .init(x: x, y: y + 4.5))
+            marker.line(to: .init(x: x + 4.5, y: y))
+            marker.line(to: .init(x: x, y: y - 4.5))
+        }
+        marker.lineCapStyle = .round
+        marker.lineJoinStyle = .round
+        marker.lineWidth = strong ? 4.5 : 3.5
         rim.setStroke()
-        arrow.stroke()
-        arrow.lineWidth = strong ? 2.5 : 2
+        marker.stroke()
+        marker.lineWidth = strong ? 2.5 : 2
         ink.setStroke()
-        arrow.stroke()
+        marker.stroke()
         if let icon {
-            let lift = progress < 1 ? 1.5 * exp(-pow((progress - 0.83) / 0.08, 2)) : 0
+            let lift = progress < 1 && !fieldUncertain ? 1.5 * exp(-pow((progress - 0.83) / 0.08, 2)) : 0
             let rect = NSRect(x: bounds.midX + 38, y: y - 16, width: 32, height: 32)
                 .insetBy(dx: -lift, dy: -lift)
             icon.draw(in: rect)
@@ -227,6 +247,11 @@ final class OverlayController {
         show(bars, size: VoiceBars.size, interactive: false, destination: destination)
     }
     func level(_ value: Float) { bars.amplitude(value) }
+    func retarget(_ destination: OverlayDestination) {
+        guard enabled, panel.contentView === bars else { return }
+        bars.retarget(destination)
+        show(bars, size: VoiceBars.size, interactive: false, destination: destination)
+    }
     func process(destination: OverlayDestination = .undetermined) {
         guard enabled else { return }
         bars.process(destination: destination)
@@ -344,24 +369,22 @@ struct PromptPanel: View {
                 }
                 .buttonStyle(.plain).help("In die Menüleiste legen").accessibilityLabel("In die Menüleiste legen")
             }
-            Text(
-                sample ? "Einfügen testen" : needsReview ? "Prüfe dein Diktat" : "Wo möchtest du das Diktat einfügen?"
-            )
-            .font(.system(size: 17, weight: .semibold))
+            Text(title).font(.system(size: 17, weight: .semibold))
+                .lineLimit(2).truncationMode(.middle)
             Text(instructions)
                 .foregroundStyle(Color.supportingText).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 9) {
                 Button("Verwerfen") { action(.discard) }.buttonStyle(.plain).foregroundStyle(Color.supportingText)
                 Spacer(minLength: 0)
                 if sample {
-                    Button("Testtext einfügen") { action(.insert) }.buttonStyle(.borderedProminent).disabled(
+                    Button("Testtext einfügen") { action(.insert) }.buttonStyle(PrimaryButton()).disabled(
                         app == nil)
                 } else if needsReview {
-                    Button("Text prüfen") { action(.review) }.buttonStyle(.borderedProminent)
+                    Button("Text prüfen") { action(.review) }.buttonStyle(PrimaryButton())
                 } else {
                     Button("Kopieren") { action(.copy) }
                     if allowsNote { Button("Als Notiz") { action(.saveNote) } }
-                    Button("Hier einfügen") { action(.insert) }.buttonStyle(.borderedProminent).disabled(app == nil)
+                    Button("Hier einfügen") { action(.insert) }.buttonStyle(PrimaryButton()).disabled(app == nil)
                 }
             }.controlSize(.regular).padding(.top, 3)
         }
@@ -370,18 +393,23 @@ struct PromptPanel: View {
         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(.primary.opacity(0.08)))
     }
 
+    private var title: String {
+        if sample { return "Einfügen testen" }
+        if needsReview { return "Prüfe dein Diktat" }
+        if let app { return "In \(app) einfügen?" }
+        return "Wo möchtest du das Diktat einfügen?"
+    }
+
     private var instructions: String {
-        if !hint.isEmpty {
-            guard !needsReview, let app else { return hint }
-            return "\(hint) Ausgewähltes Feld in \(app)."
-        }
+        if !hint.isEmpty { return hint }
         if sample {
             return app.map {
                 "„Whisperless-Test“ in das leere Feld in \($0) einfügen? Die Nachricht bleibt ungesendet."
             }
                 ?? "Klicke in ein leeres Textfeld, zum Beispiel in ChatGPT. Bestätige den Test anschließend hier."
         }
-        return app.map { "Ausgewähltes Feld in \($0)" }
-            ?? "Klicke in das gewünschte Textfeld und bestätige hier."
+        return app == nil
+            ? "Klicke in das gewünschte Textfeld und bestätige hier."
+            : "Der Text wird an der ausgewählten Stelle eingefügt und bleibt als Entwurf stehen."
     }
 }

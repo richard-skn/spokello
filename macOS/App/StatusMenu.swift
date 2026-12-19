@@ -53,7 +53,7 @@ extension MacDelegate {
             }
             menu.addItem(.separator())
             add(menu, "newNote", "Neue Notiz", "square.and.pencil")
-            add(menu, "practice", "Probediktat", "waveform")
+            add(menu, "practice", "Mikrofon testen", "mic")
             add(
                 menu, "insertTest", "Einfügen testen …", "text.cursor",
                 enabled: model.canStartInsertionTest,
@@ -189,7 +189,7 @@ extension MacDelegate {
             else { return }
             model.showApp()
         case "status.newNote": newNote()
-        case "status.practice": model.navigate(.practice)
+        case "status.practice": model.navigate(.audio)
         case "status.insertTest": model.startInsertionTest()
         case "status.confirmTest":
             guard model.granted, model.pending.first?.sample == true,

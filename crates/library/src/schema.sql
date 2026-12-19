@@ -1,5 +1,5 @@
 PRAGMA application_id = 1464619842;
-PRAGMA user_version = 3;
+PRAGMA user_version = 4;
 
 CREATE TABLE settings (
     singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
@@ -82,9 +82,15 @@ CREATE TABLE knowledge (
     blocked INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
-    last_used_at INTEGER
+    last_used_at INTEGER,
+    alias TEXT NOT NULL DEFAULT '',
+    alias_key TEXT CHECK (
+        (alias='' AND alias_key IS NULL) OR
+        (alias<>'' AND alias_key IS NOT NULL AND origin='manual' AND NOT blocked)
+    )
 ) STRICT;
 CREATE UNIQUE INDEX term_in_project ON knowledge(coalesce(project_id,''),term_key);
+CREATE UNIQUE INDEX alias_in_project ON knowledge(alias_key,coalesce(project_id,'')) WHERE alias_key IS NOT NULL;
 CREATE INDEX knowledge_by_project ON knowledge(project_id, term_key);
 CREATE INDEX knowledge_by_term ON knowledge(term_key, project_id);
 

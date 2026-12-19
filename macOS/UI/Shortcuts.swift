@@ -101,12 +101,12 @@ struct PracticeStrip: View {
                 ) {
                     ZStack {
                         RoundedRectangle(cornerRadius: 15, style: .continuous)
-                            .fill(model.practiceActive ? Color.whisper : Color.surface)
+                            .fill(model.practiceActive ? Color.whisperAction : Color.surface)
                             .shadow(color: .black.opacity(0.06), radius: 2, y: 1)
                             .overlay(
                                 RoundedRectangle(cornerRadius: 15, style: .continuous).stroke(.primary.opacity(0.07)))
                         SoundSymbol().frame(width: 33, height: 28)
-                            .foregroundStyle(model.practiceActive ? Color.white : Color.whisper)
+                            .foregroundStyle(model.practiceActive ? Color.actionLabel : Color.whisper)
                     }
                     .frame(width: 64, height: 59)
                     .scaleEffect(model.practiceActive && !reduce ? 0.94 : 1)

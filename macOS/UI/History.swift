@@ -167,6 +167,9 @@ struct HistoryView: View {
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
                         .background(Color.quiet, in: RoundedRectangle(cornerRadius: 9))
                 }
+                if !item.text.isEmpty && value.string("rawText") == item.text && mode?.mode != "raw" {
+                    HelpLine("Der Text entspricht der ursprünglichen Erkennung.", icon: "equal")
+                }
                 Text(
                     [value.string("model"), item.projectID.map { model.project($0) } ?? "", durationText(seconds)]
                         .filter { !$0.isEmpty }.joined(separator: "  ·  ")

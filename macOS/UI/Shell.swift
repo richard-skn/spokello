@@ -82,7 +82,6 @@ struct RootView: View {
         case .shortcuts: ShortcutSettings()
         case .audio: AudioSettings()
         case .account: AccountPage()
-        case .practice: ProbePage()
         case .permissions: PermissionsPage()
         case .privacy: PrivacyPage()
         case .general: GeneralPage()
@@ -100,7 +99,7 @@ private struct Sidebar: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 3) {
                     ForEach(SectionID.allCases) { item in
-                        if item == .practice {
+                        if item == .shortcuts {
                             Text("Einstellungen").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(
                                 Color.supportingText
                             )
@@ -126,7 +125,7 @@ private struct Sidebar: View {
                 } else if model.privateMode {
                     model.navigate(.privacy)
                 } else {
-                    model.navigate(.practice)
+                    model.navigate(.audio)
                 }
             } label: {
                 HStack(spacing: 10) {
@@ -177,7 +176,7 @@ private struct Sidebar: View {
                     }
                     .accessibilityHidden(true)
                 Text(item.rawValue).font(.system(size: 13.5, weight: selected ? .semibold : .regular))
-                    .foregroundStyle(selected ? Color.whisper : .primary).lineLimit(1)
+                    .foregroundStyle(.primary).lineLimit(1)
                 Spacer(minLength: 0)
                 if item == .knowledge && !model.suggestions.isEmpty {
                     Text("\(model.suggestions.count)").font(.caption.weight(.medium)).foregroundStyle(.secondary)
@@ -187,8 +186,8 @@ private struct Sidebar: View {
                 }
             }.padding(.horizontal, 11).frame(height: 34)
                 .background(
-                    selected ? Color.whisper.opacity(0.12) : hover == item ? Color.quiet : .clear,
-                    in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    selected ? Color.primary.opacity(0.085) : hover == item ? Color.quiet : .clear,
+                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
                 ).contentShape(Rectangle())
         }.buttonStyle(.plain)
             .accessibilityLabel(spokenLabel(item))

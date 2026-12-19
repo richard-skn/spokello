@@ -30,7 +30,6 @@ struct PracticeKeyboard: View {
 private struct PracticeKey: View {
     let symbol: String
     let pressed: Bool
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduced
 
     private var modifier: String? {
@@ -39,12 +38,7 @@ private struct PracticeKey: View {
 
     var body: some View {
         let tile = RoundedRectangle(cornerRadius: 17, style: .continuous)
-        let light = scheme == .light
         let depth: CGFloat = reduced ? 4 : (pressed ? 1 : 6)
-        let colors =
-            pressed
-            ? [Color.whisperAction, Color(red: 0.13, green: 0.28, blue: 0.57)]
-            : [Color(white: light ? 1 : 0.27), Color(white: light ? 0.977 : 0.215)]
         ZStack {
             if let modifier {
                 VStack(alignment: .trailing, spacing: 0) {
@@ -59,16 +53,13 @@ private struct PracticeKey: View {
             }
         }
         .frame(width: modifier == nil ? 79 : 91, height: 76)
-        .foregroundStyle(pressed ? Color.white : Color.primary)
-        .background(LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom), in: tile)
-        .overlay(tile.strokeBorder(.white.opacity(light ? 0.76 : 0.14), lineWidth: 1))
-        .overlay(tile.stroke(Color.black.opacity(light ? 0.095 : 0.6), lineWidth: 0.75))
+        .foregroundStyle(pressed ? Color.actionLabel : Color.primary)
+        .background(pressed ? Color.whisperAction : Color.surface, in: tile)
+        .overlay(tile.strokeBorder(pressed ? Color.whisper : Color.edge))
         .background {
-            tile.fill(pressed ? Color(red: 0.1, green: 0.21, blue: 0.41) : Color(white: light ? 0.82 : 0.11))
-                .overlay(tile.stroke(Color.black.opacity(0.16), lineWidth: 0.75))
+            tile.fill(Color.edge)
                 .offset(y: depth)
-                .shadow(color: .black.opacity(light ? 0.10 : 0.28), radius: 3, y: 2)
-                .shadow(color: .black.opacity(light ? 0.06 : 0.25), radius: 12, y: 6)
+                .shadow(color: .black.opacity(0.1), radius: 4, y: 3)
         }
         .offset(y: 4 - depth)
         .animation(reduced ? nil : .easeOut(duration: 0.11), value: pressed)
@@ -94,14 +85,14 @@ struct SetupArtwork: View {
     private func symbol(_ name: String, badge: String) -> some View {
         let plate = RoundedRectangle(cornerRadius: 22, style: .continuous)
         return Image(systemName: name).font(.system(size: 37, weight: .medium))
-            .foregroundStyle(Color.whisper.gradient)
+            .foregroundStyle(Color.primary)
             .frame(width: 80, height: 80)
-            .background(Color.surface.gradient, in: plate)
+            .background(Color.surface, in: plate)
             .overlay(plate.strokeBorder(Color.edge))
             .shadow(color: .black.opacity(0.09), radius: 7, y: 4)
             .overlay(alignment: .bottomTrailing) {
-                Image(systemName: badge).font(.system(size: 16, weight: .bold)).foregroundStyle(.white)
-                    .frame(width: 34, height: 34).background(Color.whisperAction.gradient, in: Circle())
+                Image(systemName: badge).font(.system(size: 16, weight: .bold)).foregroundStyle(Color.actionLabel)
+                    .frame(width: 34, height: 34).background(Color.whisperAction, in: Circle())
                     .overlay(Circle().strokeBorder(Color.page, lineWidth: 2))
                     .offset(x: 8, y: 6)
             }
@@ -111,7 +102,7 @@ struct SetupArtwork: View {
         VStack(spacing: 7) {
             HStack(spacing: 17) {
                 Image(systemName: "battery.100percent")
-                SoundSymbol().fill(Color.white).frame(width: 24, height: 20)
+                SoundSymbol().fill(Color.actionLabel).frame(width: 24, height: 20)
                     .padding(.horizontal, 8).frame(height: 31)
                     .background(Color.whisperAction, in: RoundedRectangle(cornerRadius: 7))
                 Image(systemName: "wifi")

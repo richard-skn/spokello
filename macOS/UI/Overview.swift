@@ -20,9 +20,9 @@ struct Overview: View {
             HStack {
                 PageTitle("Übersicht")
                 Button {
-                    model.navigate(.practice)
+                    model.navigate(.audio)
                 } label: {
-                    Label("Probediktat", systemImage: "waveform")
+                    Label("Mikrofon testen", systemImage: "mic")
                 }
                 .controlSize(.large).fixedSize()
             }
@@ -59,7 +59,7 @@ struct Overview: View {
                 HStack {
                     Text("Deine Kürzel").font(.system(size: 15, weight: .semibold)).accessibilityAddTraits(.isHeader)
                     Spacer()
-                    Button("Anpassen") { model.navigate(.shortcuts) }.buttonStyle(.link)
+                    Button("Anpassen") { model.navigate(.shortcuts) }.buttonStyle(TextAction())
                 }
                 PanelGroup {
                     let enabled = model.prefs.shortcuts.filter(\.enabled)
@@ -76,7 +76,11 @@ struct Overview: View {
                             HStack(spacing: 12) {
                                 Image(systemName: key.icon).font(.system(size: 15, weight: .medium)).frame(width: 23)
                                     .foregroundStyle(Color.whisper)
-                                Text(key.name).font(.system(size: 13, weight: .medium))
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(key.name).font(.system(size: 13, weight: .medium))
+                                    Text(key.detail).font(.system(size: 12)).foregroundStyle(Color.supportingText)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
                                 Spacer()
                                 Text((key.customStyle ?? model.prefs.style).name).foregroundStyle(.secondary).font(
                                     .callout)
@@ -91,7 +95,7 @@ struct Overview: View {
                     HStack {
                         Text("Zuletzt diktiert").font(.system(size: 15, weight: .semibold))
                         Spacer()
-                        Button("Zum Verlauf") { model.navigate(.history) }.buttonStyle(.link)
+                        Button("Zum Verlauf") { model.navigate(.history) }.buttonStyle(TextAction())
                     }
                     PanelGroup {
                         ForEach(model.latest) { entry in
@@ -154,7 +158,7 @@ private struct StatsPanel: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(countText(numbers.int("words")))
                             .font(.system(size: 45, weight: .bold, design: .rounded)).tracking(-1.4)
-                            .lineLimit(1).minimumScaleFactor(0.52).monospacedDigit().foregroundStyle(Color.whisper)
+                            .lineLimit(1).minimumScaleFactor(0.52).monospacedDigit().foregroundStyle(Color.primary)
                         Text("Wörter diktiert").font(.system(size: 14, weight: .semibold))
                     }.accessibilityElement(children: .combine)
                 }.frame(maxWidth: .infinity, alignment: .leading)
@@ -166,7 +170,7 @@ private struct StatsPanel: View {
                             VStack(spacing: 9) {
                                 ZStack(alignment: .bottom) {
                                     Capsule().fill(Color.quiet)
-                                    Capsule().fill(index == 6 ? Color.whisper : Color.whisper.opacity(0.57))
+                                    Capsule().fill(index == 6 ? Color.whisper : Color.primary.opacity(0.46))
                                         .frame(
                                             height: item.words == 0
                                                 ? 0 : max(5, CGFloat(item.words) / CGFloat(most) * 60))
