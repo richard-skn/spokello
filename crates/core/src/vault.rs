@@ -1,0 +1,98 @@
+//! The access token never crosses back to the UI. Both OS stores share validation.
+use zeroize::Zeroizing;
+
+#[cfg(target_os = "linux")]
+use crate::vault_linux as backend;
+#[cfg(target_os = "macos")]
+use macos as backend;
+
+pub(super) const MAX_KEY_BYTES: usize = 512;
+
+#[cfg(target_os = "macos")]
+mod macos {
+    use security_framework::{
+        base::Error,
+        passwords::{self, PasswordOptions},
+    };
+    use zeroize::Zeroizing;
+
+    pub(super) const SERVICE: &str = "app.whisperless.macos.openai";
+    const ACCOUNT: &str = "OpenAI";
+    const NOT_FOUND: i32 = -25300;
+
+    fn query(service: &str) -> PasswordOptions {
+        // A local login keychain item also works for the ad-hoc signed development build.
+        let mut options = PasswordOptions::new_generic_password(service, ACCOUNT);
+        options.set_access_synchronized(Some(false));
+        options
+    }
+
+    fn explain(err: Error) -> String {
+        match err.code() {
+            NOT_FOUND => {
+                "Bitte zuerst unter OpenAI einen eigenen API-Schlüssel hinterlegen.".into()
+            }
+            -128 | -25293 | -25308 => {
+                "Kein Zugriff auf den Schlüsselbund. Entsperre ihn und erlaube Whisperless den Zugriff.".into()
+            }
+            _ => format!(
+                "Der Schlüsselbund ist nicht verfügbar (macOS {}).",
+                err.code()
+            ),
+        }
+    }
+
+    pub(super) fn get(service: &str) -> Result<Option<Zeroizing<Vec<u8>>>, String> {
+        match passwords::generic_password(query(service)) {
+            Ok(bytes) => Ok(Some(Zeroizing::new(bytes))),
+            Err(err) if err.code() == NOT_FOUND => Ok(None),
+            Err(err) => Err(explain(err)),
+        }
+    }
+
+    pub(super) fn save(service: &str, key: &[u8]) -> Result<(), String> {
+        passwords::set_generic_password_options(key, query(service)).map_err(explain)
+    }
+
+    pub(super) fn erase(service: &str) -> Result<(), String> {
+        match passwords::delete_generic_password_options(query(service)) {
+            Err(e) if e.code() != NOT_FOUND => Err(explain(e)),
+            _ => Ok(()),
+        }
+    }
+}
+
+fn valid(key: &[u8]) -> bool {
+    (16..=MAX_KEY_BYTES).contains(&key.len()) && key.iter().all(u8::is_ascii_graphic)
+}
+
+fn read() -> Result<Option<Zeroizing<Vec<u8>>>, String> {
+    let entry = backend::get(backend::SERVICE)?;
+    if entry.as_deref().is_some_and(|key| !valid(key)) {
+        return Err("Der gespeicherte Schlüssel ist ungültig. Bitte ersetze ihn.".into());
+    }
+    Ok(entry)
+}
+
+pub fn exists() -> Result<bool, String> {
+    Ok(read()?.is_some())
+}
+
+pub fn with_key<T>(job: impl FnOnce(&str) -> Result<T, String>) -> Result<T, String> {
+    let token =
+        read()?.ok_or("Hinterlege deinen OpenAI-Schlüssel oder entsperre den Schlüsselbund.")?;
+    job(std::str::from_utf8(&token).map_err(|_| "Der Schlüsselbundeintrag ist ungültig.")?)
+}
+
+pub fn replace(key: &str, validate: impl FnOnce(&str) -> Result<(), String>) -> Result<(), String> {
+    let key = key.trim();
+    if !valid(key.as_bytes()) {
+        return Err("Der Schlüssel ist unvollständig oder enthält Leerzeichen.".into());
+    }
+    validate(key)?;
+    backend::save(backend::SERVICE, key.as_bytes())
+}
+
+pub fn remove() -> Result<(), String> {
+    backend::erase(backend::SERVICE)
+}

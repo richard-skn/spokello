@@ -1,0 +1,418 @@
+//! Local storage for Whisperless. This crate never opens a network connection.
+mod dictation;
+mod knowledge;
+mod notes;
+
+use rusqlite::functions::FunctionFlags;
+use rusqlite::{Connection, OpenFlags, OptionalExtension, Params, Row, TransactionBehavior};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::fs::{self, DirBuilder, OpenOptions};
+use std::os::unix::fs::{DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::path::Path;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use unicode_normalization::UnicodeNormalization;
+
+/// All SQL and validation errors cross the application boundary as fixed text.
+#[derive(Debug)]
+struct Error(&'static str);
+type DbResult<T> = Result<T, Error>;
+
+impl From<rusqlite::Error> for Error {
+    fn from(_: rusqlite::Error) -> Self {
+        Self("Lokale Daten konnten nicht verarbeitet werden. Speicherplatz und Zugriff prüfen.")
+    }
+}
+impl From<std::io::Error> for Error {
+    fn from(_: std::io::Error) -> Self {
+        Self("Die lokale Datenbank ist nicht sicher zugänglich.")
+    }
+}
+impl From<serde_json::Error> for Error {
+    fn from(_: serde_json::Error) -> Self {
+        INVALID
+    }
+}
+
+const INVALID: Error = Error("Ungültige oder unvollständige Eingabe.");
+const MISSING: Error = Error("Der Eintrag ist nicht mehr vorhanden.");
+const FILE_ERROR: Error = Error("Bitte einen privaten, beschreibbaren Speicherort wählen.");
+const MAX_TEXT: usize = 512 * 1024;
+const DB_ID: i64 = 1464619842;
+const DAY: i64 = 86400;
+
+fn public<T>(result: DbResult<T>) -> Result<T, String> {
+    result.map_err(|e| e.0.to_owned())
+}
+
+fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64
+}
+
+fn normalized(s: &str) -> String {
+    s.trim().nfc().collect::<String>().to_lowercase()
+}
+
+// Secondary safeguard for common credential formats, including accidental pastes.
+fn sensitive(s: &str) -> bool {
+    s.contains("PRIVATE KEY-----")
+        || s.split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_')))
+            .any(|part| {
+                (part.starts_with("sk-")
+                    || part.starts_with("ghp_")
+                    || part.starts_with("github_pat_"))
+                    && part.len() >= 20
+            })
+}
+
+fn checked(s: &str, max: usize) -> DbResult<&str> {
+    if s.len() > max || s.contains('\0') {
+        return Err(INVALID);
+    }
+    if sensitive(s) {
+        return Err(Error(
+            "Mögliche Zugangsdaten erkannt. Der Inhalt wird nicht gespeichert.",
+        ));
+    }
+    Ok(s)
+}
+
+fn optional<'a>(v: &'a Value, key: &str, max: usize) -> DbResult<Option<&'a str>> {
+    match &v[key] {
+        Value::Null => Ok(None),
+        Value::String(s) => Ok(Some(checked(s, max)?)),
+        _ => Err(INVALID),
+    }
+}
+
+fn required<'a>(v: &'a Value, key: &str, max: usize) -> DbResult<&'a str> {
+    optional(v, key, max)?
+        .filter(|s| !s.trim().is_empty())
+        .ok_or(INVALID)
+}
+
+fn identifier<'a>(v: &'a Value, key: &str) -> DbResult<Option<&'a str>> {
+    let id = optional(v, key, 128)?;
+    if id.is_some_and(|s| {
+        s.is_empty()
+            || !s
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_.:".contains(&b))
+    }) {
+        return Err(INVALID);
+    }
+    Ok(id)
+}
+
+fn id(v: &Value) -> DbResult<&str> {
+    identifier(v, "id")?.ok_or(INVALID)
+}
+
+fn flag(v: &Value, key: &str, default: bool) -> DbResult<bool> {
+    match v.get(key) {
+        Some(Value::Bool(b)) => Ok(*b),
+        None | Some(Value::Null) => Ok(default),
+        _ => Err(INVALID),
+    }
+}
+
+fn number(v: &Value, key: &str, default: i64, min: i64, max: i64) -> DbResult<i64> {
+    let n = match v.get(key) {
+        None | Some(Value::Null) => default,
+        Some(x) => x.as_i64().ok_or(INVALID)?,
+    };
+    if !(min..=max).contains(&n) {
+        return Err(INVALID);
+    }
+    Ok(n)
+}
+
+fn page(v: &Value) -> DbResult<(i64, i64)> {
+    Ok((
+        number(v, "limit", 100, 1, 500)?,
+        number(v, "offset", 0, 0, i32::MAX.into())?,
+    ))
+}
+
+// A missing project filter means all. Explicit null selects unassigned entries.
+fn project_filter(v: &Value) -> DbResult<Option<&str>> {
+    if v.get("projectId").is_none() {
+        return Ok(None);
+    }
+    Ok(Some(identifier(v, "projectId")?.unwrap_or("")))
+}
+
+fn project<'a>(db: &Connection, v: &'a Value) -> DbResult<Option<&'a str>> {
+    let project = identifier(v, "projectId")?;
+    if let Some(pid) = project
+        && !db
+            .prepare_cached("SELECT 1 FROM projects WHERE id=?1")?
+            .exists([pid])?
+    {
+        return Err(Error("Projekt nicht gefunden. Bitte erneut auswählen."));
+    }
+    Ok(project)
+}
+
+fn list(
+    db: &Connection,
+    sql: &str,
+    params: impl Params,
+    read: impl FnMut(&Row<'_>) -> rusqlite::Result<Value>,
+) -> DbResult<Value> {
+    let mut stmt = db.prepare_cached(sql)?;
+    let results = stmt
+        .query_map(params, read)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(Value::Array(results))
+}
+
+fn ok() -> Value {
+    json!({"ok":true})
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Settings {
+    history_days: i64,
+    audio_mode: String,
+    audio_days: i64,
+    learning: bool,
+    stats: bool,
+    typing_wpm: i64,
+    private_mode: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            history_days: 30,
+            audio_mode: "off".into(),
+            audio_days: 1,
+            learning: true,
+            stats: true,
+            typing_wpm: 45,
+            private_mode: false,
+        }
+    }
+}
+
+impl Settings {
+    fn validate(&self) -> DbResult<()> {
+        if !(-1..=36500).contains(&self.history_days)
+            || !(-1..=36500).contains(&self.audio_days)
+            || !(1..=500).contains(&self.typing_wpm)
+            || !matches!(self.audio_mode.as_str(), "off" | "failures" | "all")
+        {
+            return Err(INVALID);
+        }
+        Ok(())
+    }
+
+    fn read(db: &Connection) -> DbResult<Self> {
+        let value: Option<String> = db
+            .query_row("SELECT value FROM settings WHERE singleton=1", [], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        let settings: Self = match value {
+            Some(s) => serde_json::from_str(&s)?,
+            None => Self::default(),
+        };
+        settings.validate()?;
+        Ok(settings)
+    }
+
+    fn update(self, db: &Connection, patch: &Value, at: i64) -> DbResult<Value> {
+        let mut value = serde_json::to_value(self)?;
+        value
+            .as_object_mut()
+            .ok_or(INVALID)?
+            .extend(patch.as_object().ok_or(INVALID)?.clone());
+        let next: Self = serde_json::from_value(value.clone())?;
+        next.validate()?;
+        db.execute("INSERT INTO settings VALUES(1,?1) ON CONFLICT(singleton) DO UPDATE SET value=excluded.value",[value.to_string()])?;
+        dictation::purge(db, &next, at)?;
+        Ok(value)
+    }
+}
+
+/// One connection per app. Share it on the worker queue or behind a mutex.
+pub struct Library {
+    db: Connection,
+}
+
+impl Library {
+    pub fn open(path: &Path) -> Result<Self, String> {
+        public(Self::open_local(path))
+    }
+
+    fn open_local(path: &Path) -> DbResult<Self> {
+        let name = path.file_name().ok_or(FILE_ERROR)?;
+        if name == ":memory:" {
+            return Err(FILE_ERROR);
+        }
+        let parent = path
+            .parent()
+            .filter(|d| !d.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(parent)?;
+        if parent.is_symlink() {
+            return Err(FILE_ERROR);
+        }
+        let dir = parent.canonicalize()?;
+        let meta = dir.metadata()?;
+        // SAFETY: geteuid takes no parameters and returns the process's effective user ID.
+        let uid = unsafe { libc::geteuid() };
+        if meta.uid() != uid || meta.mode() & 0o022 != 0 {
+            return Err(FILE_ERROR);
+        }
+        let path = dir.join(name);
+        for suffix in ["", "-journal", "-wal", "-shm"] {
+            let mut file_name = path.as_os_str().to_owned();
+            file_name.push(suffix);
+            let file = match OpenOptions::new()
+                .read(true)
+                .write(true)
+                .mode(0o600)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+                .create(suffix.is_empty())
+                .open(&file_name)
+            {
+                Ok(file) => file,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound && !suffix.is_empty() => {
+                    continue;
+                }
+                Err(e) => return Err(e.into()),
+            };
+            let meta = file.metadata()?;
+            if !meta.is_file() || meta.nlink() != 1 || meta.uid() != uid {
+                return Err(FILE_ERROR);
+            }
+            if suffix.is_empty() && meta.len() != 0 {
+                // Check SQLite's file signature and application_id before touching permissions.
+                let mut header = [0; 72];
+                file.read_exact_at(&mut header, 0)?;
+                if &header[..16] != b"SQLite format 3\0"
+                    || header[68..72] != (DB_ID as u32).to_be_bytes()
+                {
+                    return Err(Error("Diese Datei ist keine Whisperless-Datenbank."));
+                }
+            }
+            if meta.mode() & 0o7777 != 0o600 {
+                file.set_permissions(fs::Permissions::from_mode(0o600))?;
+            }
+        }
+        let mut db = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_WRITE
+                | OpenFlags::SQLITE_OPEN_NOFOLLOW
+                | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        db.busy_timeout(Duration::from_secs(3))?;
+        db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY; PRAGMA secure_delete=ON;")?;
+        // Use the same Unicode normalization for term keys, explanations and transcripts.
+        db.create_scalar_function(
+            "wl_contains",
+            2,
+            FunctionFlags::SQLITE_UTF8
+                | FunctionFlags::SQLITE_DETERMINISTIC
+                | FunctionFlags::SQLITE_DIRECTONLY,
+            |args| {
+                let needle = args.get_raw(1).as_str()?;
+                Ok(args
+                    .get_raw(0)
+                    .as_str_or_null()?
+                    .is_some_and(|s| normalized(s).contains(needle)))
+            },
+        )?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let app: i64 = tx.query_row("PRAGMA application_id", [], |r| r.get(0))?;
+        let version: i64 = tx.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        match (app, version) {
+            (0, 0) if !tx.prepare("SELECT 1 FROM sqlite_schema")?.exists([])? => {
+                tx.execute_batch(include_str!("schema.sql"))?
+            }
+            // Previously stored entries have no trustworthy learning permission.
+            (DB_ID, 1) => tx.execute_batch(
+                "ALTER TABLE history ADD COLUMN learning_scope INTEGER NOT NULL DEFAULT 0;
+                CREATE INDEX IF NOT EXISTS history_without_text ON history(id) WHERE body IS NULL;
+                CREATE INDEX IF NOT EXISTS knowledge_by_term ON knowledge(term_key,project_id);
+                PRAGMA user_version=2;",
+            )?,
+            (DB_ID, 2 | 3) => (),
+            _ => {
+                return Err(Error(
+                    "Diese Datenbank ist unbekannt oder benötigt eine andere App-Version.",
+                ));
+            }
+        }
+        if app == DB_ID && version < 3 {
+            // A corrected revision can keep the same provenance as the original.
+            tx.execute_batch(
+                "DROP INDEX IF EXISTS note_per_dictation;
+                 CREATE INDEX IF NOT EXISTS notes_by_dictation ON notes(source_id) WHERE origin='dictation';
+                 PRAGMA user_version=3;",
+            )?;
+        }
+        dictation::purge(&tx, &Settings::read(&tx)?, now())?;
+        tx.commit()?;
+        Ok(Self { db })
+    }
+
+    fn with_data<T>(
+        &mut self,
+        work: impl FnOnce(&Connection, Settings, i64) -> DbResult<T>,
+    ) -> DbResult<T> {
+        let mut tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let settings = Settings::read(&tx)?;
+        let at = now();
+        dictation::purge(&tx, &settings, at)?;
+        // A failed read of expired audio must not roll back its scheduled deletion.
+        let action = tx.savepoint()?;
+        let result = work(&action, settings, at);
+        if result.is_ok() {
+            action.commit()?;
+        } else {
+            action.finish()?;
+        }
+        tx.commit()?;
+        result
+    }
+
+    pub fn call(&mut self, operation: &str, data: Value) -> Result<Value, String> {
+        if !data.is_object() && !data.is_null() {
+            return Err(INVALID.0.into());
+        }
+        public(self.with_data(|db, s, at| match operation {
+            "settings" => Ok(serde_json::to_value(s)?),
+            "setSettings" => s.update(db, &data, at),
+            "purge" => Ok(ok()),
+            "projects" | "saveProject" | "deleteProject" | "notes" | "note" | "saveNote"
+            | "deleteNote" => notes::call(db, operation, &data, at),
+            "history" | "deleteHistory" | "clearHistory" | "clearAudio" | "clearText" | "stats"
+            | "resetStats" => dictation::call(db, operation, &data, &s, at),
+            "knowledge" | "saveKnowledge" | "deleteKnowledge" | "blockKnowledge"
+            | "clearKnowledge" | "learnCorrection" | "context" | "suggestions" => {
+                knowledge::call(db, operation, &data, &s, at)
+            }
+            _ => Err(Error("Unbekannte Datenaktion.")),
+        }))
+    }
+
+    pub fn record(&mut self, data: Value, pcm: &[i16]) -> Result<Value, String> {
+        public(self.with_data(|db, s, at| dictation::record(db, &data, pcm, &s, at)))
+    }
+
+    pub fn audio(&mut self, id: &str) -> Result<Vec<i16>, String> {
+        public(self.with_data(|db, _, _| dictation::audio(db, id)))
+    }
+}

@@ -1,0 +1,216 @@
+import AppKit
+
+struct Draft: Identifiable {
+    let id = UUID()
+    var text: String
+    let raw: String
+    var message: String
+    let allowsNote: Bool
+    let recordID: String?
+    let project: String?
+    var expires: Date
+    // A fresh (possibly private) dictation also has a record ID, even without history.
+    var historyDate: Date?
+
+    func expiry(keepingDays days: Int) -> Date {
+        guard let historyDate, days >= 0 else { return expires }
+        if days == 0 { return .distantPast }
+        return min(expires, historyDate.addingTimeInterval(TimeInterval(days) * 86_400))
+    }
+}
+
+enum DraftAction { case discard, copy, insert, saveNote, collapse, review }
+
+extension AppModel {
+    func queueHistoryDraft(_ item: LocalItem) {
+        queueDraft(item.text, sourceID: item.id, project: item.projectID, historyDate: item.time)
+    }
+
+    func queueDraft(
+        _ text: String, raw: String = "", message: String = "", allowsNote: Bool = true,
+        sourceID: String? = nil, project: String? = nil, historyDate: Date? = nil
+    ) {
+        guard !text.isEmpty, !isLocked else { return }
+        var draft = Draft(
+            text: text, raw: raw, message: message, allowsNote: allowsNote, recordID: sourceID,
+            project: project, expires: Date().addingTimeInterval(TimeInterval(prefs.timeout)),
+            historyDate: historyDate)
+        draft.expires = draft.expiry(keepingDays: settings.int("historyDays"))
+        guard draft.expires > Date() else { return }
+        pending.insert(draft, at: 0)
+        scheduleExpiry(draft.id, at: draft.expires)
+        refreshMenu()
+        presentDraft()
+    }
+
+    private func scheduleExpiry(_ id: UUID, at date: Date) {
+        // Only the ID survives in the timer. A shorter deadline never extends the original one.
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, date.timeIntervalSinceNow)) { [weak self] in
+            self?.forgetDraft(id)
+        }
+    }
+
+    func limitHistoryDrafts(keepingDays days: Int) {
+        guard days >= 0 else { return }
+        for i in pending.indices.reversed() {
+            let draft = pending[i]
+            let expiry = draft.expiry(keepingDays: days)
+            guard expiry < draft.expires else { continue }
+            if expiry <= Date() {
+                forgetDraft(draft.id)
+                continue
+            }
+            pending[i].expires = expiry
+            if reviewDraft?.id == draft.id { reviewDraft?.expires = expiry }
+            if i == 0 && collapse != nil { offerDestination(pending[i]) }
+            scheduleExpiry(draft.id, at: expiry)
+        }
+    }
+
+    func forgetDraft(_ id: UUID) {
+        if pending.first?.id == id {
+            stopCandidate()
+            if !busy { overlay.hide() }
+        }
+        if reviewDraft?.id == id { reviewDraft = nil }
+        pending.removeAll { $0.id == id }
+        refreshMenu()
+    }
+
+    func stopCandidate() {
+        if let candidateMonitor {
+            NSEvent.removeMonitor(candidateMonitor)
+            self.candidateMonitor = nil
+        }
+        collapse?.cancel()
+        collapse = nil
+        currentCandidate = nil
+    }
+
+    func presentDraft(_ id: UUID? = nil) {
+        // A sheet owns its edits until the user returns, confirms, or the draft expires.
+        guard !busy, !isLocked, !closing, reviewDraft == nil else { return }
+        if let id {
+            guard let i = pending.firstIndex(where: { $0.id == id }) else { return }
+            let chosen = pending.remove(at: i)
+            pending.insert(chosen, at: 0)
+        }
+        guard let draft = pending.first else { return }
+        if draft.expires <= Date() {
+            forgetDraft(draft.id)
+            return
+        }
+        let draftID = draft.id
+        stopCandidate()
+        if !isolated {
+            currentCandidate = MacTextTarget.capture()
+            // Only while the small picker is open. Do not read application context.
+            candidateMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { [weak self] _ in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                    guard let self, self.candidateMonitor != nil, !self.busy,
+                        let current = self.pending.first, current.id == draftID
+                    else { return }
+                    self.currentCandidate = MacTextTarget.capture()
+                    self.offerDestination(current)
+                }
+            }
+        }
+        offerDestination(draft)
+        let timer = DispatchWorkItem { [weak self] in
+            guard let self, self.pending.first?.id == draftID, !self.busy else { return }
+            self.stopCandidate()
+            self.overlay.hide()
+        }
+        collapse = timer
+        DispatchQueue.main.asyncAfter(deadline: .now() + 14, execute: timer)
+    }
+
+    private func offerDestination(_ draft: Draft) {
+        let needsAccess = !isolated && currentCandidate == nil && draft.message.isEmpty && !MacTextTarget.trusted
+        overlay.prompt(
+            draft, app: currentCandidate?.appName,
+            hint: needsAccess
+                ? "Kopiere den Text oder aktiviere die Bedienungshilfen unter „Berechtigungen“."
+                : nil)
+    }
+
+    func replaceDraft(_ id: UUID, with text: String, chooseTarget: Bool = true) {
+        guard !isLocked, !closing, reviewDraft?.id == id, let i = pending.firstIndex(where: { $0.id == id })
+        else { return }
+        if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            pending[i].text = text
+        } else if chooseTarget {
+            return
+        }
+        reviewDraft = nil
+        // Going back keeps edits, without acknowledging a warning or extending the deadline.
+        guard chooseTarget else { return }
+        pending[i].message = ""
+        presentDraft(id)
+    }
+
+    func saveDictatedNote(_ text: String, sourceID: String?, project: String?) throws {
+        var data: Fields = ["text": text, "origin": "dictation"]
+        if let sourceID { data["sourceId"] = sourceID }
+        if let project, projects.contains(where: { $0.id == project }) { data["projectId"] = project }
+        try Core.call("saveNote", data)
+    }
+
+    func draftAction(_ action: DraftAction) {
+        guard !isLocked, !closing, !busy, reviewDraft == nil, let draft = pending.first else { return }
+        if draft.expires <= Date() {
+            forgetDraft(draft.id)
+            return
+        }
+        if !draft.message.isEmpty && [.copy, .insert, .saveNote].contains(action) {
+            draftAction(.review)
+            return
+        }
+        switch action {
+        case .collapse:
+            stopCandidate()
+            overlay.hide()
+        case .review:
+            stopCandidate()
+            overlay.hide()
+            reviewDraft = draft
+            showApp()
+        case .discard: forgetDraft(draft.id)
+        case .copy:
+            let board = NSPasteboard.general
+            board.clearContents()
+            if board.setString(draft.text, forType: .string) {
+                forgetDraft(draft.id)
+                report("Text kopiert.")
+            } else {
+                overlay.prompt(draft, app: nil, hint: "Kopieren war nicht möglich.")
+            }
+        case .saveNote:
+            guard draft.allowsNote else { return }
+            do {
+                try saveDictatedNote(draft.text, sourceID: draft.recordID, project: draft.project)
+                forgetDraft(draft.id)
+                refresh()
+                report("Notiz gesichert.")
+            } catch {
+                overlay.prompt(draft, app: nil, hint: error.localizedDescription)
+            }
+        case .insert:
+            guard let target = currentCandidate, target.isCurrent() else {
+                currentCandidate = isolated ? nil : MacTextTarget.capture()
+                overlay.prompt(
+                    draft, app: currentCandidate?.appName,
+                    hint: "Das Ziel hat sich geändert. Bitte erneut bestätigen.")
+                return
+            }
+            do {
+                try target.insert(draft.text, confirmed: true)
+                forgetDraft(draft.id)
+                // An explicitly reselected field may belong to a different project.
+            } catch {
+                currentCandidate = nil
+                overlay.prompt(draft, app: nil, hint: error.localizedDescription)
+            }
+        }
+    }
+}

@@ -1,0 +1,15 @@
+[package]
+name = "whisperless-arch"
+version = "0.1.0-alpha.1"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "whisperless"
+path = "src/main.rs"
+
+[dependencies]
+libc = "0.2"
+serde_json = "1"
+zeroize = "1"
+whisperless-core = { path = "../core" }

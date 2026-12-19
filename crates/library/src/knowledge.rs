@@ -1,0 +1,452 @@
+use super::*;
+use rusqlite::params;
+use std::collections::{HashMap, HashSet};
+
+const FIELDS: &str = "SELECT id,term,detail,project_id,origin,uses,blocked,created_at,updated_at,last_used_at FROM vocabulary";
+
+fn row(r: &Row<'_>) -> rusqlite::Result<Value> {
+    Ok(
+        json!({"id":r.get::<_,String>(0)?,"term":r.get::<_,String>(1)?,
+        "detail":r.get::<_,String>(2)?,"projectId":r.get::<_,Option<String>>(3)?,
+        "origin":r.get::<_,String>(4)?,"uses":r.get::<_,i64>(5)?,
+        "blocked":r.get::<_,bool>(6)?,"createdAt":r.get::<_,i64>(7)?,
+        "updatedAt":r.get::<_,i64>(8)?,"lastUsedAt":r.get::<_,Option<i64>>(9)?}),
+    )
+}
+
+fn get(db: &Connection, entry: &str) -> DbResult<Value> {
+    db.query_row(&format!("{FIELDS} WHERE id=?1"), [entry], row)
+        .optional()?
+        .ok_or(MISSING)
+}
+
+fn save(db: &Connection, v: &Value, at: i64) -> DbResult<Value> {
+    let existing = identifier(v, "id")?.map(|eid| get(db, eid)).transpose()?;
+    let old = existing.as_ref().unwrap_or(&Value::Null);
+    let term = required(if v.get("term").is_some() { v } else { old }, "term", 192)?.trim();
+    if term.contains(['<', '>']) || term.chars().any(char::is_control) {
+        return Err(INVALID);
+    }
+    let detail = optional(
+        if v.get("detail").is_some() { v } else { old },
+        "detail",
+        1024,
+    )?
+    .unwrap_or("")
+    .trim();
+    let pid = project(db, if v.get("projectId").is_some() { v } else { old })?;
+    let key = normalized(term);
+    let conflict: Option<(String, bool)> = db
+        .query_row(
+            "SELECT id,blocked FROM knowledge WHERE project_id IS ?1 AND term_key=?2",
+            params![pid, key],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    if let Some((_, true)) = conflict {
+        return Err(Error(
+            "Dieser Begriff ist gesperrt. Bitte zuerst freigeben.",
+        ));
+    }
+    let eid = identifier(v, "id")?;
+    if let Some((other, _)) = &conflict
+        && (eid.is_some_and(|sid| sid != other)
+            || (eid.is_none()
+                && flag(v, "createOnly", false)?
+                && db
+                    .prepare_cached("SELECT 1 FROM vocabulary WHERE id=?1")?
+                    .exists([other])?))
+    {
+        return Err(Error(
+            "Dieser Begriff existiert bereits im gewählten Bereich.",
+        ));
+    }
+    let eid = if let Some(existing) = eid.or_else(|| conflict.as_ref().map(|x| x.0.as_str())) {
+        if old["blocked"] == true {
+            return Err(Error("Gesperrte Begriffe bitte zuerst freigeben."));
+        }
+        db.execute("UPDATE knowledge SET term=?1,term_key=?2,detail=?3,project_id=?4,origin='manual',updated_at=?5
+            WHERE id=?6",params![term,key,detail,pid,at,existing])?;
+        db.execute("DELETE FROM evidence WHERE entry_id=?1", [existing])?;
+        existing.to_owned()
+    } else {
+        db.query_row(
+            "INSERT INTO knowledge(term,term_key,detail,project_id,origin,created_at,updated_at)
+            VALUES(?1,?2,?3,?4,'manual',?5,?5) RETURNING id",
+            params![term, key, detail, pid, at],
+            |r| r.get(0),
+        )?
+    };
+    get(db, &eid)
+}
+
+fn blocked(db: &Connection, pid: Option<&str>, key: &str) -> DbResult<bool> {
+    Ok(db.prepare_cached("SELECT 1 FROM knowledge WHERE blocked AND term_key=?1 AND (project_id IS NULL OR project_id IS ?2)")?
+        .exists(params![key,pid])?)
+}
+
+fn remember(
+    db: &Connection,
+    source: &str,
+    pid: Option<&str>,
+    term: &str,
+    correction: bool,
+    at: i64,
+) -> DbResult<bool> {
+    let key = normalized(term);
+    if blocked(db, pid, &key)? {
+        return Ok(false);
+    }
+    if pid.is_some() && db.prepare_cached(
+        "SELECT 1 FROM knowledge WHERE project_id IS NULL AND term_key=?1 AND origin='manual'"
+    )?.exists([&key])? {
+        return Ok(false);
+    }
+    let origin = if correction { "correction" } else { "history" };
+    db.execute("INSERT OR IGNORE INTO knowledge(term,term_key,detail,project_id,origin,created_at,updated_at)
+        VALUES(?1,?2,'',?3,?4,?5,?5)",params![term,key,pid,origin,at])?;
+    let (eid, manual): (String, bool) = db.query_row(
+        "SELECT id,origin='manual' FROM knowledge WHERE project_id IS ?1 AND term_key=?2",
+        params![pid, key],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    if manual {
+        return Ok(false);
+    }
+    let changed=db.execute("INSERT INTO evidence(entry_id,dictation_id,corrected) VALUES(?1,?2,?3)
+        ON CONFLICT(entry_id,dictation_id) DO UPDATE SET corrected=1 WHERE excluded.corrected AND NOT corrected",
+        params![eid,source,correction])? > 0;
+    if changed {
+        db.execute("UPDATE knowledge SET updated_at=?1,origin=CASE WHEN ?2 THEN 'correction' ELSE origin END,
+            term=CASE WHEN ?2 THEN ?3 ELSE term END WHERE id=?4",params![at,correction,term,eid])?;
+    }
+    Ok(changed)
+}
+
+pub(super) fn forget_source(db: &Connection, source: &str) -> DbResult<()> {
+    db.execute("DELETE FROM evidence WHERE dictation_id=?1", [source])?;
+    db.execute(
+        "DELETE FROM knowledge WHERE NOT blocked AND origin!='manual'
+        AND NOT EXISTS (SELECT 1 FROM evidence WHERE entry_id=knowledge.id)",
+        [],
+    )?;
+    db.execute(
+        "UPDATE knowledge SET origin='history' WHERE NOT blocked AND origin='correction'
+        AND NOT EXISTS (SELECT 1 FROM evidence WHERE entry_id=knowledge.id AND corrected)",
+        [],
+    )?;
+    Ok(())
+}
+
+// Deliberately narrow: no addresses, links, numbers, paths, secrets or ordinary sentences.
+fn candidate(s: &str) -> bool {
+    let len = s.chars().count();
+    (3..=48).contains(&len)
+        && s.chars().all(|c| c.is_alphabetic() || c == '-')
+        && !s.starts_with('-')
+        && !s.ends_with('-')
+        && !sensitive(s)
+        && !matches!(
+            normalized(s).as_str(),
+            "bitte"
+                | "danke"
+                | "das"
+                | "der"
+                | "den"
+                | "die"
+                | "ein"
+                | "eine"
+                | "einen"
+                | "ich"
+                | "wir"
+                | "sie"
+                | "nicht"
+                | "noch"
+                | "nur"
+                | "keine"
+                | "kein"
+                | "nein"
+                | "ja"
+                | "doch"
+                | "und"
+                | "oder"
+                | "jetzt"
+                | "heute"
+                | "gestern"
+                | "morgen"
+                | "montag"
+                | "dienstag"
+                | "mittwoch"
+                | "donnerstag"
+                | "freitag"
+                | "samstag"
+                | "sonntag"
+                | "the"
+                | "this"
+                | "please"
+                | "yes"
+                | "not"
+                | "never"
+                | "but"
+                | "and"
+        )
+}
+
+fn terms(text: &str) -> impl Iterator<Item = &str> {
+    text.split_whitespace()
+        .map(|part| part.trim_matches(|c: char| ",.!?:;()[]{}„“”«»\"'".contains(c)))
+        .filter(|s| s.chars().any(char::is_uppercase) && candidate(s))
+}
+
+pub(super) fn observe(
+    db: &Connection,
+    source: &str,
+    pid: &str,
+    raw: &str,
+    at: i64,
+) -> DbResult<()> {
+    let mut seen = HashSet::new();
+    let candidates = terms(raw).filter(|s| seen.insert(normalized(s))).take(24);
+    for term in candidates {
+        remember(db, source, Some(pid), term, false, at)?;
+    }
+    Ok(())
+}
+
+// Suggestions never create vocabulary or evidence. Source permissions are fixed at record time.
+fn suggestions(db: &Connection, s: &Settings) -> DbResult<Value> {
+    if !s.learning || s.private_mode || s.history_days == 0 {
+        return Ok(json!([]));
+    }
+    let mut stmt = db.prepare_cached(
+        "SELECT raw_text FROM history
+        WHERE learning_scope=1 AND project_id IS NULL AND failed=0 AND length(raw_text)>0
+        ORDER BY created_at DESC,rowid DESC LIMIT 200",
+    )?;
+    let mut rows = stmt.query([])?;
+    let mut hits: HashMap<String, (String, u32)> = HashMap::new();
+    while let Some(row) = rows.next()? {
+        let raw = row.get_ref(0)?.as_str().map_err(|_| INVALID)?;
+        let mut seen = HashSet::new();
+        // A capital initial alone is common in German nouns. Prefer distinct technical forms.
+        for term in terms(raw)
+            .filter(|t| t.contains('-') || t.chars().skip(1).any(char::is_uppercase))
+            .filter(|t| seen.insert(normalized(t)))
+            .take(24)
+        {
+            let entry = hits
+                .entry(normalized(term))
+                .or_insert_with(|| (term.to_owned(), 0));
+            entry.1 += 1;
+        }
+    }
+    let mut existing = db.prepare_cached("SELECT 1 FROM knowledge WHERE term_key=?1 LIMIT 1")?;
+    let mut ranked = Vec::new();
+    for (key, (term, count)) in hits {
+        if count >= 2 && !existing.exists([&key])? {
+            ranked.push((std::cmp::Reverse(count), term));
+        }
+    }
+    ranked.sort_unstable();
+    Ok(Value::Array(
+        ranked
+            .into_iter()
+            .take(20)
+            .map(|(count, term)| json!({"term":term,"hits":count.0}))
+            .collect(),
+    ))
+}
+
+fn single_change<'a>(before: &'a str, after: &'a str) -> Option<(&'a str, &'a str)> {
+    let mut diff = None;
+    let mut left = before.split_whitespace();
+    let mut right = after.split_whitespace();
+    loop {
+        match (left.next(), right.next()) {
+            (Some(a), Some(b)) if a == b => (),
+            (Some(a), Some(b)) if diff.is_none() => {
+                let trim = |c: char| ",.!?:;()[]{}„“”«»\"'".contains(c);
+                let a = a.trim_matches(trim);
+                let b = b.trim_matches(trim);
+                if a == b || !candidate(a) || !candidate(b) {
+                    return None;
+                }
+                // Keep one plausible spelling change, never "Tuesday -> Thursday".
+                let a_chars: Vec<char> = normalized(a).chars().collect();
+                let b_chars: Vec<char> = normalized(b).chars().collect();
+                let mut costs: Vec<usize> = (0..=b_chars.len()).collect();
+                for (i, x) in a_chars.iter().enumerate() {
+                    let mut prev = costs[0];
+                    costs[0] = i + 1;
+                    for (j, y) in b_chars.iter().enumerate() {
+                        let old = costs[j + 1];
+                        costs[j + 1] = (old.min(costs[j]) + 1).min(prev + usize::from(x != y));
+                        prev = old;
+                    }
+                }
+                if costs[b_chars.len()] > (a_chars.len().min(b_chars.len()) / 3).clamp(1, 3) {
+                    return None;
+                }
+                diff = Some((a, b));
+            }
+            (None, None) => return diff,
+            _ => return None,
+        }
+    }
+}
+
+fn correct(db: &Connection, v: &Value, s: &Settings, at: i64) -> DbResult<Value> {
+    let skipped = json!({"learned":false});
+    if !s.learning || s.private_mode || !flag(v, "learn", true)? {
+        return Ok(skipped);
+    }
+    let source = id(v)?;
+    let pid = project(db, v)?;
+    if pid.is_none() && !flag(v, "global", false)? {
+        return Ok(skipped);
+    }
+    let before = required(v, "before", MAX_TEXT)?;
+    let after = required(v, "after", MAX_TEXT)?;
+    if db.prepare_cached("SELECT 1 FROM history WHERE id=?1 AND
+        (failed OR project_id IS NOT ?2 OR learning_scope<>CASE WHEN ?2 IS NULL THEN 1 ELSE 2 END OR (body IS NOT NULL AND body<>?3))")?
+        .exists(params![source,pid,before])? {return Ok(skipped);}
+    let Some((wrong, term)) = single_change(before, after) else {
+        return Ok(skipped);
+    };
+    if normalized(wrong) != normalized(term) {
+        db.execute(
+            "DELETE FROM evidence WHERE dictation_id=?1 AND entry_id IN
+            (SELECT id FROM knowledge WHERE project_id IS ?2 AND term_key=?3)",
+            params![source, pid, normalized(wrong)],
+        )?;
+        db.execute("DELETE FROM knowledge WHERE project_id IS ?1 AND term_key=?2 AND origin<>'manual' AND NOT blocked
+            AND NOT EXISTS(SELECT 1 FROM evidence WHERE entry_id=knowledge.id)",params![pid,normalized(wrong)])?;
+    }
+    if !remember(db, source, pid, term, true, at)? {
+        return Ok(skipped);
+    }
+    Ok(json!({"learned":true,"term":term}))
+}
+
+fn context(db: &Connection, v: &Value, s: &Settings, at: i64) -> DbResult<Value> {
+    if s.private_mode {
+        return Ok(json!({"keywords":[],"prompt":""}));
+    }
+    let pid = project(db, v)?;
+    let limit = number(v, "limit", 24, 1, 64)? as usize;
+    let text = optional(v, "text", MAX_TEXT)?.unwrap_or("");
+    let lookup = normalized(text);
+    let mut terms_out = Vec::new();
+    let mut details = Vec::new();
+    let mut seen = HashSet::new();
+    let mut stmt = db.prepare_cached(
+        "SELECT id,term,term_key,detail FROM vocabulary k
+        WHERE (project_id IS NULL OR project_id IS ?1) AND NOT blocked
+        AND NOT EXISTS (SELECT 1 FROM knowledge b WHERE b.blocked AND b.term_key=k.term_key
+            AND (b.project_id IS NULL OR b.project_id IS ?1))
+        ORDER BY (instr(?2,term_key)>0) DESC,project_id IS NOT NULL DESC,origin='manual' DESC,
+        origin='correction' DESC,uses DESC,updated_at DESC,term_key LIMIT ?3",
+    )?;
+    let mut items = stmt.query(params![pid, lookup, (limit * 2) as i64])?;
+    let mut used = Vec::new();
+    while let Some(row) = items.next()? {
+        let key: String = row.get(2)?;
+        if !seen.insert(key) {
+            continue;
+        }
+        let term: String = row.get(1)?;
+        let detail: String = row.get(3)?;
+        if !detail.is_empty() {
+            details.push(format!(
+                "{} – {}",
+                term,
+                detail.split_whitespace().collect::<Vec<_>>().join(" ")
+            ));
+        }
+        terms_out.push(term);
+        used.push(row.get::<_, String>(0)?);
+        if terms_out.len() >= limit {
+            break;
+        }
+    }
+    if s.learning && flag(v, "learn", true)? {
+        for entry in used {
+            db.execute(
+                "UPDATE knowledge SET last_used_at=?1 WHERE id=?2",
+                params![at, entry],
+            )?;
+        }
+    }
+    let prompt: String = details.join("\n").chars().take(600).collect();
+    Ok(json!({"keywords":terms_out,"prompt":prompt}))
+}
+
+pub(super) fn call(db: &Connection, op: &str, v: &Value, s: &Settings, at: i64) -> DbResult<Value> {
+    match op {
+        "knowledge" => {
+            let pid = project_filter(v)?;
+            let query = normalized(optional(v, "query", 512)?.unwrap_or(""));
+            let (limit, offset) = page(v)?;
+            list(
+                db,
+                &format!(
+                    "{FIELDS} WHERE (?1 IS NULL OR coalesce(project_id,'')=?1)
+                AND (?2 = '' OR instr(term_key,?2)>0 OR wl_contains(detail,?2))
+                ORDER BY blocked,updated_at DESC,term_key LIMIT ?3 OFFSET ?4"
+                ),
+                params![pid, query, limit, offset],
+                row,
+            )
+        }
+        "saveKnowledge" => save(db, v, at),
+        "deleteKnowledge" => {
+            if db.execute("DELETE FROM knowledge WHERE id=?1", [id(v)?])? == 0 {
+                return Err(MISSING);
+            }
+            Ok(ok())
+        }
+        "clearKnowledge" => {
+            db.execute(
+                "DELETE FROM knowledge WHERE ?1 IS NULL OR coalesce(project_id,'')=?1",
+                [project_filter(v)?],
+            )?;
+            Ok(ok())
+        }
+        "blockKnowledge" => {
+            let block = flag(v, "blocked", true)?;
+            if v.get("term").is_some() {
+                let term = required(v, "term", 192)?;
+                // Validate and insert in the same transaction. A suggestion is never active in between.
+                if !block || v.get("id").is_some() || v.get("projectId").is_some() {
+                    return Err(INVALID);
+                }
+                if !suggestions(db, s)?
+                    .as_array()
+                    .is_some_and(|items| items.iter().any(|item| item["term"] == term))
+                {
+                    return Err(Error("Dieser Vorschlag ist nicht mehr verfügbar."));
+                }
+                db.execute(
+                    "INSERT INTO knowledge(term,term_key,detail,origin,blocked,created_at,updated_at)
+                    VALUES(?1,?2,'','manual',1,?3,?3)", params![term, normalized(term),at])?;
+                return Ok(ok());
+            }
+            let eid = id(v)?;
+            if db.execute(
+                "UPDATE knowledge SET blocked=?1,detail='',updated_at=?2,origin='manual',
+                last_used_at=NULL WHERE id=?3 AND blocked<>?1",
+                params![block, at, eid],
+            )? > 0
+            {
+                db.execute("DELETE FROM evidence WHERE entry_id=?1", [eid])?;
+            } else {
+                get(db, eid)?;
+            }
+            Ok(ok())
+        }
+        "learnCorrection" => correct(db, v, s, at),
+        "suggestions" => suggestions(db, s),
+        "context" => context(db, v, s, at),
+        _ => Err(INVALID),
+    }
+}

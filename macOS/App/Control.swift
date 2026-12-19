@@ -1,0 +1,288 @@
+import AVFoundation
+import AppKit
+import Carbon.HIToolbox
+
+extension AppModel {
+    func installKeys() {
+        guard !isolated else { return }
+        do {
+            try shortcuts.install(prefs.shortcuts.filter(\.enabled).map(\.binding))
+            shortcutError = ""
+        } catch { shortcutError = error.localizedDescription }
+    }
+
+    @discardableResult
+    func applyKeys(_ proposed: [Shortcut]) -> Bool {
+        guard !busy else { return false }
+        let bindings = proposed.filter(\.enabled).map(\.binding)
+        do {
+            _ = try MacHotkeys.validated(bindings)
+            if !isolated { try shortcuts.install(bindings) }
+            prefs.shortcuts = proposed
+            shortcutError = ""
+            clearPractice()
+            return true
+        } catch {
+            report(error.localizedDescription, error: true)
+            return false
+        }
+    }
+
+    func startEditingKey(_ id: Int) {
+        guard !busy else { return }
+        if editingKey == id {
+            endEditingKey()
+            return
+        }
+        endEditingKey()
+        clearPractice()
+        shortcuts.uninstall()
+        editingKey = id
+        shortcutMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, !event.isARepeat else { return nil }
+            if event.keyCode == kVK_Escape {
+                self.endEditingKey()
+                return nil
+            }
+            let specials: [Int: String] = [
+                kVK_Space: "Leertaste", kVK_Tab: "Tab", kVK_Return: "↩",
+                kVK_Delete: "⌫", kVK_LeftArrow: "←", kVK_RightArrow: "→",
+                kVK_DownArrow: "↓", kVK_UpArrow: "↑",
+            ]
+            let fn = [
+                kVK_F1, kVK_F2, kVK_F3, kVK_F4, kVK_F5, kVK_F6, kVK_F7, kVK_F8, kVK_F9, kVK_F10,
+                kVK_F11, kVK_F12, kVK_F13, kVK_F14, kVK_F15, kVK_F16, kVK_F17, kVK_F18, kVK_F19, kVK_F20,
+            ]
+            let code = Int(event.keyCode)
+            let label =
+                fn.firstIndex(of: code).map { "F\($0+1)" } ?? specials[code] ?? event.charactersIgnoringModifiers?
+                .uppercased() ?? ""
+            let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
+            self.chooseKey(id, code: event.keyCode, label: label, flags: flags)
+            return nil
+        }
+    }
+
+    func chooseKey(_ id: Int, code: UInt16, label: String, flags: NSEvent.ModifierFlags = []) {
+        guard !label.isEmpty, prefs.shortcuts.indices.contains(id) else { return }
+        var changes = prefs.shortcuts
+        changes[id].key = label
+        changes[id].code = code
+        changes[id].modifiers = flags.rawValue
+        changes[id].enabled = true
+        _ = applyKeys(changes)
+        endEditingKey()
+    }
+
+    func endEditingKey() {
+        if let monitor = shortcutMonitor {
+            NSEvent.removeMonitor(monitor)
+            shortcutMonitor = nil
+        }
+        if editingKey != nil {
+            editingKey = nil
+            installKeys()
+        }
+    }
+
+    private func gesture(_ operation: String, _ event: String, _ key: Shortcut) -> String {
+        let time = UInt64(ProcessInfo.processInfo.systemUptime * 1000)
+        let values: Fields = [
+            "id": key.id, "event": event, "style": (key.customStyle ?? prefs.style).rawValue, "ms": time,
+        ]
+        return (try? Core.call(operation, values) as? String) ?? "none"
+    }
+
+    private func resetGesture(_ operation: String) { _ = gesture(operation, "reset", prefs.shortcuts[0]) }
+
+    func clearPractice() {
+        resetPractice?.cancel()
+        practiceShortcutID = nil
+        practiceActive = false
+        practiceLabel = ""
+        resetGesture("practice")
+    }
+
+    var showsProbe: Bool {
+        mainVisible && (setup ? prefs.step == 3 : selected == .practice)
+    }
+
+    // The user chose to record a test inside our window. Only an intentional release
+    // can submit a batch probe. A regular dictation remains usable across applications.
+    func cancelListeningProbe() {
+        if active?.probe == true && phase == .listening { cancel(silent: true) }
+    }
+
+    func resignMainFocus() {
+        mainVisible = false
+        cancelListeningProbe()
+        overlay.endPreview()
+        endEditingKey()
+        clearPractice()
+        stopMeter()
+    }
+
+    func prepareForWindowClose() {
+        accessHelper.close()
+        overlay.endPreview()
+        keyFieldID = UUID()
+        endEditingKey()
+        clearPractice()
+        stopMeter()
+        stopPlayback()
+        probeResults = []
+        if active?.probe == true { cancel(silent: true) }
+        if setup && prefs.complete { setup = false }
+        mainVisible = false
+    }
+
+    func practice(_ shortcut: Shortcut, down: Bool) {
+        applyPractice(shortcut, event: down ? "down" : "up")
+    }
+
+    func applyPractice(_ shortcut: Shortcut, event: String) {
+        switch gesture("practice", event, shortcut) {
+        case "start":
+            practiceShortcutID = shortcut.id
+            practiceActive = true
+            practiceLabel = "\(shortcut.name) · Taste erkannt"
+        case "finish":
+            practiceActive = false
+            practiceLabel = "\(shortcut.name) · Test erfolgreich"
+        case "latched":
+            practiceLabel = "Freihändig · erneut drücken zum Beenden"
+        case "wait":
+            let item = DispatchWorkItem { [weak self] in self?.applyPractice(shortcut, event: "timeout") }
+            resetPractice = item
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.32, execute: item)
+        default: break
+        }
+    }
+
+    func handle(id: Int, down: Bool) {
+        guard !closing, !isLocked, editingKey == nil, prefs.shortcuts.indices.contains(id) else { return }
+        let key = prefs.shortcuts[id]
+        guard key.enabled else { return }
+        if setup && !busy && !mainVisible {
+            if down { showApp() }
+            return
+        }
+        if !busy && mainVisible && (setup ? prefs.step == 0 : selected == .shortcuts) {
+            practice(key, down: down)
+            return
+        }
+        let internalTest = showsProbe
+        if !busy && !prefs.complete && !setup && !internalTest {
+            // Settings and the status menu can be opened without completing or skipping setup.
+            if down { resumeSetup() }
+            return
+        }
+        if internalTest && down && !busy { probeMode = key.id < 3 ? key.id : 1 }
+        if setup && !busy {
+            // Opening the wizard can make it key before the shortcut is released.
+            guard down else { return }
+            if !internalTest {
+                report("Bei „Dein erstes Diktat“ kannst du das Kürzel mit deiner Stimme testen.")
+                return
+            }
+        }
+        if phase == .processing || (active != nil && active?.shortcut.id != id) { return }
+        react(gesture("gesture", down ? "down" : "up", key), key: key, test: internalTest)
+    }
+
+    private func react(_ command: String, key: Shortcut, test: Bool) {
+        switch command {
+        case "start": startTaking(key: key, test: test)
+        case "finish": finishTaking()
+        case "wait":
+            let current = active?.job
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) { [weak self] in
+                guard let self, let current, self.active?.job == current else { return }
+                self.react(self.gesture("gesture", "timeout", key), key: key, test: test)
+            }
+        default: break
+        }
+    }
+
+    func resetRecordingKeys() {
+        resetGesture("gesture")
+        shortcuts.setEscapeEnabled(false)
+    }
+
+    func microphoneAccess(test: Bool) {
+        guard !busy, !isolated, !closing, !isLocked else { return }
+        if MacMicrophone.permission == .authorized {
+            updateSystem()
+            if test { beginMeter() }
+            return
+        }
+        if MacMicrophone.permission == .notDetermined {
+            let request = UUID()
+            pendingMeterAccess = request
+            MacMicrophone.requestPermission { [weak self] allowed in
+                guard let self, !self.closing, !self.isLocked, self.pendingMeterAccess == request else { return }
+                self.pendingMeterAccess = nil
+                self.updateSystem()
+                if allowed && self.mainVisible && test
+                    && (self.setup
+                        ? self.prefs.step == 1 : [.audio, .practice, .permissions].contains(self.selected))
+                {
+                    self.beginMeter()
+                }
+            }
+        } else {
+            openPrivacy("Microphone")
+        }
+    }
+
+    func askAccessibility() {
+        guard !isolated, !busy, !closing, !isLocked else { return }
+        refreshPermissions()
+        guard !granted else { return }
+        if !openPrivacy("Accessibility") { MacTextTarget.requestPermission() }
+        accessHelper.show { [weak self] in self?.updateSystem() }
+    }
+
+    @discardableResult
+    func openPrivacy(_ pane: String) -> Bool {
+        guard !isolated, !closing, !isLocked, ["Accessibility", "Microphone"].contains(pane),
+            let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_\(pane)")
+        else { return false }
+        guard NSWorkspace.shared.open(url) else {
+            report("Öffne in den Systemeinstellungen „Datenschutz & Sicherheit“.", error: true)
+            return false
+        }
+        return true
+    }
+
+    func beginMeter() {
+        guard !busy, !isolated, !metering, !closing, !isLocked, mainVisible else { return }
+        overlay.endPreview()
+        stopPlayback()
+        do {
+            try microphone.start(uid: prefs.microphone.isEmpty ? nil : prefs.microphone, meterOnly: true)
+            metering = true
+            let end = DispatchWorkItem { [weak self] in self?.stopMeter() }
+            meterTimeout = end
+            DispatchQueue.main.asyncAfter(deadline: .now() + 12, execute: end)
+        } catch { showError(error) }
+    }
+
+    func stopMeter() {
+        pendingMeterAccess = nil
+        meterTimeout?.cancel()
+        meterTimeout = nil
+        if metering {
+            microphone.cancel()
+            levels.value = 0
+            metering = false
+        }
+    }
+
+    func audioError(_ message: String) {
+        if busy { cancel(silent: true) }
+        stopMeter()
+        updateSystem()
+        report(message, error: true)
+    }
+}
