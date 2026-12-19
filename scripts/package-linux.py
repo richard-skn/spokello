@@ -1,6 +1,7 @@
 #!/usr/bin/python3 -I
-"""Build Linux packages with verified local inputs, without executing an ELF."""
+"""Build standalone CLI packages with verified local inputs, without executing an ELF."""
 import argparse
+import io
 import json
 import os
 from pathlib import Path
@@ -8,6 +9,7 @@ import re
 import runpy
 import shlex
 import subprocess
+import tarfile
 import tempfile
 
 SCRIPTS = Path(__file__).resolve().parent
@@ -91,12 +93,45 @@ def build(zig, flavor, cpu, version, provenance):
     return ARCH["kit"](binary, notices, info, arch)
 
 
+def pack_nfpm(folder, nfpm, kind, filename, config, contents, epoch):
+    config["contents"] = []
+    for index, (name, data) in enumerate(contents.items()):
+        src = folder / f"file-{index}"
+        src.write_bytes(data)
+        mode = 0o755 if name.startswith("usr/bin/") else 0o644
+        config["contents"].append(dict(src=str(src), dst="/" + name, file_info={"mode": mode}))
+    manifest = folder / "nfpm.json"
+    manifest.write_text(json.dumps(config))
+    result = folder / filename
+    subprocess.run([nfpm, "pkg", "--config", manifest, "--packager", kind, "--target", result],
+                   cwd=folder, env={"SOURCE_DATE_EPOCH": str(epoch)}, check=True, stdout=subprocess.DEVNULL)
+    data = result.read_bytes()
+    # Convert RPM's cpio and Arch's zstd payload without unpacking paths onto the host.
+    if kind == "deb":
+        payload = subprocess.check_output(["bsdtar", "-xOf", "-", "data.tar.gz"], input=data)
+    else:
+        payload = subprocess.check_output(["bsdtar", "--format", "ustar", "-cf", "-", "@-"], input=data)
+    pending = contents.copy()
+    with tarfile.open(fileobj=io.BytesIO(payload)) as archive:
+        for item in archive:
+            name = item.name.removeprefix("./")
+            if item.isdir() or (kind == "archlinux" and name in {".MTREE", ".PKGINFO"}):
+                continue
+            mode = 0o755 if name.startswith("usr/bin/") else 0o644
+            if (not item.isfile() or item.uid or item.gid or item.mode != mode
+                    or pending.pop(name, None) != archive.extractfile(item).read()):
+                raise SystemExit(f"Abweichender Paketinhalt: {name}")
+    if pending:
+        raise SystemExit(f"Fehlender Paketinhalt: {', '.join(pending)}")
+    return data
+
+
 def package(folder, flavor, cpu, kind, files, version, epoch):
-    name = "whisperless"
+    name = "whisperless-cli"
     config = dict(name=name, arch="amd64" if cpu == "x86_64" else "arm64", platform="linux",
                   version_schema="none", version=version.replace("-", "~"), release="1",
                   maintainer="Whisperless", license="NOASSERTION", section="sound",
-                  description="Whisperless – privates Diktierprogramm für Linux", contents=[])
+                  description="Whisperless – Kommandozeile für Linux", conflicts=["whisperless"])
     if kind == "archlinux":
         config.update(version=version.replace("-", ""), archlinux={"packager": "Whisperless"},
                       depends=["glibc>=2.39", "openssl>=4", "pipewire-audio", "systemd", "ca-certificates"],
@@ -111,25 +146,10 @@ def package(folder, flavor, cpu, kind, files, version, epoch):
         config.update(depends=["glibc >= 2.31", "libssl.so.3()(64bit)", "libcrypto.so.3()(64bit)",
                                "/usr/bin/pw-record", "/usr/bin/loginctl", "ca-certificates"])
         filename = f"{name}-{config['version']}-1.{cpu}.rpm"
-    for key in ("bin/whisperless", "README.md", "Build.txt", "ThirdPartyNotices.txt"):
-        program = key == "bin/whisperless"
-        src = folder / Path(key).name
-        src.write_bytes(files[key])
-        dest = "/usr/bin/whisperless" if program else "/usr/share/doc/whisperless/" + key
-        config["contents"].append(dict(src=str(src), dst=dest, file_info={"mode": 0o755 if program else 0o644}))
-    manifest = folder / "nfpm.json"
-    manifest.write_text(json.dumps(config))
-    result = folder / filename
-    subprocess.run([folder / "nfpm", "pkg", "--config", manifest, "--packager", kind, "--target", result],
-                   cwd=folder, env={"SOURCE_DATE_EPOCH": epoch}, check=True, stdout=subprocess.DEVNULL)
-    payload = result.read_bytes()
-    if kind == "deb":
-        payload = subprocess.check_output(["/usr/bin/tar", "-xOf", "-", "data.tar.gz"], input=payload)
-    item = "./usr/bin/whisperless" if kind == "rpm" else "usr/bin/whisperless"
-    program = subprocess.check_output(["/usr/bin/tar", "-xOf", "-", item], input=payload)
-    if program != files["bin/whisperless"]:
-        raise SystemExit("Das Programm im Paket weicht vom geprüften Build ab.")
-    return filename, result.read_bytes()
+    contents = {"usr/bin/whisperless-cli": files["bin/whisperless"]}
+    for doc in ("README.md", "Build.txt", "ThirdPartyNotices.txt"):
+        contents[f"usr/share/doc/{name}/{doc}"] = files[doc]
+    return filename, pack_nfpm(folder, folder / "nfpm", kind, filename, config, contents, epoch)
 
 
 def main():

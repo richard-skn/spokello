@@ -6,6 +6,7 @@ final class InstallerSource: NSImageView, NSDraggingSource {
     private let destination: InstallerDestination
     private var anchor: NSPoint?
     private var preview: NSImageView?
+    var allowsExternalCopy = true
 
     init(
         frame: NSRect, source: URL, onDragging: @escaping (Bool) -> Void,
@@ -26,6 +27,7 @@ final class InstallerSource: NSImageView, NSDraggingSource {
     override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
     override func mouseDown(with event: NSEvent) {
         cancelOperation(nil)
+        guard isEnabled else { return }
         anchor = convert(event.locationInWindow, from: nil)
         window?.makeFirstResponder(self)
     }
@@ -51,6 +53,7 @@ final class InstallerSource: NSImageView, NSDraggingSource {
             destination.highlightTarget(destination.frame.contains(point))
         } else {
             cancelOperation(nil)
+            guard allowsExternalCopy else { return }
             guard InstallerCopy.valid(source) else {
                 NSSound.beep()
                 return

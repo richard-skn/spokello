@@ -6,6 +6,8 @@ struct HistoryView: View {
     @UIState private var resending: LocalItem?
     @UIState private var expanded = Set<String>()
 
+    private var query: String { model.historyFilter.trimmingCharacters(in: .whitespacesAndNewlines) }
+
     private func title(_ date: Date) -> String {
         if Calendar.current.isDateInToday(date) { return "Heute" }
         if Calendar.current.isDateInYesterday(date) { return "Gestern" }
@@ -17,9 +19,17 @@ struct HistoryView: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            HStack(spacing: 19) {
+            HStack(spacing: 14) {
                 PageTitle("Verlauf")
-                SearchBox(hint: "Diktate durchsuchen", text: $model.historyFilter).frame(width: 230)
+                if model.historySearchPending {
+                    ProgressView().controlSize(.small).accessibilityLabel("Diktate werden durchsucht")
+                } else if !query.isEmpty {
+                    Text("\(model.history.count)\(model.historyHasMore ? "+" : "") Treffer")
+                        .monospacedDigit().foregroundStyle(Color.supportingText).fixedSize()
+                }
+                SearchBox(hint: "Diktat oder App suchen", text: $model.historyFilter)
+                    .frame(width: 280)
+                    .help("⌘F · Kombiniere Begriffe aus dem Diktat, dem Original und dem App-Namen.")
             }
             if model.privateMode || model.settings.int("historyDays") == 0 {
                 HelpLine(
@@ -28,9 +38,11 @@ struct HistoryView: View {
                         : "Dein Textverlauf ist deaktiviert. Für Tonaufnahmen gelten eigene Einstellungen.",
                     icon: "hand.raised")
             }
-            if model.history.isEmpty {
+            if model.historySearchPending {
                 Spacer()
-                if model.historyFilter.isEmpty {
+            } else if model.history.isEmpty {
+                Spacer()
+                if query.isEmpty {
                     EmptyMessage(
                         icon: "clock.arrow.circlepath", title: "Hier findest du deine Diktate",
                         hint:
@@ -38,15 +50,17 @@ struct HistoryView: View {
                     )
                 } else {
                     EmptyMessage(
-                        icon: "magnifyingglass", title: "Keine Treffer", hint: "Probiere einen kürzeren Suchbegriff.")
+                        icon: "magnifyingglass", title: "Keine Treffer",
+                        hint: "Probiere weniger Begriffe oder suche nach dem Namen der App.")
                 }
                 Spacer()
             } else {
+                let rows = model.history
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 12) {
-                        ForEach(Array(model.history.enumerated()), id: \.element.id) { index, entry in
+                        ForEach(Array(rows.enumerated()), id: \.element.id) { index, entry in
                             if index == 0
-                                || !Calendar.current.isDate(model.history[index - 1].time, inSameDayAs: entry.time)
+                                || !Calendar.current.isDate(rows[index - 1].time, inSameDayAs: entry.time)
                             {
                                 Text(title(entry.time)).font(.system(size: 14, weight: .semibold))
                                     .accessibilityAddTraits(.isHeader).padding(.top, index == 0 ? 0 : 13)
@@ -60,15 +74,19 @@ struct HistoryView: View {
                 }
             }
         }
-        .frame(maxWidth: 900).padding(.horizontal, 29).padding(.top, 7).frame(maxWidth: .infinity)
+        .frame(maxWidth: 930).padding(.horizontal, 30).padding(.top, 7).frame(maxWidth: .infinity)
         .task(id: model.historyFilter) {
-            try? await Task.sleep(for: .milliseconds(150))
-            if !Task.isCancelled { reload() }
+            if model.historySearchPending && !query.isEmpty { try? await Task.sleep(for: .milliseconds(120)) }
+            guard !Task.isCancelled, !model.isLocked else { return }
+            expanded.removeAll()
+            reload()
         }
         .onChange(of: model.isLocked) { _, locked in
             if locked {
                 removing = nil
                 resending = nil
+            } else if model.historySearchPending {
+                reload()
             }
         }
         .alert(
@@ -92,7 +110,7 @@ struct HistoryView: View {
             Button("Abbrechen", role: .cancel) {}
             Button("Erneut transkribieren") { model.retryAudio(item) }
         } message: { item in
-            let extra = !model.prefs.supportsLive && model.textProcessingEnabled && item.value.string("mode") != "raw"
+            let extra = model.correctDictations && item.value.string("mode") != "raw"
             if model.prefs.isLocal {
                 Text("Die Verarbeitung läuft ohne API auf diesem Mac. Du entscheidest danach über das Ziel.")
             } else {
@@ -135,16 +153,16 @@ struct HistoryView: View {
             HStack(spacing: 9) {
                 Image(systemName: mode?.icon ?? "waveform").foregroundStyle(Color.whisper)
                 Text(mode?.name ?? "Diktat").fontWeight(.medium)
-                if !app.isEmpty { Text("·  \(app)").foregroundStyle(.secondary).lineLimit(1) }
+                if !app.isEmpty {
+                    (Text("·  ") + Text(HistoryMatch.preview(app, query: query, expanded: true)))
+                        .foregroundStyle(.secondary).lineLimit(1)
+                }
                 Spacer()
                 if value.flag("failed") { Text("Fehlgeschlagen").foregroundStyle(.orange) }
                 Text(item.time, style: .time).monospacedDigit().foregroundStyle(.secondary)
                 Menu {
                     if !item.text.isEmpty {
                         Button("Als Notiz sichern") { save(item) }
-                        Button("Ziel zum Einfügen wählen …") {
-                            model.queueHistoryDraft(item)
-                        }
                     }
                     if value.flag("hasAudio") { Button("Erneut transkribieren …") { resending = item } }
                     Divider()
@@ -161,19 +179,27 @@ struct HistoryView: View {
                 Text(value.flag("failed") ? "Es liegt kein fertiges Transkript vor." : "Kein Text gespeichert.")
                     .foregroundStyle(.secondary)
             } else {
-                Text(item.text).font(.system(size: 14)).lineSpacing(3)
+                Text(HistoryMatch.preview(item.text, query: query, expanded: details, matchedElsewhere: [app]))
+                    .font(.system(size: 14)).lineSpacing(3)
                     .lineLimit(details ? nil : 4).fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
             }
+            let original = value.string("rawText")
+            let originalMatch = !query.isEmpty && value.flag("matchedOriginal")
+            if original != item.text && !original.isEmpty && (details || originalMatch) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(originalMatch ? "Treffer im Original" : "Original")
+                        .font(.caption.weight(.semibold)).foregroundStyle(Color.supportingText)
+                    Text(
+                        HistoryMatch.preview(
+                            original, query: query, expanded: details, matchedElsewhere: [item.text, app])
+                    )
+                    .lineLimit(details ? nil : 3).textSelection(.enabled).fixedSize(
+                        horizontal: false, vertical: true)
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                    .background(Color.quiet, in: RoundedRectangle(cornerRadius: 9))
+            }
             if details {
-                if value.string("rawText") != item.text && !value.string("rawText").isEmpty {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text("Original").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                        Text(value.string("rawText")).textSelection(.enabled).fixedSize(
-                            horizontal: false, vertical: true)
-                    }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
-                        .background(Color.quiet, in: RoundedRectangle(cornerRadius: 9))
-                }
                 if !item.text.isEmpty && value.string("rawText") == item.text && mode?.mode != "raw" {
                     HelpLine("Der Text entspricht der ursprünglichen Erkennung.", icon: "equal")
                 }
@@ -182,11 +208,9 @@ struct HistoryView: View {
                         .filter { !$0.isEmpty }.joined(separator: "  ·  ")
                 ).textSelection(.enabled).foregroundStyle(.secondary).font(.callout)
             }
-            HStack(spacing: 16) {
-                Button {
+            HStack(spacing: 9) {
+                Button(details ? "Weniger" : "Details") {
                     if details { expanded.remove(item.id) } else { expanded.insert(item.id) }
-                } label: {
-                    Label(details ? "Weniger" : "Details", systemImage: details ? "chevron.up" : "chevron.down")
                 }
                 Spacer()
                 if value.flag("hasAudio") {
@@ -213,9 +237,7 @@ struct HistoryView: View {
                         Label("Einfügen …", systemImage: "text.cursor")
                     }.disabled(model.busy)
                 }
-            }.font(.callout).buttonStyle(.borderless)
-        }.padding(16)
-            .background(Color.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.edge))
+            }.buttonStyle(TextAction())
+        }.padding(16).panelSurface()
     }
 }

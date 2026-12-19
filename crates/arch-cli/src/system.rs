@@ -6,7 +6,7 @@ use std::{
     os::fd::AsRawFd,
     os::unix::fs::FileTypeExt,
     path::Path,
-    process::{Child, Command, Stdio},
+    process::{Child, Command, ExitStatus, Stdio},
     sync::atomic::{AtomicBool, Ordering},
     thread,
     time::{Duration, Instant},
@@ -149,11 +149,21 @@ pub fn recorder(mut cmd: Command) -> Result<Process> {
 }
 
 pub fn stop_recording(child: &mut Process) -> Result<()> {
+    // A dead recorder can still accept kill(2) as a zombie. Never approve its exit.
+    if !matches!(child.0.try_wait(), Ok(None)) {
+        return Err("Die Aufnahme wurde unterbrochen.".into());
+    }
     // SAFETY: the child has not been reaped. SIGTERM lets pw-record flush the final PCM packet.
     if unsafe { libc::kill(child.0.id() as libc::pid_t, libc::SIGTERM) } != 0 {
         return Err("Die Aufnahme wurde unterbrochen.".into());
     }
     Ok(())
+}
+
+// PipeWire 1.6.12's pw-cat only returns 0 on drain. Its SIGTERM handler quits
+// the loop without setting drained, even after a successful recording.
+pub fn recorder_exit_ok(status: ExitStatus, stopping: bool) -> bool {
+    status.success() || (stopping && status.code() == Some(1))
 }
 
 // Bound both the write and wait: wl-copy can stall if the compositor is unavailable.

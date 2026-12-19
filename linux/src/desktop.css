@@ -1,0 +1,68 @@
+/* Alpha 6 · same metrics for every page, focus still belongs to GTK. */
+window.whisperless, .whisperless .canvas {background:@wl_bg; color:@wl_text; font-size:14px;}
+.whisperless headerbar {background:@wl_bg; border:0; box-shadow:none; color:@wl_text; min-height:32px; padding:0 8px;}
+.whisperless .sidebar { background:@wl_nav;border-right:1px solid @wl_line; }
+.whisperless .wordmark {font-size:17px;font-weight:800;letter-spacing:-.5px;}
+.whisperless .page-title {font-size:28px;letter-spacing:-.85px;font-weight:800;}
+.whisperless .heading {font-size:16px;font-weight:700;}
+.whisperless .label-strong {font-weight:600;}
+.whisperless .hint {font-size:12.5px;color:@wl_muted;}
+.whisperless .section {font-size:12px;color:@wl_muted;font-weight:600;}
+.whisperless .accent {color:@wl_accent;}
+.whisperless .panel {background:@wl_panel;border:1px solid @wl_line; border-radius:16px;box-shadow:0 1px 2px rgba(0,0,0,.04);}
+.whisperless .callout {background:alpha(@wl_accent,.068);padding:15px;border-radius:14px;}
+.whisperless separator {background:@wl_line;color:@wl_line;min-height:1px;min-width:1px;}
+.whisperless button {background:@wl_subtle;color:@wl_text;border:1px solid @wl_line;min-height:32px;border-radius:9px;box-shadow:none;text-shadow:none;font-weight:500;font-size:13px;padding:0 13px;}
+.whisperless button.primary {color:@wl_inverse;background:@wl_text;border:1px solid @wl_text;font-weight:600;}
+.whisperless button.flat,.whisperless button.nav {background:transparent; border:1px solid transparent;box-shadow:none;padding:0 8px;}
+.whisperless button.nav {font-size:13.5px;min-height:33px;font-weight:400;padding:0 11px;}
+.whisperless button:hover {background:alpha(@wl_accent,.11);}
+.whisperless button.primary:hover {background:alpha(@wl_text,.85);}
+.whisperless button:active {opacity:.72;}
+.whisperless button.nav.current {background:alpha(@wl_text,.085);font-weight:600;}
+.whisperless button.nav.current image,.whisperless button.text-action {color:@wl_accent;}
+.whisperless button:disabled {opacity:.46;}
+.whisperless entry, .whisperless passwordentry,.whisperless searchentry {color:@wl_text; background:@wl_subtle;min-height:32px;border:1px solid @wl_line;border-radius:9px; box-shadow:none;caret-color:@wl_accent;}
+.whisperless entry,.whisperless passwordentry {padding:0 9px;}
+.whisperless entry text {background:transparent;}
+.whisperless textview,.whisperless textview text {background:transparent; color:@wl_text;caret-color:@wl_accent;}
+.whisperless .segments {border-radius:10px;background:alpha(@wl_text,.075);padding:3px;}
+.whisperless .segments button {border:1px solid transparent;background:transparent;border-radius:8px;padding:0 9px;min-height:27px;color:@wl_muted;}
+.whisperless .segments button:checked {background:@wl_panel; border:1px solid @wl_line;color:@wl_text;box-shadow:0 1px 2px rgba(0,0,0,.08);font-weight:600;}
+.whisperless .segments button:hover {background:alpha(@wl_accent,.10);}
+.whisperless button:focus-visible,.whisperless entry:focus-within,.whisperless passwordentry:focus-within,.whisperless switch:focus-visible {outline:2px solid @wl_accent;outline-offset:1px;}
+.whisperless switch:checked,.whisperless check:checked {background:@wl_accent; color:@wl_inverse;}
+.whisperless .cap {background:@wl_panel; border:1px solid @wl_line;border-radius:7px;min-height:28px;min-width:22px;padding:0 6px;box-shadow:0 1px 0 alpha(@wl_text,.22);font-weight:600;font-size:13px;}
+.whisperless .practice .cap {min-width:48px;min-height:46px;font-size:20px;border-radius:11px;}
+.whisperless .practice.active .cap {background:@wl_selected;color:@wl_accent;}
+.whisperless .total {font-size:54px;font-weight:800;letter-spacing:-1.6px;font-feature-settings:"tnum";}
+.whisperless .figure {font-weight:700;font-size:19px;font-feature-settings:"tnum";}
+.whisperless .track {border-radius:10px;background:alpha(@wl_text,.057);min-width:15px;}
+.whisperless .bar {border-radius:9px;background:alpha(@wl_text,.40);min-width:15px;}
+.whisperless .bar.last {background:@wl_accent;}
+.whisperless .muted {color:@wl_muted;}
+.whisperless .toast {color:@wl_inverse;background:@wl_text;padding:12px 16px;border-radius:12px;box-shadow:0 2px 10px rgba(0,0,0,.2);}
+.whisperless .recording {background:@wl_selected;border-radius:14px;padding:12px 14px;}
+.whisperless .preview {font-size:16px; line-height:1.35;}
+.whisperless .setup-title {font-size:30px;font-weight:800;letter-spacing:-.9px;}
+.whisperless .status {font-size:12px;}
+.whisperless .warn {color:#cd7421;}
+.whisperless .ok {color:#399659;}
+.whisperless .danger {color:#d84f4a;}
+.whisperless .subtle {background:@wl_subtle;border-radius:10px;padding:11px;}
+.whisperless .ready {background:alpha(@wl_accent,.11);border-radius:9px;color:@wl_accent;font-weight:600;padding:6px 9px;}
+.whisperless popover contents,.whisperless popover listview {background:@wl_panel; color:@wl_text;}
+.whisperless popover row:selected {background:@wl_selected;color:@wl_text;}
+.whisperless .control-pad {min-height:42px;min-width:148px;}
+.whisperless .note-actions button {background:@wl_panel;}
+.whisperless .note-actions button:hover {background:@wl_selected;}
+.whisperless .surface {background:@wl_panel;}
+
+.whisperless-hud {background:rgba(23,22,29,.96);color:#dfd2fc;border-radius:30px;border:1px solid rgba(255,255,255,.13);box-shadow:none;}
+
+.whisperless headerbar button {padding:0 5px;min-height:25px;min-width:25px;border-radius:8px;background:transparent;border-color:transparent;}
+.whisperless headerbar windowcontrols button {border-radius:18px;padding:0 2px;min-width:22px;}
+.whisperless headerbar button:hover {background:alpha(@wl_text,.08);}
+.whisperless headerbar windowcontrols button.close:hover {background:#c33540;color:white;}
+.whisperless button.text-action {font-weight:600;}
+.whisperless .practice {padding:3px;}

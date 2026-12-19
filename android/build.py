@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Offline Android build with only the JDK, Android SDK and Python standard library."""
 import argparse
+import base64
 import hashlib
 import os
 from pathlib import Path
@@ -25,13 +26,32 @@ def run(*args):
     subprocess.run(args, check=True, cwd=ROOT)
 
 
+def publisher_source(work, version, code):
+    key = (ROOT / "updates/publisher.b64").read_text("ascii").strip()
+    raw = base64.b64decode(key, validate=True)
+    # SubjectPublicKeyInfo: id-ecPublicKey + prime256v1, uncompressed 65-byte EC point.
+    if (len(raw) != 91 or not raw.startswith(bytes.fromhex("3059301306072a8648ce3d020106082a8648ce3d03010703420004"))
+            or not re.fullmatch(r"[1-9][0-9]{0,9}", code)):
+        raise SystemExit("Invalid update publisher or build code.")
+    java = work / "Publisher.java"
+    java.write_text(f"""package {PACKAGE};
+final class Publisher {{
+    static final String PUBLIC_KEY = "{key}";
+    static final String VERSION = "{version}";
+    static final long BUILD = {code}L;
+}}
+""", encoding="ascii")
+    return java
+
+
 def build(work, store, password):
     if not PLATFORM.is_file() or not TOOLS.is_dir():
         raise SystemExit("Set ANDROID_HOME to SDK 36 with Build Tools 36.0.0.")
     version = re.search(r'^version = "([0-9a-z.-]+)"$', (ROOT / "crates/core/Cargo.toml").read_text(),
                         re.MULTILINE).group(1)
     code = plistlib.loads((ROOT / "macOS/Resources/Info.plist").read_bytes())["CFBundleVersion"]
-    name = f"Whisperless-{version}.apk"
+    suffix = ".apk" if store else "-debug.apk"
+    name = f"Whisperless-{version}{suffix}"
     dist = ROOT / "dist" if store else TARGET
     if not store:
         store = work / "temporary.p12"
@@ -52,6 +72,7 @@ def build(work, store, password):
     run(TOOLS / "aapt2", "compile", "--dir", "android/res", "-o", resources)
     link += ["--java", generated, resources]
     sources = sorted(JAVA.glob("*.java"))
+    sources.append(publisher_source(work, version, code))
     run(*link)
     boot = os.pathsep.join((str(PLATFORM), str(TOOLS / "core-lambda-stubs.jar")))
     run("javac", "-g:none", "-encoding", "UTF-8", "-source", "8", "-target", "8",
@@ -70,7 +91,11 @@ def build(work, store, password):
     run(TOOLS / "zipalign", "-c", "4", signed)
     info = subprocess.check_output([TOOLS / "aapt2", "dump", "badging", signed], text=True)
     permissions = set(re.findall("uses-permission: name='([^']*)'", info))
-    expected = {"android.permission.RECORD_AUDIO", "android.permission.INTERNET"}
+    expected = {
+        "android.permission.RECORD_AUDIO", "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE", "android.permission.POST_NOTIFICATIONS",
+        "android.permission.REQUEST_INSTALL_PACKAGES",
+    }
     if (f"package: name='{PACKAGE}' versionCode='{code}' versionName='{version}'" not in info
             or f"launchable-activity: name='{PACKAGE}.MainActivity'" not in info
             or "minSdkVersion:'31'" not in info or "targetSdkVersion:'36'" not in info

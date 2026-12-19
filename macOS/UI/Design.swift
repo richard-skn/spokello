@@ -39,18 +39,20 @@ struct InterfaceTone {
             })
     }
 
-    // Neutral surfaces and inverted controls keep the waveform and the text in focus.
+    // Iris keeps the original violet accent and separates selected rows from hover.
     static let whisper = InterfaceTone(normal: (0x6244A8, 0xC7B4FF), increased: (0x442780, 0xE4DBFF))
-    static let whisperAction = InterfaceTone(normal: (0x18181B, 0xF5F4F7), increased: (0x000000, 0xFFFFFF))
-    static let actionLabel = InterfaceTone(normal: (0xFFFFFF, 0x17161A), increased: (0xFFFFFF, 0x000000))
-    static let supportingText = InterfaceTone(normal: (0x56555C, 0xBBBAC2), increased: (0x303034, 0xEAE9EF))
-    static let page = InterfaceTone(normal: (0xF8F8F9, 0x141416), increased: (0xFAFAFA, 0x0A0A0C))
-    static let navigation = InterfaceTone(normal: (0xF0F0F2, 0x1A1A1D), increased: (0xF6F6F7, 0x161617))
-    static let surface = InterfaceTone(normal: (0xFFFFFF, 0x212124), increased: (0xFFFFFF, 0x1C1C1F))
-    static let edge = InterfaceTone(normal: (0xE2E1E5, 0x363639), increased: (0x838189, 0x93929A))
+    static let whisperAction = InterfaceTone(normal: (0x2D233E, 0xE9E1FF), increased: (0x000000, 0xFFFFFF))
+    static let actionLabel = InterfaceTone(normal: (0xFFFFFF, 0x171324), increased: (0xFFFFFF, 0x000000))
+    static let supportingText = InterfaceTone(normal: (0x4E4B5D, 0xC1BECF), increased: (0x303034, 0xEAE9EF))
+    static let page = InterfaceTone(normal: (0xF7F6FD, 0x17161E), increased: (0xFAFAFA, 0x0A0A0C))
+    static let navigation = InterfaceTone(normal: (0xEBE9FA, 0x1F1D2A), increased: (0xF6F6F7, 0x161617))
+    static let surface = InterfaceTone(normal: (0xFEFEFF, 0x26242F), increased: (0xFFFFFF, 0x1C1C1F))
+    static let selectedRow = InterfaceTone(normal: (0xDED6FE, 0x393152), increased: (0xDED6FE, 0x393152))
+    static let edge = InterfaceTone(normal: (0xDAD7E8, 0x43414F), increased: (0x838189, 0x93929A))
 }
 
 extension Color {
+    static let selectedRow = InterfaceTone.selectedRow.dynamic
     static let whisper = InterfaceTone.whisper.dynamic
     static let whisperAction = InterfaceTone.whisperAction.dynamic
     static let actionLabel = InterfaceTone.actionLabel.dynamic
@@ -150,6 +152,11 @@ struct KeyCaps: View {
     }
 }
 
+enum NoteStyle {
+    static let title = Font.system(size: 22, weight: .semibold)
+    static let body = Font.system(size: 15)
+}
+
 struct PageTitle: View {
     let title: String
     var subtitle: String = ""
@@ -159,7 +166,7 @@ struct PageTitle: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.system(size: 26, weight: .bold)).tracking(-0.75).accessibilityAddTraits(.isHeader)
+            Text(title).font(.system(size: 28, weight: .bold)).tracking(-0.85).accessibilityAddTraits(.isHeader)
             if !subtitle.isEmpty {
                 Text(subtitle).foregroundStyle(Color.supportingText).fixedSize(horizontal: false, vertical: true)
             }
@@ -168,11 +175,12 @@ struct PageTitle: View {
 }
 
 struct PageColumn<Content: View>: View {
+    var maxWidth: CGFloat = 930
     @ViewBuilder let content: () -> Content
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 23) { content() }
-                .frame(maxWidth: 850, alignment: .leading)
+                .frame(maxWidth: maxWidth, alignment: .leading)
                 .padding(.horizontal, 30).padding(.top, 7).padding(.bottom, 34)
                 .frame(maxWidth: .infinity, alignment: .center)
         }
@@ -184,8 +192,8 @@ extension View {
         let outline = RoundedRectangle(cornerRadius: radius, style: .continuous)
         return background {
             outline.fill(Color.surface)
-                .shadow(color: .black.opacity(0.035), radius: 1, y: 1)
-                .shadow(color: .black.opacity(0.035), radius: 7, y: 3)
+                .shadow(color: .black.opacity(0.018), radius: 1, y: 1)
+                .shadow(color: .black.opacity(0.018), radius: 7, y: 3)
         }
         .overlay(outline.strokeBorder(Color.edge, lineWidth: 1).allowsHitTesting(false))
     }
@@ -227,7 +235,7 @@ struct PreferenceRow<Accessory: View>: View {
     var body: some View {
         HStack(spacing: 13) {
             if !icon.isEmpty {
-                Image(systemName: icon).font(.system(size: 15, weight: .medium)).foregroundStyle(.secondary).frame(
+                Image(systemName: icon).font(.system(size: 15, weight: .medium)).foregroundStyle(Color.whisper).frame(
                     width: 21
                 )
                 .accessibilityHidden(true)
@@ -259,6 +267,118 @@ struct MiniIcon: View {
     }
 }
 
+/// Keep short, related options equally wide even when the native picker sizes to its text.
+struct ChoiceStrip<Value: Hashable>: View {
+    let title: String
+    @Binding var selection: Value
+    let choices: [(Value, String)]
+    var icon: (Value) -> String? = { _ in nil }
+    var compact = false
+    @FocusState private var focus: Value?
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(choices, id: \.0) { value, name in
+                let selected = selection == value
+                Button {
+                    selection = value
+                } label: {
+                    HStack(spacing: 6) {
+                        if let symbol = icon(value) { Image(systemName: symbol).accessibilityHidden(true) }
+                        Text(name).lineLimit(1)
+                    }
+                    .font(.system(size: compact ? 12 : 13, weight: selected ? .semibold : .medium))
+                    .foregroundStyle(selected ? Color.whisper : Color.supportingText)
+                    .frame(maxWidth: .infinity, minHeight: compact ? 26 : 32)
+                    .background {
+                        if selected {
+                            RoundedRectangle(cornerRadius: compact ? 7 : 9, style: .continuous)
+                                .fill(scheme == .dark ? Color.whisper.opacity(0.12) : Color.selectedRow)
+                                .shadow(color: .black.opacity(0.1), radius: 1.5, y: 1)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: compact ? 7 : 9, style: .continuous)
+                                        .strokeBorder(
+                                            scheme == .dark ? Color.whisper.opacity(0.24) : Color.edge, lineWidth: 0.8
+                                        ))
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .focusable().focused($focus, equals: value)
+                .accessibilityLabel(name).accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .background(Color.quiet, in: RoundedRectangle(cornerRadius: compact ? 10 : 12, style: .continuous))
+        .accessibilityElement(children: .contain).accessibilityLabel(title)
+        .onKeyPress(keys: [.leftArrow, .rightArrow]) { key in
+            guard enabled, let focus, let index = choices.firstIndex(where: { $0.0 == focus }) else {
+                return .ignored
+            }
+            let next = index + (key.key == .rightArrow ? 1 : -1)
+            if choices.indices.contains(next) {
+                selection = choices[next].0
+                self.focus = choices[next].0
+            }
+            return .handled
+        }
+        .opacity(enabled ? 1 : 0.52)
+    }
+}
+
+/// Contextual help keeps links out of the primary flow, including during setup.
+struct HelpButton<Content: View>: View {
+    @EnvironmentObject private var model: AppModel
+    let title: String
+    @ViewBuilder var content: () -> Content
+    @UIState private var open = false
+
+    var body: some View {
+        Button {
+            open = true
+        } label: {
+            Label("Hilfe", systemImage: "questionmark.circle")
+        }
+        .buttonStyle(SecondaryButton()).fixedSize().accessibilityLabel("Hilfe zu " + title)
+        .popover(isPresented: $open, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 13) {
+                HStack {
+                    Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    Button {
+                        open = false
+                    } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    }.buttonStyle(.plain).accessibilityLabel("Hilfe schließen").keyboardShortcut(.cancelAction)
+                }
+                content()
+            }
+            .font(.system(size: 13)).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+            .padding(18).frame(width: 360, alignment: .leading)
+            .protectedWhileLocked(model.isLocked)
+        }
+        .onChange(of: model.isLocked) { _, locked in if locked { open = false } }
+    }
+}
+
+struct SecondaryButton: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        let outline = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        configuration.label
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(Color.primary)
+            .padding(.horizontal, 13).frame(minHeight: 34)
+            .background(Color.surface, in: outline)
+            .overlay(outline.strokeBorder(Color.edge))
+            .opacity(enabled ? (configuration.isPressed ? 0.62 : 1) : 0.48)
+            .contentShape(Rectangle())
+    }
+}
+
 struct SearchBox: View {
     @EnvironmentObject private var model: AppModel
     let hint: String
@@ -268,10 +388,17 @@ struct SearchBox: View {
         HStack(spacing: 7) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
             TextField(hint, text: Binding(get: { text }, set: { text = model.searchInput($0) }))
-                .textFieldStyle(.plain).focused($focused).onSubmit { focused = false }
+                .textFieldStyle(.plain).accessibilityLabel(hint).focused($focused).onSubmit { focused = false }
+                .onChange(of: model.searchRequest) { _, _ in focused = true }
+                .onKeyPress(.escape) {
+                    guard focused else { return .ignored }
+                    if text.isEmpty { focused = false } else { text = "" }
+                    return .handled
+                }
             if !text.isEmpty {
                 Button {
                     text = ""
+                    focused = true
                 } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                 }
@@ -319,12 +446,32 @@ struct HelpLine: View {
     }
 }
 
+struct DetailButton: DisclosureGroupStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button {
+                configuration.isExpanded.toggle()
+            } label: {
+                HStack(spacing: 5) {
+                    configuration.label
+                    if configuration.isExpanded { Image(systemName: "minus").accessibilityHidden(true) }
+                }
+            }.buttonStyle(TextAction())
+                .accessibilityValue(configuration.isExpanded ? "Geöffnet" : "Geschlossen")
+            if configuration.isExpanded { configuration.content }
+        }
+    }
+}
+
 struct TextAction: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .foregroundStyle(Color.whisper)
+            .font(.system(size: 12.5, weight: .medium))
+            .foregroundStyle(configuration.role == .destructive ? Color.red : Color.primary)
+            .padding(.horizontal, 10).frame(minHeight: 26)
+            .background(Color.quiet, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .opacity(enabled ? (configuration.isPressed ? 0.62 : 1) : 0.5)
             .contentShape(Rectangle())
     }

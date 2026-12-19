@@ -1,8 +1,8 @@
 //! Engine::open already runs retention. Refuse an unknown database before opening it.
-use crate::{Engine, Result, control::private_directory};
+use crate::{Engine, Result};
 use serde_json::{Value, json};
 use std::{
-    fs::{DirBuilder, OpenOptions},
+    fs::{DirBuilder, File, OpenOptions},
     io::{Read, Write},
     os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
     path::Path,
@@ -10,7 +10,27 @@ use std::{
 
 const UNSAFE: &str = "Die Bibliothek ist keine eindeutig zugeordnete Linux-Ablage. Bitte wähle ein eigenes XDG_DATA_HOME.";
 
+pub fn private_directory(path: &Path) -> Result<File> {
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .open(path)
+        .map_err(|_| "Kein privates Datenverzeichnis.")?;
+    let meta = file
+        .metadata()
+        .map_err(|_| "Kein privates Datenverzeichnis.")?;
+    // SAFETY: geteuid has no arguments and returns the effective user ID.
+    if meta.uid() != unsafe { libc::geteuid() } || meta.mode() & 0o7777 != 0o700 {
+        return Err("Kein privates Datenverzeichnis.".into());
+    }
+    Ok(file)
+}
+
 pub fn open(path: &Path) -> Result<Engine> {
+    open_library(path, true)
+}
+
+pub fn open_library(path: &Path, cli: bool) -> Result<Engine> {
     let dir = path.parent().ok_or(UNSAFE)?;
     DirBuilder::new()
         .recursive(true)
@@ -85,11 +105,13 @@ pub fn open(path: &Path) -> Result<Engine> {
     } else {
         engine.call("settings", Value::Null)?
     };
-    if settings["historyDays"] != 0
-        || settings["learning"] != false
-        || settings["audioMode"] != "off"
-        || settings["stats"] != true
-        || engine.call("history", json!({"limit":1}))? != json!([])
+    // The desktop explicitly exposes storage preferences. CLI flags alone cannot grant them.
+    if cli
+        && (settings["historyDays"] != 0
+            || settings["learning"] != false
+            || settings["audioMode"] != "off"
+            || settings["stats"] != true
+            || engine.call("history", json!({"limit":1}))? != json!([]))
     {
         return Err(UNSAFE.into());
     }

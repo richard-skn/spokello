@@ -62,6 +62,7 @@ struct Request {
     text_model: String,
     #[serde(rename = "allowOpenAIText")]
     allow_openai_text: bool,
+    skip_rewrite: bool,
     languages: Vec<String>,
     project_id: Option<String>,
     source_app: Option<String>,
@@ -121,6 +122,11 @@ impl Request {
         }
         // Secondary transmission is off for every non-OpenAI provider until explicitly enabled.
         q.allow_openai_text = match provider {
+            _ if q.skip_rewrite => {
+                // A dictation opt-out overrides any previous consent, including for OpenAI speech.
+                q.excerpt.zeroize();
+                false
+            }
             "local" => false,
             "openai" => true,
             _ => q.allow_openai_text,
@@ -693,6 +699,8 @@ impl Engine {
 
     pub fn call(&self, op: &str, data: Value) -> Reply {
         match op {
+            "checkUpdate" => crate::update::check(&data).map_err(Into::into),
+            "cachedUpdate" => crate::update::cached().map_err(Into::into),
             "gesture" | "practice" => {
                 let mut machine = lock(if op == "gesture" {
                     &self.keys

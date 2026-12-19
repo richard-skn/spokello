@@ -1,18 +1,29 @@
 import AppKit
 
-private final class InstallView: NSView {
-    private let start = ProcessInfo.processInfo.systemUptime
+final class InstallView: NSView {
+    private var signalTime: TimeInterval = 0.25
+    private let instruction = NSTextField(labelWithString: InstallerArt.instruction)
     private let message = NSTextField(labelWithString: "")
     private var dragging = false
     private var hover = false
     private var timer: Timer?
     private let source: URL
-    private let applications = URL(fileURLWithPath: "/Applications", isDirectory: true)
-    private var alreadyPresent: Bool {
-        let own = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications")
-        return [applications, own].contains { base in
-            FileManager.default.fileExists(atPath: base.appendingPathComponent("Whisperless.app").path)
-        }
+    private let applications: URL
+    private let running: () -> Bool
+    private let confirm: (InstallerCopy.Update) -> Bool
+    private var pendingUpdate: InstallerCopy.Update?
+    private var installed: URL?
+    private(set) var copying = false
+    var animating: Bool { timer != nil }
+
+    private static func confirmUpdate(_ update: InstallerCopy.Update) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "Whisperless aktualisieren?"
+        alert.informativeText =
+            "Build \(update.oldBuild) wird durch Build \(update.newBuild) ersetzt. Die Einstellungen und deine Diktate bleiben erhalten."
+        alert.addButton(withTitle: "Aktualisieren")
+        alert.addButton(withTitle: "Abbrechen").keyEquivalent = "\u{1b}"
+        return alert.runModal() == .alertFirstButtonReturn
     }
 
     private lazy var icon: InstallerSource = InstallerSource(
@@ -36,12 +47,31 @@ private final class InstallView: NSView {
 
     private func iconRect(_ p: NSPoint) -> NSRect { NSRect(x: p.x - 56, y: p.y - 56, width: 112, height: 112) }
 
-    init(source: URL) {
+    init(
+        source: URL,
+        locations: [URL] = [
+            URL(fileURLWithPath: "/Applications", isDirectory: true),
+            FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications"),
+        ],
+        running: @escaping () -> Bool = {
+            NSRunningApplication.runningApplications(withBundleIdentifier: "app.whisperless.macos").contains {
+                !$0.isTerminated
+            }
+        },
+        confirm: @escaping (InstallerCopy.Update) -> Bool = InstallView.confirmUpdate
+    ) {
         self.source = source
+        self.running = running
+        self.confirm = confirm
+        let copies = locations.map { $0.appendingPathComponent("Whisperless.app") }.filter {
+            var info = stat()
+            return lstat($0.path, &info) == 0 || errno != ENOENT
+        }
+        let existing = copies.first
+        applications = existing?.deletingLastPathComponent() ?? locations[0]
         super.init(frame: NSRect(origin: .zero, size: InstallerArt.size))
-        let instruction = NSTextField(labelWithString: InstallerArt.instruction)
         instruction.font = .systemFont(ofSize: 16)
-        instruction.textColor = InstallerArt.color(0xC4D2EB)
+        instruction.textColor = InstallerArt.color(0xD9D3E6)
         instruction.frame = NSRect(x: 10, y: 254, width: 620, height: 23)
         instruction.alignment = .center
         addSubview(instruction)
@@ -51,11 +81,31 @@ private final class InstallView: NSView {
         folder.focusRingType = .exterior
         message.alignment = .center
         message.font = .systemFont(ofSize: 13)
-        message.textColor = InstallerArt.color(0xB5C2DB)
+        message.textColor = InstallerArt.color(0xBEB8CD)
         message.frame = NSRect(x: 10, y: 26, width: 620, height: 22)
         addSubview(message)
-        if alreadyPresent {
-            message.stringValue = "Whisperless ist bereits installiert."
+        let build = InstallerCopy.build(source)
+        if copies.count > 1 {
+            block("Whisperless liegt in beiden Programme-Ordnern. Keine Kopie wurde verändert.")
+        } else if let existing, let build, let old = InstallerCopy.build(existing) {
+            if old >= build {
+                showInstalled(
+                    existing,
+                    title: old == build
+                        ? "Build \(build) ist bereits installiert." : "Ein neuerer Build ist bereits installiert.")
+            } else if let update = InstallerCopy.update(from: existing, to: source), update.oldBuild == old,
+                update.newBuild == build
+            {
+                pendingUpdate = update
+                instruction.stringValue = "Ziehe Whisperless zum Aktualisieren auf „Programme“."
+                folder.setAccessibilityLabel("Whisperless aktualisieren")
+                icon.allowsExternalCopy = false
+                message.stringValue = "Build \(old) auf \(build) aktualisieren · Oder klicke auf den Ordner."
+            } else {
+                block("Die vorhandene App hat sich geändert. Öffne den Installer erneut.")
+            }
+        } else if existing != nil || build == nil {
+            block("Diese App lässt sich nicht prüfen. Es wurde nichts ersetzt.")
         } else {
             message.stringValue = "Oder klicke zum Installieren auf den Ordner."
         }
@@ -79,43 +129,114 @@ private final class InstallView: NSView {
     }
 
     @objc private func updateMotion() {
+        setMotion(
+            visible: window?.occlusionState.contains(.visible) == true,
+            reduced: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    }
+
+    func setMotion(visible: Bool, reduced: Bool) {
         timer?.invalidate()
         timer = nil
         needsDisplay = true
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
-            window?.occlusionState.contains(.visible) == true
-        else { return }
-        let timer = Timer(timeInterval: 1.0 / 24, repeats: true) { [weak self] _ in
-            self?.setNeedsDisplay(NSRect(x: 204, y: 92, width: 212, height: 138))
+        signalTime = 0.25
+        guard visible && !reduced else { return }
+        let start = ProcessInfo.processInfo.systemUptime
+        let timer = Timer(timeInterval: 1.0 / 24, repeats: true) { [weak self] tick in
+            guard let self else {
+                tick.invalidate()
+                return
+            }
+            self.signalTime = 0.25 + ProcessInfo.processInfo.systemUptime - start
+            self.setNeedsDisplay(InstallerArt.signalBounds)
         }
         timer.tolerance = 0.005
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
     }
 
+    private func report(_ text: String) {
+        message.stringValue = text
+        NSAccessibility.post(element: message, notification: .valueChanged)
+    }
+
+    private func block(_ text: String) {
+        folder.isEnabled = false
+        icon.isEnabled = false
+        instruction.stringValue = "Installation angehalten"
+        report(text)
+    }
+
+    private func showInstalled(_ app: URL, title: String) {
+        installed = app
+        pendingUpdate = nil
+        icon.allowsExternalCopy = false
+        icon.setAccessibilityLabel("Whisperless ist installiert")
+        instruction.stringValue = title
+        folder.setAccessibilityLabel("Whisperless im Finder zeigen")
+        report("Klicke auf „Programme“, um die App im Finder zu zeigen.")
+    }
+
     private func install() -> Bool {
-        func report(_ text: String) {
-            message.stringValue = text
-            NSAccessibility.post(element: message, notification: .valueChanged)
+        guard !copying, folder.isEnabled else { return false }
+        if let installed {
+            guard InstallerCopy.valid(installed) else {
+                block("Die installierte App hat sich geändert. Öffne den Installer erneut.")
+                return false
+            }
+            NSWorkspace.shared.activateFileViewerSelecting([installed])
+            return true
         }
-        guard !alreadyPresent else {
-            report("Schon installiert. Die vorhandene App bleibt unverändert.")
+        guard !running() else {
+            report(Self.quitHint)
             return false
         }
+        let update = pendingUpdate
+        if let update, !confirm(update) {
+            report("Update abgebrochen. Deine Installation bleibt erhalten.")
+            return false
+        }
+        guard !running() else {
+            report(Self.quitHint)
+            return false
+        }
+        copying = true
+        icon.isEnabled = false
+        folder.isEnabled = false
+        report("Whisperless wird kopiert und geprüft …")
+        DispatchQueue.global(qos: .userInitiated).async { [source, applications, running] in
+            let result = Result {
+                try InstallerCopy.install(source, into: applications, replacing: update, canReplace: { !running() })
+            }
+            DispatchQueue.main.async { self.finish(result, updating: update != nil) }
+        }
+        return true
+    }
+
+    private static let quitHint = "Beende Whisperless zuerst über das Menüleistensymbol. Versuche es dann erneut."
+
+    private func finish(_ result: Result<Void, Error>, updating: Bool) {
+        copying = false
+        folder.isEnabled = true
+        icon.isEnabled = true
         do {
-            try InstallerCopy.install(source, into: applications)
-            report("Installiert. Du kannst Whisperless jetzt aus „Programme“ öffnen.")
-            return true
+            try result.get()
+            showInstalled(
+                applications.appendingPathComponent("Whisperless.app"),
+                title: updating ? "Whisperless wurde aktualisiert." : "Whisperless wurde installiert.")
+        } catch CocoaError.userCancelled {
+            report(Self.quitHint)
         } catch CocoaError.fileWriteFileExists {
-            report("Das Ziel ist belegt. Es wurde nichts ersetzt.")
+            block("Das Ziel hat sich geändert. Öffne den Installer erneut.")
         } catch CocoaError.fileWriteNoPermission {
-            report("Schreibrecht fehlt. Verwende die DMG-Datei im Finder.")
+            report("Im Programme-Ordner fehlt die Schreibberechtigung.")
         } catch CocoaError.fileReadCorruptFile {
-            report("App-Prüfung fehlgeschlagen. Öffne ein unverändertes Installationspaket.")
+            block("Öffne eine unveränderte Kopie des Installationspakets.")
+        } catch InstallerCopy.Recovery.required(let backup) {
+            block("Prüfe die gesicherte Kopie im Finder, bevor du fortfährst.")
+            NSWorkspace.shared.activateFileViewerSelecting([backup])
         } catch {
             report("Die Installation ist fehlgeschlagen. Prüfe den freien Speicherplatz.")
         }
-        return false
     }
 
     private let background = NSImage(size: InstallerArt.size, flipped: false) { _ in
@@ -125,13 +246,12 @@ private final class InstallView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         background.draw(at: .zero, from: .zero, operation: .copy, fraction: 1)
-        let elapsed = timer == nil ? 0.25 : ProcessInfo.processInfo.systemUptime - start
-        InstallerArt.signal(time: elapsed, dragging: dragging, hover: hover)
+        InstallerArt.signal(time: signalTime, dragging: dragging, hover: hover)
         if hover {
             let target = NSBezierPath(roundedRect: folder.frame.insetBy(dx: -5, dy: -5), xRadius: 27, yRadius: 27)
-            InstallerArt.color(0x73BFFF, 0.18).setFill()
+            InstallerArt.color(0xB296FF, 0.18).setFill()
             target.fill()
-            InstallerArt.color(0x96CFFF).setStroke()
+            InstallerArt.color(0xD3BFFF).setStroke()
             target.lineWidth = 2
             target.stroke()
         }
@@ -174,12 +294,14 @@ private final class InstallerApp: NSObject, NSApplicationDelegate, NSWindowDeleg
         let panel = InstallView(source: source)
         let window = NSWindow(
             contentRect: panel.bounds,
-            styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView], backing: .buffered, defer: false)
+            styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView], backing: .buffered,
+            defer: false)
         window.title = "Whisperless installieren"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.appearance = NSAppearance(named: .darkAqua)
         window.isMovableByWindowBackground = true
+        window.delegate = self
         window.isReleasedWhenClosed = false
         window.contentView = panel
         window.center()
@@ -188,5 +310,11 @@ private final class InstallerApp: NSObject, NSApplicationDelegate, NSWindowDeleg
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    private var copying: Bool { (window?.contentView as? InstallView)?.copying == true }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool { !copying }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        copying ? .terminateCancel : .terminateNow
+    }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }

@@ -13,6 +13,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
 
+#[cfg(windows)]
+mod windows;
+
 const UNAVAILABLE: &str = "Die lokale Whisper-Laufzeit ist nicht verfügbar.";
 const FAILED: &str = "Die lokale Spracherkennung ist fehlgeschlagen. Prüfe das Whisper-Modell.";
 const DEADLINE: Duration = Duration::from_secs(15 * 60);
@@ -43,7 +46,11 @@ fn runtime_path() -> Option<PathBuf> {
             .map(PathBuf::from)
             .find(|path| executable(path))
     }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(windows)]
+    {
+        windows::runtime(&std::env::current_exe().ok()?)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
     None
 }
 
@@ -120,6 +127,7 @@ fn transcribe(
     if pcm.iter().all(|&sample| sample == 0) {
         return Err(EMPTY.into());
     }
+    #[cfg(not(windows))]
     if !model.is_absolute()
         || !model
             .symlink_metadata()
@@ -127,6 +135,12 @@ fn transcribe(
     {
         return Err("Das lokale Whisper-Modell fehlt oder ist nicht lesbar.".into());
     }
+    // Keep the checked files open without write or delete sharing until the helper exits.
+    #[cfg(windows)]
+    let _model = windows::regular_file(model)
+        .ok_or("Das lokale Whisper-Modell fehlt oder ist nicht lesbar.")?;
+    #[cfg(windows)]
+    let _cli = windows::regular_file(cli).ok_or(UNAVAILABLE)?;
     let mut command = Command::new(cli);
     command
         .arg("--model")
@@ -139,7 +153,7 @@ fn transcribe(
         "--no-prints",
         "--no-timestamps",
         "--output-file",
-        "/dev/null",
+        if cfg!(windows) { "NUL" } else { "/dev/null" },
         "--file",
         "-",
     ]);
@@ -180,10 +194,24 @@ fn run(
         };
         #[cfg(not(unix))]
         command.stdin(Stdio::piped());
+        command.env_clear();
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+            let folder = Path::new(command.get_program())
+                .parent()
+                .ok_or(UNAVAILABLE)?
+                .to_owned();
+            command.current_dir(folder).creation_flags(CREATE_NO_WINDOW);
+            if let Some(root) = std::env::var_os("SystemRoot") {
+                command.env("SystemRoot", root);
+            }
+        }
+        #[cfg(not(windows))]
+        command.current_dir("/");
         let mut child = Running(
             command
-                .env_clear()
-                .current_dir("/")
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
                 .spawn()

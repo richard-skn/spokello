@@ -5,9 +5,8 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
-    fs::{self, DirBuilder, File, Metadata, OpenOptions},
-    io::{self, Read, Write},
-    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
+    fs::{self, OpenOptions},
+    io::{Read, Write},
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
@@ -15,7 +14,18 @@ use std::{
     },
     time::Duration,
 };
+#[cfg(unix)]
+use std::{
+    fs::{DirBuilder, File, Metadata},
+    io,
+    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
+};
 use tokio::sync::watch;
+
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+use windows::{Stamp, file_stamp, open_model};
 
 const SOURCES: &str =
     "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1";
@@ -108,21 +118,39 @@ impl Drop for Partial {
 }
 
 // File identity must survive between verification and use. Recheck after replacement or edits.
+#[cfg(unix)]
 #[derive(PartialEq, Eq, Clone, Copy)]
-struct Stamp(u64, u64, u64, i64, i64, i64, i64);
-
-fn stamp(meta: &Metadata) -> Stamp {
-    Stamp(
-        meta.dev(),
-        meta.ino(),
-        meta.len(),
-        meta.ctime(),
-        meta.ctime_nsec(),
-        meta.mtime(),
-        meta.mtime_nsec(),
-    )
+struct Stamp {
+    bytes: u64,
+    identity: (u64, u64),
+    changed: (i64, i64),
+    modified: (i64, i64),
 }
 
+#[cfg(unix)]
+fn stamp(meta: &Metadata) -> Stamp {
+    Stamp {
+        bytes: meta.len(),
+        identity: (meta.dev(), meta.ino()),
+        changed: (meta.ctime(), meta.ctime_nsec()),
+        modified: (meta.mtime(), meta.mtime_nsec()),
+    }
+}
+
+#[cfg(unix)]
+fn file_stamp(file: &File) -> Result<Stamp> {
+    Ok(stamp(&file.metadata().map_err(|_| FILE)?))
+}
+
+#[cfg(unix)]
+fn open_model(path: &Path) -> io::Result<File> {
+    OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+}
+
+#[cfg(unix)]
 fn owned(meta: &Metadata) -> bool {
     // SAFETY: geteuid has no arguments or preconditions.
     meta.uid() == unsafe { libc::geteuid() } && meta.mode() & 0o022 == 0
@@ -148,7 +176,9 @@ impl Models {
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
-        let dir = parent.canonicalize().map_err(|_| FILE)?.join("models");
+        #[cfg(unix)]
+        let parent = parent.canonicalize().map_err(|_| FILE)?;
+        let dir = parent.join("models");
         let models = Self {
             dir,
             transfer: Mutex::default(),
@@ -164,6 +194,7 @@ impl Models {
         Ok(models)
     }
 
+    #[cfg(unix)]
     fn directory(&self, create: bool) -> Result<File> {
         if create
             && let Err(error) = DirBuilder::new().mode(0o700).create(&self.dir)
@@ -195,6 +226,7 @@ impl Models {
 
     // Only while holding the cross-process folder lock. Never enumerate arbitrary .part
     // files. A crash can occur after linking the verified file but before unlinking the temp.
+    #[cfg(unix)]
     fn discard_partial(&self, model: &Model) {
         let path = self.partial_path(model);
         let Ok(part) = path.symlink_metadata() else {
@@ -218,9 +250,12 @@ impl Models {
         }
     }
 
-    fn metadata(&self, m: &Model) -> Result<Option<Metadata>> {
+    #[cfg(unix)]
+    fn metadata(&self, m: &Model) -> Result<Option<Stamp>> {
         match self.dir.join(m.file).symlink_metadata() {
-            Ok(meta) if meta.is_file() && owned(&meta) && meta.nlink() == 1 => Ok(Some(meta)),
+            Ok(meta) if meta.is_file() && owned(&meta) && meta.nlink() == 1 => {
+                Ok(Some(stamp(&meta)))
+            }
             Ok(_) => Err(FILE.into()),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(_) => Err(FILE.into()),
@@ -245,12 +280,12 @@ impl Models {
             };
             let current = transfer.as_ref().filter(|x| x.model.id == model.id);
             let valid = info.as_ref().is_some_and(|meta| {
-                meta.len() == model.bytes && verified.get(model.id) == Some(&stamp(meta))
+                meta.bytes == model.bytes && verified.get(model.id) == Some(meta)
             });
             rows.push(json!({
                 "id": model.id, "name": model.name, "bytes": model.bytes, "file": model.file,
                 "installed": info.is_some(), "verified": valid,
-                "sizeOK": info.is_some_and(|file| file.len() == model.bytes),
+                "sizeOK": info.is_some_and(|file| file.bytes == model.bytes),
                 "downloading": current.is_some(),
                 "received": current.map_or(0, |x| x.bytes.load(Ordering::Relaxed))
             }));
@@ -263,20 +298,15 @@ impl Models {
     pub fn checked(&self, m: &Model) -> Result<PathBuf> {
         let _folder = self.directory(false)?;
         let path = self.dir.join(m.file);
-        let meta = self.metadata(m)?.ok_or(MISSING)?;
-        let current = stamp(&meta);
-        if meta.len() != m.bytes {
+        let current = self.metadata(m)?.ok_or(MISSING)?;
+        if current.bytes != m.bytes {
             return Err(CORRUPT.into());
         }
         if self.verified.lock().map_err(|_| FILE)?.get(m.id) == Some(&current) {
             return Ok(path);
         }
-        let mut input = OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(&path)
-            .map_err(|_| FILE)?;
-        if stamp(&input.metadata().map_err(|_| FILE)?) != current {
+        let mut input = open_model(&path).map_err(|_| FILE)?;
+        if file_stamp(&input)? != current {
             return Err(CORRUPT.into());
         }
         let mut hash = Sha256::new();
@@ -290,7 +320,7 @@ impl Models {
             hash.update(&buf[..n]);
             remaining -= n as u64;
         }
-        if !matches_digest(hash, m.sha) || stamp(&self.metadata(m)?.ok_or(MISSING)?) != current {
+        if !matches_digest(hash, m.sha) || self.metadata(m)?.ok_or(MISSING)? != current {
             return Err(CORRUPT.into());
         }
         self.verified
@@ -393,13 +423,11 @@ impl Models {
             return Err(CORRUPT.into());
         }
         let part = self.partial_path(m);
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .custom_flags(libc::O_NOFOLLOW)
-            .open(&part)
-            .map_err(|_| FILE)?;
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+        let mut file = options.open(&part).map_err(|_| FILE)?;
         let temp = Partial(part);
         let mut hash = Sha256::new();
         let mut size = 0u64;
@@ -418,12 +446,20 @@ impl Models {
         file.sync_all().map_err(|_| FILE)?;
         let path = self.dir.join(m.file);
         fs::hard_link(&temp.0, &path).map_err(|_| FILE)?;
+        // A Windows unlink can remain pending until the last write handle closes.
+        #[cfg(windows)]
+        drop(file);
         drop(temp);
-        let meta = file.metadata().map_err(|_| FILE)?;
-        self.verified
-            .lock()
-            .map_err(|_| FILE)?
-            .insert(m.id, stamp(&meta));
+        #[cfg(unix)]
+        {
+            let installed = file_stamp(&file)?;
+            self.verified
+                .lock()
+                .map_err(|_| FILE)?
+                .insert(m.id, installed);
+        }
+        #[cfg(windows)]
+        self.checked(m)?;
         Ok(())
     }
 }

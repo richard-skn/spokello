@@ -1,5 +1,11 @@
 # Release notes
 
+## [0.1.0-alpha.8 · 17 December 2026](https://github.com/richard-skn/whisperless/releases/tag/v0.1.0-alpha.8)
+
+- Added the shared GTK 4 desktop client, a Windows per-user installer and Linux packages for Arch and Omarchy, Debian and Fedora.
+- Integrated shortcuts on supported Hyprland sessions and added project-based notes on the desktop.
+- Introduced signed update catalogs, separate from the checksums used for manual downloads. The Android build uses its own APK and installer flow.
+
 ## 0.1.0-alpha.6 · 16 December 2026
 
 - Added a single default Mac dictation shortcut and a draft for cases where the insertion target is uncertain.

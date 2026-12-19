@@ -15,7 +15,6 @@ final class Taking {
     let probe: Bool
     let live: Bool
     let retry: Bool
-    let learn: Bool
     let destination: Destination
     var started = false
     var ending = false
@@ -71,7 +70,7 @@ final class Taking {
 
     init(
         key: Shortcut, target: MacTextTarget?, project: String?, probe: Bool,
-        live: Bool, retry: Bool, learn: Bool, noteCaret: NoteCaret? = nil,
+        live: Bool, retry: Bool, noteCaret: NoteCaret? = nil,
         stillMissing: (() -> Bool)? = nil
     ) {
         shortcut = key
@@ -83,7 +82,6 @@ final class Taking {
         self.probe = probe
         self.live = live
         self.retry = retry
-        self.learn = learn
         destination = (probe || retry) ? .ask : key.destination
         if probe { indication = .probe }
         if !probe && !retry && (destination == .note || noteCaret != nil) { indication = .note }
@@ -281,7 +279,8 @@ extension AppModel {
         // App exceptions apply even to the dedicated note key. Only a field target needs AX.
         let origin = !test && retry == nil ? NSWorkspace.shared.frontmostApplication : nil
         let readContext =
-            external && textProcessingEnabled && prefs.useContext && !prefs.excludes(origin?.bundleIdentifier)
+            external && correctDictations && key.mode != "raw" && prefs.useContext
+            && !prefs.excludes(origin?.bundleIdentifier)
             && !privateMode
         let live = prefs.liveEnabled && retry == nil
 
@@ -302,9 +301,6 @@ extension AppModel {
                 && NSWorkspace.shared.frontmostApplication?.processIdentifier != origin?.processIdentifier
             let excluded = switched || prefs.excludes(bundle) || (!test && retry == nil && bundle == nil)
             let permit = readContext && !excluded
-            let learn =
-                !test && retry == nil && !privateMode && settings.flag("learning") && !excluded
-                && prefs.allowsLearning(in: bundle)
             let identity = permit ? target?.windowIdentity : nil
             let projectID: String?
             if let retry {
@@ -324,18 +320,19 @@ extension AppModel {
             }
             let take = Taking(
                 key: key, target: target, project: projectID, probe: test, live: live, retry: retry != nil,
-                learn: learn, noteCaret: caret, stillMissing: stillMissing)
+                noteCaret: caret, stillMissing: stillMissing)
             // A fallback note needs a second focus check after transcription, on the main thread.
             let note = !test && retry == nil && key.destination == .note
             var data: Fields = [
                 "id": retry?.id ?? take.job, "job": take.job, "mode": key.mode,
-                "model": live ? "gpt-live-transcribe" : prefs.batchModel, "textModel": prefs.textModel,
+                "model": live ? SpeechCatalog.liveModel : prefs.batchModel,
+                "textModel": correctDictations ? prefs.textModel : "",
                 "languages": prefs.recognitionLanguages, "live": live,
-                "useDictionary": prefs.useDictionary && retry == nil && !excluded && !privateMode,
-                "learn": learn, "test": test, "note": note, "automatic": key.destination == .fallbackNote,
+                "useDictionary": false,
+                "learn": false, "test": test, "note": note, "automatic": key.destination == .fallbackNote,
                 "retry": retry != nil,
                 "originalOnWarning": !prefs.reviewCorrections && (key.mode == "standard" || (!test && retry == nil)),
-                "allowOpenAIText": textProcessingEnabled,
+                "allowOpenAIText": correctDictations, "skipRewrite": !correctDictations,
                 "profile": prefs.writingProfile(in: external ? bundle : nil, privateMode: privateMode),
             ]
             if live { data["liveDelay"] = prefs.liveTempo.rawValue }
@@ -587,30 +584,8 @@ extension AppModel {
             offer(hint)
             return
         }
-        writeOnce(text, to: target, confirmed: false) { [weak self] error in
-            if let error {
-                offer(error)
-                return
-            }
-            if storageError == nil, !take.destinationChanged {
-                self?.observeEdit(target, recordID: reply.string("id"), projectID: take.project, allowed: take.learn)
-            }
-        }
-    }
-
-    func observeEdit(_ target: MacTextTarget, recordID: String, projectID: String?, allowed: Bool) {
-        guard allowed, !isLocked, !closing, !privateMode, settings.flag("learning"),
-            prefs.allowsLearning(in: target.bundleID),
-            projectID != nil || (prefs.learnPersonalCorrections && settings.int("historyDays") != 0)
-        else { return }
-        observing?.stopObserving()
-        observing = target
-        target.observeCorrection(for: 5) { [weak self, weak target] before, after in
-            guard let self, let target, self.observing === target else { return }
-            self.receiveCorrection(before: before, after: after, recordID: recordID, projectID: projectID)
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 5.5) { [weak self, weak target] in
-            if self?.observing === target { self?.observing = nil }
+        writeOnce(text, to: target, confirmed: false) { error in
+            if let error { offer(error) }
         }
     }
 

@@ -92,42 +92,40 @@ struct MicrophoneControl: View {
     }
 }
 
-private struct ProcessingChoice: View {
+struct ProcessingChoice: View {
     @EnvironmentObject private var model: AppModel
+    var showTempo = true
+    private var detail: String {
+        if model.prefs.isLocal { return "Die Aufnahme bleibt auf diesem Mac." }
+        if model.prefs.liveEnabled {
+            return "OpenAI erhält Ton schon beim Sprechen. Nach dem Loslassen bleibt oft weniger Wartezeit."
+        }
+        return "Erst beim Loslassen geht der Ton an \(model.prefs.providerName)."
+    }
+
     var body: some View {
-        PreferenceRow(
-            "Verarbeitung",
-            model.prefs.isLocal
-                ? "Die Spracherkennung läuft nach dem Loslassen auf diesem Mac."
-                : model.prefs.liveEnabled
-                    ? "OpenAI empfängt Audio sofort und zeigt vorläufige Wörter. Erst das fertige Diktat wird formatiert und eingefügt."
-                    : "Die Aufnahme geht erst am Ende an \(model.prefs.providerName). Bis dahin verwirfst du sie mit Esc.",
-            icon: "waveform"
-        ) {
+        PreferenceRow("Verarbeitung", detail, icon: "waveform.path") {
             if model.prefs.supportsLive {
-                Picker("Verarbeitung", selection: $model.prefs.live) {
-                    Text("Nach dem Diktat").tag(false)
-                    Text("Live").tag(true)
-                }.pickerStyle(.segmented).labelsHidden().frame(width: 234)
-                    .disabled(model.busy || model.keyBusy)
+                ChoiceStrip(
+                    title: "Verarbeitung", selection: $model.prefs.live,
+                    choices: [(false, "Nach dem Diktat"), (true, "Live")], compact: true
+                )
+                .frame(width: 248)
+                .disabled(model.busy || model.keyBusy || model.transformBusy)
             } else {
-                Text("Nach dem Diktat").font(.callout).help("Live ist in Whisperless mit OpenAI verfügbar.")
+                Text("Nach dem Diktat").font(.callout).help("Live ist mit OpenAI verfügbar.")
             }
         }
-        if model.prefs.liveEnabled {
-            DisclosureGroup("Live-Tempo · \(model.prefs.liveTempo.name)") {
-                HStack {
-                    Text(model.prefs.liveTempo.detail)
-                        .foregroundStyle(Color.supportingText).fixedSize(horizontal: false, vertical: true)
-                    Spacer()
-                    Picker("Live-Tempo", selection: $model.prefs.liveTempo) {
-                        ForEach(LiveTempo.allCases, id: \.self) { item in
-                            Text(item.name).tag(item)
-                        }
+        if showTempo && model.prefs.liveEnabled {
+            FineLine()
+            PreferenceRow("Live-Vorschau", model.prefs.liveTempo.detail, icon: "speedometer") {
+                Picker("Live-Vorschau", selection: $model.prefs.liveTempo) {
+                    ForEach(LiveTempo.allCases, id: \.self) { item in
+                        Text(item.name).tag(item)
                     }
-                    .labelsHidden().frame(width: 145).disabled(model.busy)
-                }.padding(.top, 7)
-            }.font(.system(size: 12)).padding(.leading, 50).padding(.trailing, 16).padding(.bottom, 13)
+                }
+                .labelsHidden().disabled(model.busy || model.keyBusy)
+            }
         }
     }
 }
@@ -250,7 +248,7 @@ struct AudioSettings: View {
                 LanguageControl()
                 FineLine()
                 PreferenceRow(
-                    "Aufnahmeleiste", "Der Pfeil zeigt das Ziel. Bei „?“ ist das Feld noch offen.",
+                    "Aufnahmeleiste", "Das App-Symbol zeigt das Ziel. Bei „?“ ist das Textfeld noch offen.",
                     icon: "waveform.path"
                 ) {
                     HStack(spacing: 12) {
@@ -275,7 +273,7 @@ struct ProbeTiming: View {
         let total = result.int("latencyMs", -1)
         let transcript = result.int("transcriptionMs", -1)
         let rewrite = result.int("rewriteMs", -1)
-        let live = result.string("model") == "gpt-live-transcribe"
+        let live = result.string("model") == SpeechCatalog.liveModel
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 6) {
                 if duration >= 0 { Text("\(Double(duration) / 1000, specifier: "%.1f") s gesprochen") }
@@ -283,7 +281,7 @@ struct ProbeTiming: View {
                 if total >= 0 { Text("\(total) ms nach Aufnahmeende") }
                 if live, let tempo = LiveTempo(rawValue: result.string("liveDelay")) {
                     Text("·")
-                    Text(tempo.name)
+                    Text("Vorschau · " + tempo.name)
                 }
             }
             if transcript >= 0 || rewrite >= 0 {
@@ -324,7 +322,7 @@ struct ProbeControl: View {
         VStack(alignment: .leading, spacing: 11) {
             HStack(spacing: 15) {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("Zum Vorlesen")
+                    Text(model.prefs.advancedModes ? "Zum Vorlesen · Originalgetreu" : "Zum Vorlesen")
                         .font(.system(size: 13, weight: .semibold)).accessibilityAddTraits(.isHeader)
                     Text("„Hast du morgen Zeit für einen Kaffee?“")
                         .font(.system(size: 15, weight: .medium, design: .rounded))
@@ -350,7 +348,7 @@ struct ProbeControl: View {
                     ? "Lokale Probe auf diesem Mac, ohne Übertragung und ohne Verlauf."
                     : model.prefs.liveEnabled
                         ? "Kostenpflichtige Erkennung ab dem Start über OpenAI. Die Probe bleibt aus dem Verlauf."
-                        : "Erkennung nach dem Loslassen über \(model.prefs.providerName). \(model.prefs.supportsLive || !model.textProcessingEnabled ? "" : "Text an OpenAI. ")Kostenpflichtig, ohne Verlauf.",
+                        : "Erkennung nach dem Loslassen über \(model.prefs.providerName). \(model.prefs.supportsLive || model.prefs.advancedModes || !model.correctDictations ? "" : "Text an OpenAI. ")Kostenpflichtig, ohne Verlauf.",
                 icon: "lock")
         }
         .padding(16)
@@ -411,7 +409,8 @@ struct ProbeControl: View {
         } else {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Label("Text erkannt", systemImage: "checkmark.circle.fill")
+                    let mode = model.prefs.key(for: result.string("mode"))?.name
+                    Label(mode.map { "Text erkannt · " + $0 } ?? "Text erkannt", systemImage: "checkmark.circle.fill")
                         .font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.whisper)
                     Spacer()
                     Button("Entfernen") { model.probeResults = [] }.buttonStyle(TextAction())
@@ -423,23 +422,19 @@ struct ProbeControl: View {
                 } else if !result.string("rewriteWarning").isEmpty {
                     HelpLine("Ausgangstext verwendet. " + result.string("rewriteWarning"), icon: "info.circle")
                 }
-                DisclosureGroup("Details") {
-                    VStack(alignment: .leading, spacing: 6) {
-                        ProbeTiming(result: result)
-                        let models = [
-                            result.string("model"), result["rewriteMs"] is NSNumber ? result.string("textModel") : "",
-                        ]
-                        .filter { !$0.isEmpty }
-                        if !models.isEmpty {
-                            Text(models.joined(separator: " · ")).font(.caption)
-                                .foregroundStyle(Color.supportingText).textSelection(.enabled)
-                        }
-                        let original = result.string("rawText")
-                        if !original.isEmpty && original != text {
-                            Text("Original").font(.caption.bold())
-                            Text(original).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                        }
-                    }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 5)
+                ProbeTiming(result: result)
+                let models = [
+                    result.string("model"), result["rewriteMs"] is NSNumber ? result.string("textModel") : "",
+                ].filter { !$0.isEmpty }
+                if !models.isEmpty {
+                    Text(models.joined(separator: " · ")).font(.caption)
+                        .foregroundStyle(Color.supportingText).textSelection(.enabled)
+                }
+                let original = result.string("rawText")
+                if !original.isEmpty && original != text {
+                    DisclosureGroup("Original vergleichen") {
+                        Text(original).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    }.disclosureGroupStyle(DetailButton())
                 }
             }
         }

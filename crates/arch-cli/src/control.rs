@@ -1,5 +1,5 @@
 //! No persistent daemon or PID files. Only the owner of the directory lock may bind the socket.
-use crate::{Request, Result, Trigger};
+use crate::{Request, Result, Trigger, storage::private_directory};
 use std::{
     env,
     fs::{self, DirBuilder, File, OpenOptions, TryLockError},
@@ -47,20 +47,6 @@ pub enum Event {
     Continue,
     Finish,
     Cancel,
-}
-
-pub fn private_directory(path: &Path) -> Result<File> {
-    let file = OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
-        .open(path)
-        .map_err(|_| RUNTIME)?;
-    let meta = file.metadata().map_err(|_| RUNTIME)?;
-    // SAFETY: geteuid has no arguments and returns the effective user ID.
-    if meta.uid() != unsafe { libc::geteuid() } || meta.mode() & 0o7777 != 0o700 {
-        return Err(RUNTIME.into());
-    }
-    Ok(file)
 }
 
 impl Runtime {

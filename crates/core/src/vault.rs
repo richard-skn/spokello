@@ -5,6 +5,10 @@ use zeroize::Zeroizing;
 use crate::vault_linux as backend;
 #[cfg(target_os = "macos")]
 use macos as backend;
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+use windows as backend;
 
 pub(super) const MAX_KEY_BYTES: usize = 512;
 

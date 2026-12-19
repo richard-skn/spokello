@@ -1,5 +1,7 @@
 use super::*;
 use rusqlite::params;
+use std::cell::OnceCell;
+use unicode_normalization::{IsNormalized, is_nfc_quick};
 use unicode_segmentation::UnicodeSegmentation;
 
 fn drop_empty(db: &Connection) -> DbResult<()> {
@@ -244,20 +246,96 @@ pub(super) fn record(
     )
 }
 
+struct SearchText {
+    plain: String,
+    expanded: String,
+}
+
+impl SearchText {
+    fn new(text: &str) -> Self {
+        let lower = if is_nfc_quick(text.chars()) == IsNormalized::Yes {
+            text.to_lowercase()
+        } else {
+            normalized(text)
+        };
+        // Keep both spellings of Müller (Muller, Mueller) without rewriting literal "ue".
+        let mut plain = String::with_capacity(text.len());
+        let mut expanded = String::with_capacity(text.len());
+        for c in lower.chars() {
+            let base = match c {
+                'ä' => 'a',
+                'ö' => 'o',
+                'ü' => 'u',
+                'ß' => {
+                    plain.push_str("ss");
+                    expanded.push_str("ss");
+                    continue;
+                }
+                _ => c,
+            };
+            plain.push(base);
+            expanded.push(base);
+            if base != c {
+                expanded.push('e');
+            }
+        }
+        Self { plain, expanded }
+    }
+
+    fn contains(&self, term: &Self) -> bool {
+        self.plain.contains(&term.plain) || self.expanded.contains(&term.expanded)
+    }
+}
+
+// NULL means no match. A matching row reports whether the original was necessary.
+pub(super) fn history_match(
+    args: &mut rusqlite::functions::Context<'_>,
+) -> rusqlite::Result<Option<bool>> {
+    let terms = args.get_or_create_aux(0, |query| {
+        Ok::<_, rusqlite::Error>(
+            query
+                .as_str()?
+                .split_whitespace()
+                .map(SearchText::new)
+                .collect::<Vec<_>>(),
+        )
+    })?;
+    let text = args.get_raw(1).as_str_or_null()?.unwrap_or("");
+    let original = args.get_raw(2).as_str_or_null()?.unwrap_or("");
+    let app = args.get_raw(3).as_str()?;
+    let body = SearchText::new(text);
+    let source = OnceCell::new();
+    let raw = OnceCell::new();
+    for term in terms.iter() {
+        if body.contains(term) || source.get_or_init(|| SearchText::new(app)).contains(term) {
+            continue;
+        }
+        if original == text || !raw.get_or_init(|| SearchText::new(original)).contains(term) {
+            return Ok(None);
+        }
+    }
+    Ok(Some(raw.get().is_some()))
+}
+
 fn history(db: &Connection, v: &Value) -> DbResult<Value> {
     let (limit, offset) = page(v)?;
-    let query = normalized(optional(v, "query", 512)?.unwrap_or(""));
+    let query = optional(v, "query", 512)?.unwrap_or("").trim();
     let project = project_filter(v)?;
     list(db,"SELECT id,created_at,mode,coalesce(body,''),coalesce(raw_text,''),
-        duration_ms,model,source_app,project_id,failed,EXISTS(SELECT 1 FROM audio WHERE audio.id=history.id),sample_rate
+        duration_ms,model,source_app,project_id,failed,EXISTS(SELECT 1 FROM audio WHERE audio.id=history.id),sample_rate,
+        CASE WHEN ?2='' THEN 0 ELSE wl_history_match(?2,body,raw_text,source_app) END AS matched_original
         FROM history WHERE (?1 IS NULL OR coalesce(project_id,'')=?1)
-        AND (?2 = '' OR wl_contains(body,?2) OR wl_contains(raw_text,?2))
+        AND matched_original IS NOT NULL
         ORDER BY created_at DESC,rowid DESC LIMIT ?3 OFFSET ?4",
         params![project,query,limit,offset], |r| {
-        Ok(json!({"id":r.get::<_,String>(0)?,"createdAt":r.get::<_,i64>(1)?,
+        let mut item = json!({"id":r.get::<_,String>(0)?,"createdAt":r.get::<_,i64>(1)?,
             "mode":r.get::<_,String>(2)?,"text":r.get::<_,String>(3)?,"rawText":r.get::<_,String>(4)?,"durationMs":r.get::<_,i64>(5)?,
             "model":r.get::<_,String>(6)?,"sourceApp":r.get::<_,String>(7)?,"projectId":r.get::<_,Option<String>>(8)?,
-            "failed":r.get::<_,bool>(9)?,"hasAudio":r.get::<_,bool>(10)?,"sampleRate":r.get::<_,i64>(11)?}))
+            "failed":r.get::<_,bool>(9)?,"hasAudio":r.get::<_,bool>(10)?,"sampleRate":r.get::<_,i64>(11)?});
+        if r.get::<_, bool>(12)? {
+            item["matchedOriginal"] = json!(true);
+        }
+        Ok(item)
     })
 }
 

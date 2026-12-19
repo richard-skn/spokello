@@ -1,0 +1,24 @@
+[Desktop Entry]
+Type=Application
+Name=Whisperless
+GenericName=Dictation
+GenericName[de]=Diktierprogramm
+Comment=Dictate text, take notes and transcribe meetings
+Comment[de]=Texte diktieren, Notizen schreiben und Meetings transkribieren
+Exec=/usr/bin/whisperless-gtk
+TryExec=/usr/bin/whisperless-gtk
+Icon=app.whisperless.Desktop
+Terminal=false
+Categories=AudioVideo;Audio;Recorder;GTK;
+Keywords=Speech;Transcription;Notes;Meetings;
+Keywords[de]=Diktat;Sprache;Transkription;Notizen;Meetings;
+Actions=NewNote;Meetings;
+
+[Desktop Action NewNote]
+Name=New Note
+Name[de]=Neue Notiz
+Exec=/usr/bin/whisperless-gtk --note
+
+[Desktop Action Meetings]
+Name=Meetings
+Exec=/usr/bin/whisperless-gtk --meetings

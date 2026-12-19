@@ -14,7 +14,7 @@ enum WhisperlessApplication {
 }
 
 @MainActor
-final class MacDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
+final class MacDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, NSMenuItemValidation {
     let model = AppModel()
     private var window: NSWindow?
     private var item: NSStatusItem?
@@ -70,6 +70,7 @@ final class MacDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             .appendingPathComponent("Whisperless", isDirectory: true)
         if loginStart { model.releaseWindowRows() }
         model.start(directory: data)
+        if model.startupError.isEmpty && !model.isolated { MacUpdates.shared.start() }
         updateStatus()
         watchSession()
         if loginStart && model.startupError.isEmpty {
@@ -116,12 +117,30 @@ final class MacDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         edit.addItem(withTitle: "Kopieren", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         edit.addItem(withTitle: "Einsetzen", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(withTitle: "Alles auswählen", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Suchen …", action: #selector(focusSearch), keyEquivalent: "f").target = self
         let windowMenu = menu("Fenster")
         windowMenu.addItem(
             withTitle: "Im Dock ablegen", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         windowMenu.addItem(withTitle: "Zoomen", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
         NSApp.windowsMenu = windowMenu
         NSApp.mainMenu = bar
+    }
+
+    private var canSearch: Bool {
+        guard let window, window.isKeyWindow, window.attachedSheet == nil, !model.isLocked, !model.setup,
+            model.startupError.isEmpty
+        else { return false }
+        return [.history, .notes].contains(model.selected)
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        menuItem.action != #selector(focusSearch) || canSearch
+    }
+
+    @objc private func focusSearch() {
+        guard canSearch else { return }
+        model.searchRequest &+= 1
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -190,7 +209,8 @@ final class MacDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     static func makeWindow(model: AppModel) -> NSWindow {
         let bounds = NSScreen.main?.visibleFrame.size ?? .init(width: 1100, height: 850)
-        let size = NSSize(width: min(bounds.width, model.setup ? 874 : 1024), height: min(bounds.height, 724))
+        let size = NSSize(
+            width: min(bounds.width, model.setup ? 874 : 1120), height: min(bounds.height, model.setup ? 724 : 794))
         let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.titled, .resizable, .closable, .miniaturizable, .fullSizeContentView], backing: .buffered,
@@ -230,6 +250,7 @@ final class MacDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func windowDidBecomeKey(_ notification: Notification) {
         accessWatch?.cancel()
         model.mainVisible = true
+        if model.selected == .meetings { model.overlay.dismissMeetingHint() }
         guard model.startupError.isEmpty, !model.isLocked else { return }
         model.updateSystem()
         model.refreshForKeyWindow()
@@ -308,6 +329,8 @@ final class MacDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         DistributedNotificationCenter.default().removeObserver(self)
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         if let item { NSStatusBar.system.removeStatusItem(item) }
+        // This notification is sent only once quitting has been accepted, after the save guards.
+        MacUpdates.shared.finish()
     }
 
     private func watchSession() {

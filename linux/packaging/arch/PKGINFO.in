@@ -1,0 +1,34 @@
+pkgname = whisperless
+pkgbase = whisperless
+xdata = pkgtype=pkg
+pkgver = {version}-1
+pkgdesc = Diktat, Notizen und Meetings mit GTK 4, Hintergrunddienst und CLI
+url = https://github.com/richard-skn/whisperless
+builddate = {epoch}
+packager = Whisperless
+size = {size}
+arch = x86_64
+license = NOASSERTION
+conflict = whisperless-cli
+depend = bash
+depend = glibc>={glibc}
+depend = libgcc
+depend = openssl>=4
+depend = ca-certificates
+depend = glib2
+depend = gtk4>=1:4.12
+depend = gtk4-layer-shell
+depend = at-spi2-core
+depend = pipewire
+depend = pipewire-audio
+depend = libsecret
+depend = libnotify
+depend = systemd
+depend = wl-clipboard>=1:2.3
+optdepend = whisper-cpp: Lokale Spracherkennung mit whisper-cli
+optdepend = wireplumber: Sitzungsmanager für PipeWire
+optdepend = gnome-keyring: Secret Service für Cloud-Schlüssel
+optdepend = hyprland: Globale Kürzel und Sitzungsprüfung unter Hyprland
+optdepend = xdg-desktop-portal: Globale Kürzel auf anderen Desktops mit passendem Backend
+optdepend = polkit: Autorisierung für die Paketinstallation über die App
+optdepend = github-cli: Zugriff auf private Updates

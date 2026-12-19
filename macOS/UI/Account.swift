@@ -34,9 +34,8 @@ struct AccessPanel: View {
                             focused = true
                         }.disabled(model.keyBusy)
                         Button("Entfernen", role: .destructive) { confirmRemoval = true }.disabled(model.keyBusy)
-                    } else if model.prefs.supportsLive {
-                        Link("Schlüssel verwalten", destination: URL(string: "https://platform.openai.com/api-keys")!)
-                            .font(.system(size: 12, weight: .medium))
+                    } else if model.setup && model.prefs.supportsLive {
+                        ProviderHelp()
                     }
                 }.padding(16)
                 FineLine()
@@ -141,7 +140,7 @@ struct ProviderSelection: View {
                 ForEach(SpeechCatalog.providers, id: \.self) { provider in
                     Text(SpeechCatalog.name(provider)).tag(provider)
                 }
-            }.labelsHidden().frame(width: 175)
+            }.labelsHidden().frame(width: 236, alignment: .trailing)
                 .disabled(editing || model.busy || model.keyBusy || model.transformBusy)
         }
     }
@@ -183,6 +182,19 @@ struct ModelSelection: View {
 
     func menu(_ models: [String], active: String, text: Bool) -> some View {
         Menu {
+            if !text && model.prefs.supportsLive {
+                Button {
+                    change(SpeechCatalog.liveModel, text: false)
+                } label: {
+                    if model.prefs.liveEnabled {
+                        Label("Live · \(SpeechCatalog.liveModel)", systemImage: "checkmark")
+                    } else {
+                        Text("Live · \(SpeechCatalog.liveModel)")
+                    }
+                }
+                Divider()
+                Text("Nach dem Diktat")
+            }
             ForEach(models, id: \.self) { identifier in
                 Button {
                     change(identifier, text: text)
@@ -205,7 +217,7 @@ struct ModelSelection: View {
             }
         } label: {
             Text(SpeechCatalog.title(active)).lineLimit(1).truncationMode(.middle)
-        }.frame(width: 215)
+        }.frame(width: 236, alignment: .trailing)
     }
 
     var body: some View {
@@ -215,17 +227,34 @@ struct ModelSelection: View {
                     ProviderSelection(editing: editing)
                     FineLine()
                 }
+                if model.prefs.supportsLive {
+                    ProcessingChoice(showTempo: false)
+                    FineLine()
+                }
                 PreferenceRow(
-                    "Sprachmodell", model.prefs.liveEnabled ? "Live während der Aufnahme" : "Nach der Aufnahme",
-                    icon: "waveform"
+                    "Sprachmodell",
+                    model.prefs.liveEnabled
+                        ? "Meetings und Verlauf nutzen \(SpeechCatalog.title(model.prefs.batchModel))."
+                        : "Für Diktate und Meeting-Aufnahmen",
+                    icon: "mic"
                 ) {
-                    if model.prefs.liveEnabled {
-                        Text("gpt-live-transcribe").font(.system(size: 13, weight: .medium))
-                    } else {
-                        menu(speech, active: model.prefs.batchModel, text: false)
-                    }
+                    menu(speech, active: model.prefs.model, text: false)
                 }
                 FineLine()
+                if model.prefs.supportsLive {
+                    PreferenceRow(
+                        "Textkorrektur",
+                        model.prefs.correctWithOpenAI
+                            ? "Eine zweite Anfrage kann das Einfügen verzögern."
+                            : "Absätze und Listen entstehen lokal. Die zweite Anfrage entfällt.",
+                        icon: "text.badge.checkmark"
+                    ) {
+                        ChoiceStrip(
+                            title: "Textkorrektur", selection: $model.prefs.correctWithOpenAI,
+                            choices: [(false, "Schnell"), (true, "Mit OpenAI")], compact: true
+                        ).frame(width: 248)
+                    }
+                }
                 if !model.prefs.supportsLive {
                     PreferenceRow(
                         "Text mit OpenAI korrigieren",
@@ -241,8 +270,12 @@ struct ModelSelection: View {
                     }
                 }
                 if model.prefs.allowOpenAIText {
-                    if !model.prefs.supportsLive { FineLine() }
-                    PreferenceRow("Textmodell", "Korrekturen und Gliederung mit OpenAI", icon: "text.alignleft") {
+                    FineLine()
+                    PreferenceRow(
+                        "Textmodell",
+                        model.prefs.correctWithOpenAI
+                            ? "Für Korrekturen und Notizen" : "Nur für manuelle Notizaktionen", icon: "text.alignleft"
+                    ) {
                         menu(SpeechCatalog.textModels, active: model.prefs.textModel, text: true)
                     }
                 }
@@ -304,11 +337,14 @@ struct AccountPage: View {
     @UIState private var editing = false
     var body: some View {
         PageColumn {
-            PageTitle(
-                "Anbieter",
-                model.prefs.isLocal
-                    ? "Erkenne Sprache auf diesem Mac. Kein API-Schlüssel erforderlich."
-                    : "Wähle deinen Sprachdienst. Die Abrechnung läuft über dein eigenes Konto.")
+            HStack {
+                PageTitle(
+                    "Anbieter",
+                    model.prefs.isLocal
+                        ? "Diktiere auf diesem Mac ohne API-Schlüssel."
+                        : "Wähle einen Dienst für dein Diktat. Die Kosten laufen über dein eigenes Konto.")
+                ProviderHelp()
+            }
             SpeechSourcePicker(editing: editing)
             if model.prefs.isLocal {
                 LocalModelsPanel()
@@ -316,15 +352,42 @@ struct AccountPage: View {
                 ModelSelection(editing: editing)
                 AccessPanel(editingCredential: $editing).id(model.keyFieldID)
             }
-            if model.prefs.supportsLive {
-                PanelGroup {
-                    PreferenceRow(
-                        "Kosten und Nutzung", "Die Abrechnung erfolgt direkt über dein OpenAI-Projekt.",
-                        icon: "chart.bar"
-                    ) {
-                        Link("Nutzung ansehen ↗", destination: URL(string: "https://platform.openai.com/usage")!)
-                            .tint(Color.whisper)
-                    }
+        }
+    }
+}
+
+private struct ProviderHelp: View {
+    @EnvironmentObject private var model: AppModel
+    var body: some View {
+        HelpButton(title: "Spracherkennung") {
+            if model.prefs.isLocal {
+                Text(
+                    "Lade ein Modell einmal herunter. Whisperless prüft die Datei vor der ersten Verwendung. Für den Einstieg eignet sich Whisper Small."
+                )
+                Link(
+                    "Modelle auf Hugging Face",
+                    destination: URL(string: "https://huggingface.co/ggerganov/whisper.cpp")!)
+                Link(
+                    "Lizenz von Whisper",
+                    destination: URL(string: "https://github.com/openai/whisper/blob/main/LICENSE")!)
+            } else {
+                Text(
+                    "Unter „Audio & Sprache“ kannst du das gewählte Modell mit einem Beispielsatz testen und die Wartezeit nach dem Loslassen sehen."
+                )
+                if model.prefs.supportsLive {
+                    Text(
+                        "Live überträgt Ton sofort. Ein Abbruch stoppt nur weitere Übertragungen. Live und Datei können unterschiedlich viel kosten."
+                    )
+                    Text(
+                        "„Schnell“ spart bei allen Diktierkürzeln den zweiten Modellaufruf. Die lokale Gliederung bleibt verfügbar. Gesprächskontext wird nicht gelesen."
+                    )
+                    Link(
+                        "API-Schlüssel bei OpenAI", destination: URL(string: "https://platform.openai.com/api-keys")!)
+                    Link("Nutzung bei OpenAI", destination: URL(string: "https://platform.openai.com/usage")!)
+                } else {
+                    Text(
+                        "Die Erkennung startet nach dem Loslassen. Wenn du die zusätzliche Korrektur aktivierst, erhält OpenAI das Transkript."
+                    )
                 }
             }
         }

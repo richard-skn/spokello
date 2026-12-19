@@ -24,8 +24,7 @@ func paint() throws {
     context.cgContext.scaleBy(x: 2, y: 2)
     context.cgContext.translateBy(x: 0, y: size.height - InstallerArt.size.height)
     InstallerArt.backdrop(extendBelow: size.height - InstallerArt.size.height, light: true)
-    InstallerArt.text(InstallerArt.instruction, y: 256, size: 16, weight: .regular, ink: 0x374F74)
-    InstallerArt.signal(time: 0.25, dragging: false, hover: false, light: true)
+    InstallerArt.text("Doppelklicke zum Starten auf das Symbol.", y: 256, size: 16, weight: .regular, ink: 0x514766)
     NSGraphicsContext.current = nil
     image.size = size
     guard let bytes = image.tiffRepresentation(using: .lzw, factor: 1) else { throw CocoaError(.fileWriteUnknown) }
@@ -106,7 +105,7 @@ func layout() throws {
     var store = Data()
     store.words(1, 0x4275_6431, 2048, 2048, 2048)  // Bud1 header
     store.words(0x100c, 0x87, 0x200b, 0)  // Bud1 reserved header
-    store.words(2, 0, 6, 1, 4096)  // DSDB tree with six records
+    store.words(2, 0, 5, 1, 4096)  // DSDB tree with five records
     store.count = 2052
     store.words(3, 0, 2048 + 11, 32 + 5, 8192 + 13)
     store.count = 2052 + 8 + 256 * 4
@@ -123,7 +122,7 @@ func layout() throws {
     }
     let leaf = 8192 + 4
     store.count = leaf
-    store.words(0, 6)
+    store.words(0, 5)
     store.record(
         ".", "bwspblob",
         try plist([
@@ -142,11 +141,9 @@ func layout() throws {
             "showIconPreview": true, "showItemInfo": false, "scrollPositionX": 0.0, "scrollPositionY": 0.0,
         ]))
     store.record(".", "vSrnlong", Data([0, 0, 0, 1]))
-    for (name, x) in [("Applications", 474), ("Whisperless.app", 151)] {
-        var position = Data()
-        position.words(UInt32(x), 218, .max, 0xffff_0000)
-        store.record(name, "Ilocblob", position)
-    }
+    var position = Data()
+    position.words(320, 218, .max, 0xffff_0000)
+    store.record("Whisperless installieren.app", "Ilocblob", position)
     guard store.count <= leaf + 4096 else { throw CocoaError(.fileWriteOutOfSpace) }
     store.count = leaf + 8192
     try store.write(to: volume.appendingPathComponent(".DS_Store"), options: .withoutOverwriting)

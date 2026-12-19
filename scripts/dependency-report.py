@@ -47,7 +47,7 @@ def inventory(metadata, package, target):
                 incomplete=sum(bool(row["missing"]) for row in rows), dependencies=rows)
 
 
-def crate_notices(manifest, name, version, lock):
+def crate_notices(manifest, name, version, lock, supplement=None):
     stem = f"{name}-{version}"
     base = Path(manifest).parent
     if (not re.fullmatch(r"[a-zA-Z0-9_.+-]+", stem) or base.name != stem
@@ -79,12 +79,14 @@ def crate_notices(manifest, name, version, lock):
             if not content.decode("utf-8").strip() or re.search(rb"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", content):
                 raise ValueError
             files[filename] = content
+    if not files and supplement:
+        files["LICENSE"] = supplement
     if not files:
         raise ValueError
     return files
 
 
-def notices(report, metadata, lock):
+def notices(report, metadata, lock, supplements=None):
     manifests = {(p["name"], p["version"]): p["manifest_path"]
                  for p in metadata["packages"] if p["source"] == REGISTRY}
     output = bytearray(f"Whisperless · {report['target']}\nLizenzen und Hinweise der Rust-Pakete\n".encode())
@@ -93,7 +95,7 @@ def notices(report, metadata, lock):
         if row["missing"]:
             raise ValueError
         name, version = row["name"], row["version"]
-        files = crate_notices(manifests[name, version], name, version, lock)
+        files = crate_notices(manifests[name, version], name, version, lock, (supplements or {}).get((name, version)))
         output.extend(f"\n{'=' * 72}\n{name} {version}\n{row['source']}\n".encode())
         for filename, content in sorted(files.items()):
             output.extend(f"\n--- {filename} ---\n\n".encode())

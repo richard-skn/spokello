@@ -170,6 +170,7 @@ final class OverlayController {
     private var dismissal: DispatchWorkItem?
     private var demo: Task<Void, Never>?
     private var promptID: UUID?
+    private var meetingID: UUID?
     var onAction: (UUID, DraftAction) -> Void = { _, _ in }
 
     init() {
@@ -189,6 +190,7 @@ final class OverlayController {
         destination: OverlayDestination = .undetermined
     ) {
         if !interactive { promptID = nil }
+        meetingID = nil
         dismissal?.cancel()
         demo?.cancel()
         demo = nil
@@ -224,6 +226,7 @@ final class OverlayController {
         show(bars, size: VoiceBars.size, interactive: false, destination: destination)
     }
     func hide() {
+        meetingID = nil
         promptID = nil
         dismissal?.cancel()
         demo?.cancel()
@@ -259,6 +262,30 @@ final class OverlayController {
 
     func endPreview() { if demo != nil { hide() } }
 
+    func dismissMeetingHint() {
+        if meetingID != nil { hide() }
+    }
+
+    func suggestMeeting(_ hint: MeetingHint, prepare: @escaping () -> Void) {
+        guard enabled, !panel.isVisible else { return }
+        let id = UUID()
+        let view = MeetingHintPanel(hint: hint) { [weak self] open in
+            guard let self, self.meetingID == id else { return }
+            self.hide()
+            if open { prepare() }
+        }
+        let item = FirstClick(rootView: view)
+        show(item, size: item.fittingSize, interactive: true)
+        meetingID = id
+        panel.invalidateShadow()
+        let hideLater = DispatchWorkItem { [weak self] in
+            guard self?.meetingID == id else { return }
+            self?.hide()
+        }
+        dismissal = hideLater
+        DispatchQueue.main.asyncAfter(deadline: .now() + 22, execute: hideLater)
+    }
+
     func toast(_ text: String, error: Bool) {
         guard enabled else { return }
         hide()
@@ -291,6 +318,34 @@ final class OverlayController {
                 action: promptAction(for: draft.id)))
         show(item, size: item.fittingSize, interactive: true)
         panel.invalidateShadow()
+    }
+}
+
+struct MeetingHintPanel: View {
+    let hint: MeetingHint
+    let action: (Bool) -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            WhisperMark(size: 36, animated: false)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Meeting vorbereiten?").font(.system(size: 16, weight: .semibold))
+                Text(
+                    hint.isBrowser
+                        ? "\(hint.app) verwendet das Mikrofon. Das könnte ein Anruf sein."
+                        : "\(hint.app) verwendet gerade das Mikrofon."
+                )
+                .fixedSize(horizontal: false, vertical: true)
+                Text("Whisperless nimmt noch nichts auf.").font(.callout).foregroundStyle(Color.supportingText)
+                HStack {
+                    Button("Jetzt nicht") { action(false) }.buttonStyle(SecondaryButton())
+                    Spacer()
+                    Button("Meeting öffnen") { action(true) }.buttonStyle(PrimaryButton())
+                }.padding(.top, 7)
+            }
+        }
+        .padding(18).frame(width: 408, alignment: .leading)
+        .panelSurface(radius: 18)
     }
 }
 
@@ -331,7 +386,7 @@ struct PromptPanel: View {
                 Button {
                     action(.collapse)
                 } label: {
-                    Image(systemName: "chevron.down")
+                    Image(systemName: "minus").frame(width: 22, height: 20).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).help("In die Menüleiste legen").accessibilityLabel("In die Menüleiste legen")
             }

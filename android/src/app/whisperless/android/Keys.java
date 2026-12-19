@@ -18,6 +18,7 @@ import javax.crypto.spec.GCMParameterSpec;
 final class Keys {
     private static final String STORE = "AndroidKeyStore";
     private static final String CIPHER = "AES/GCM/NoPadding";
+    private static final String GITHUB = "whisperless.updates.github";
     private final SharedPreferences preferences;
 
     Keys(SharedPreferences preferences) {
@@ -33,6 +34,24 @@ final class Keys {
         return preferences.contains(alias(provider));
     }
 
+    boolean hasGitHub() { return preferences.contains(GITHUB); }
+
+    void saveGitHub(String value) throws GeneralSecurityException, IOException {
+        if (!UpdateHttp.accepts(value)) throw new IllegalArgumentException();
+        seal(GITHUB, value);
+    }
+
+    String readGitHub() throws GeneralSecurityException, IOException {
+        if (!hasGitHub()) return null;
+        String value = open(GITHUB);
+        if (!UpdateHttp.accepts(value)) throw new GeneralSecurityException();
+        return value;
+    }
+
+    void removeGitHub() throws GeneralSecurityException, IOException {
+        erase(GITHUB);
+    }
+
     private static KeyStore store() throws GeneralSecurityException, IOException {
         KeyStore store = KeyStore.getInstance(STORE);
         store.load(null);
@@ -41,7 +60,10 @@ final class Keys {
 
     void save(Provider provider, String value) throws GeneralSecurityException, IOException {
         if (!provider.accepts(value)) throw new IllegalArgumentException();
-        String alias = alias(provider);
+        seal(alias(provider), value);
+    }
+
+    private void seal(String alias, String value) throws GeneralSecurityException, IOException {
         SecretKey key = (SecretKey) store().getKey(alias, null);
         if (key == null) {
             KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, STORE);
@@ -70,7 +92,12 @@ final class Keys {
     }
 
     String read(Provider provider) throws GeneralSecurityException, IOException {
-        String alias = alias(provider);
+        String value = open(alias(provider));
+        if (!provider.accepts(value)) throw new GeneralSecurityException();
+        return value;
+    }
+
+    private String open(String alias) throws GeneralSecurityException, IOException {
         byte[] payload = Base64.decode(preferences.getString(alias, ""), Base64.NO_WRAP);
         if (payload.length <= 28 || payload.length > 1052) throw new GeneralSecurityException();
         Cipher cipher = Cipher.getInstance(CIPHER);
@@ -79,16 +106,17 @@ final class Keys {
         cipher.updateAAD(alias.getBytes(StandardCharsets.US_ASCII));
         byte[] plain = cipher.doFinal(payload, 12, payload.length - 12);
         try {
-            String key = new String(plain, StandardCharsets.US_ASCII);
-            if (!provider.accepts(key)) throw new GeneralSecurityException();
-            return key;
+            return new String(plain, StandardCharsets.US_ASCII);
         } finally {
             Arrays.fill(plain, (byte) 0);
         }
     }
 
     void remove(Provider provider) throws GeneralSecurityException, IOException {
-        String alias = alias(provider);
+        erase(alias(provider));
+    }
+
+    private void erase(String alias) throws GeneralSecurityException, IOException {
         store().deleteEntry(alias);
         if (!preferences.edit().remove(alias).commit()) throw new IOException();
     }

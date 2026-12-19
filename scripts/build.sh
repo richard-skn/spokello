@@ -77,7 +77,7 @@ if [[ $mode == release ]]; then
 fi
 shopt -s nullglob
 # Swift #filePath can retain absolute source arguments despite -file-prefix-map.
-sources=(macOS/App/*.swift macOS/System/*.swift macOS/UI/*.swift)
+sources=(macOS/App/*.swift macOS/System/*.swift macOS/UI/*.swift scripts/installer-copy.swift)
 xcrun swiftc -parse-as-library -swift-version 5 -module-name Whisperless \
     -target arm64-apple-macosx14.0 -file-prefix-map "$PWD=." "${flags[@]}" \
     -import-objc-header macOS/Bridge.h "${sources[@]}" "target/$mode/libwhisperless_core.a" \

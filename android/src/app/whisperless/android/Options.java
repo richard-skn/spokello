@@ -30,6 +30,9 @@ final class Options {
         gestures.check(hold ? R.id.hold : R.id.toggle);
         sourceChoice.setOnClickListener(v -> pickProvider());
         modelChoice.setOnClickListener(v -> pickModel());
+        Button updates = view.findViewById(R.id.updates);
+        if (app.updates.prefs.contains("ready")) updates.setText("App-Updates · Update bereit");
+        updates.setOnClickListener(v -> new UpdateOptions(app));
         select(current);
 
         dialog = app.show(new AlertDialog.Builder(app)

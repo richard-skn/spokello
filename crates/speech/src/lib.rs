@@ -61,7 +61,7 @@ pub fn check_openai_choice(id: &str, text: bool) -> Result<(), String> {
         .and_then(|tail| tail.split(':').next())
         .unwrap_or(id);
     if base.starts_with("gpt-live-transcribe") {
-        return Err("Das Live-Modell wird unter „Audio & Sprache“ ausgewählt.".into());
+        return Err("Das Live-Modell ist nur für die Live-Erkennung verfügbar.".into());
     }
     if base.starts_with("gpt-4o-transcribe-diarize") {
         return Err(

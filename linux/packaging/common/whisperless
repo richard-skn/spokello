@@ -1,0 +1,7 @@
+#!/bin/sh
+# Preserve the original CLI, including "dictate --note" and "cancel".
+case "${1-}" in
+    ''|--background|--quit|--note|--meetings|--cancel|--press|--release|--toggle)
+        exec /usr/bin/whisperless-gtk "$@" ;;
+    *) exec /usr/bin/whisperless-cli "$@" ;;
+esac

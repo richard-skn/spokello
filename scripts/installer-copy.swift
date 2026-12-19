@@ -6,31 +6,84 @@ enum InstallerCopy {
     private static let name = "Whisperless.app"
     private static let directoryFlags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC
 
+    fileprivate struct DirectoryID: Equatable {
+        let device: dev_t
+        let inode: ino_t
+
+        init?(_ directory: Int32, _ path: String) {
+            var info = stat()
+            guard fstatat(directory, path, &info, AT_SYMLINK_NOFOLLOW) == 0,
+                info.st_mode & S_IFMT == S_IFDIR
+            else { return nil }
+            device = info.st_dev
+            inode = info.st_ino
+        }
+    }
+
+    fileprivate struct App: Equatable {
+        let id: DirectoryID
+        let build: Int
+        let codeHash: Data
+    }
+
+    struct Update {
+        fileprivate let installed: App
+        fileprivate let source: App
+        var oldBuild: Int { installed.build }
+        var newBuild: Int { source.build }
+    }
+
+    enum Recovery: Error {
+        case required(URL)
+    }
+
+    static func valid(_ app: URL) -> Bool { build(app) != nil }
+    static func build(_ app: URL) -> Int? { inspect(app)?.build }
+
+    // Keep this exact pair across the confirmation dialog, even if another copy has the same build.
+    static func update(from installed: URL, to source: URL) -> Update? {
+        guard let old = inspect(installed), let new = inspect(source), old.build < new.build else { return nil }
+        return Update(installed: old, source: new)
+    }
+
     // The caller supplies the embedded app. A valid ad-hoc signature alone does not identify a publisher.
-    static func valid(_ source: URL) -> Bool {
-        guard source.isFileURL, source.lastPathComponent == name else { return false }
+    private static func inspect(_ source: URL) -> App? {
+        guard source.isFileURL, source.lastPathComponent == name else { return nil }
         let fd = open(source.path, directoryFlags)
-        guard fd >= 0 else { return false }
+        guard fd >= 0 else { return nil }
         defer { close(fd) }
 
         let contents = source.appendingPathComponent("Contents")
+        let buildInfo = contents.appendingPathComponent("Resources/Build.txt")
         var code: SecStaticCode?
         var requirement: SecRequirement?
+        var signing: CFDictionary?
         let flags = SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSCheckNestedCode | kSecCSStrictValidate)
-        guard (try? checkFiles(source)) != nil,
-            let data = try? Data(contentsOf: contents.appendingPathComponent("Info.plist")),
-            let info = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+        guard let id = DirectoryID(fd, "."), (try? checkFiles(source)) != nil,
+            FileManager.default.isExecutableFile(atPath: contents.appendingPathComponent("MacOS/Whisperless").path),
+            SecStaticCodeCreateWithPath(source as CFURL, [], &code) == errSecSuccess, let code,
+            SecRequirementCreateWithString("identifier \"app.whisperless.macos\"" as CFString, [], &requirement)
+                == errSecSuccess, let requirement,
+            SecStaticCodeCheckValidity(code, flags, requirement) == errSecSuccess,
+            SecCodeCopySigningInformation(code, [], &signing) == errSecSuccess,
+            let signing = signing as? [String: Any],
+            let hash = signing[kSecCodeInfoUnique as String] as? Data,
+            let info = signing[kSecCodeInfoPList as String] as? [String: Any],
             info["CFBundleIdentifier"] as? String == "app.whisperless.macos",
             info["CFBundlePackageType"] as? String == "APPL",
             info["CFBundleName"] as? String == "Whisperless",
             info["CFBundleDisplayName"] as? String == "Whisperless",
             info["CFBundleExecutable"] as? String == "Whisperless",
-            FileManager.default.isExecutableFile(atPath: contents.appendingPathComponent("MacOS/Whisperless").path),
-            SecStaticCodeCreateWithPath(source as CFURL, [], &code) == errSecSuccess, let code,
-            SecRequirementCreateWithString("identifier \"app.whisperless.macos\"" as CFString, [], &requirement)
-                == errSecSuccess, let requirement
-        else { return false }
-        return SecStaticCodeCheckValidity(code, flags, requirement) == errSecSuccess
+            let number = info["CFBundleVersion"] as? String, let build = Int(number),
+            build > 0, String(build) == number,
+            let short = info["CFBundleShortVersionString"] as? String, !short.isEmpty,
+            let version = info["WhisperlessVersion"] as? String,
+            version == short || version.hasPrefix(short + "-") || version.hasPrefix(short + "+"),
+            let stamp = try? String(contentsOf: buildInfo, encoding: .utf8),
+            stamp.hasPrefix("Whisperless \(version) (release)\n"),
+            id == DirectoryID(AT_FDCWD, source.path)
+        else { return nil }
+        return App(id: id, build: build, codeHash: hash)
     }
 
     private static func checkFiles(_ folder: URL) throws {
@@ -45,9 +98,13 @@ enum InstallerCopy {
         }
     }
 
-    static func install(_ source: URL, into directory: URL) throws {
+    static func install(
+        _ source: URL, into directory: URL, replacing update: Update? = nil, canReplace: () -> Bool = { true }
+    ) throws {
         guard geteuid() != 0, directory.isFileURL else { throw CocoaError(.fileWriteNoPermission) }
-        guard valid(source) else { throw CocoaError(.fileReadCorruptFile) }
+        guard let original = inspect(source), update == nil || update?.source == original else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
         let target = open(directory.path, directoryFlags)
         guard target >= 0 else { throw CocoaError(.fileWriteNoPermission) }
         defer { close(target) }
@@ -57,25 +114,73 @@ enum InstallerCopy {
         }
 
         let temporary = ".whisperless-install-" + UUID().uuidString
-        guard mkdirat(target, temporary, 0o700) == 0 else { throw CocoaError(.fileWriteNoPermission) }
-        defer { unlinkat(target, temporary, AT_REMOVEDIR) }
+        guard mkdirat(target, temporary, 0o700) == 0, let stageID = DirectoryID(target, temporary)
+        else { throw CocoaError(.fileWriteNoPermission) }
+        defer {
+            if DirectoryID(target, temporary) == stageID { unlinkat(target, temporary, AT_REMOVEDIR) }
+        }
         let stage = openat(target, temporary, directoryFlags)
         guard stage >= 0 else { throw CocoaError(.fileWriteNoPermission) }
         defer { close(stage) }
         var stagingInfo = stat()
-        guard fstat(stage, &stagingInfo) == 0, stagingInfo.st_uid == geteuid(), stagingInfo.st_mode & 0o077 == 0
+        guard DirectoryID(stage, ".") == stageID, fstat(stage, &stagingInfo) == 0,
+            stagingInfo.st_uid == geteuid(), stagingInfo.st_mode & 0o077 == 0
         else { throw CocoaError(.fileWriteNoPermission) }
         let copy = directory.appendingPathComponent(temporary).appendingPathComponent(name)
         let files = FileManager.default
-        defer { removefileat(stage, name, nil, UInt32(REMOVEFILE_RECURSIVE)) }
-        try files.copyItem(at: source, to: copy)
-        guard valid(copy), files.contentsEqual(atPath: source.path, andPath: copy.path) else {
-            throw CocoaError(.fileReadCorruptFile)
+        // Own the bundle directory before copying so even a partial copy can be safely removed.
+        guard mkdirat(stage, name, 0o700) == 0, var disposable = DirectoryID(stage, name)
+        else { throw CocoaError(.fileWriteNoPermission) }
+        defer {
+            if disposable == DirectoryID(stage, name) {
+                removefileat(stage, name, nil, UInt32(REMOVEFILE_RECURSIVE))
+            }
         }
-        // Publish the verified directory in one step, even if another install raced us.
-        guard renameatx_np(stage, name, target, name, UInt32(RENAME_EXCL)) == 0 else {
-            if errno == EEXIST { throw CocoaError(.fileWriteFileExists) }
+        let from = open(source.path, directoryFlags)
+        guard from >= 0 else { throw CocoaError(.fileReadCorruptFile) }
+        defer { close(from) }
+        let to = openat(stage, name, directoryFlags)
+        guard to >= 0 else { throw CocoaError(.fileWriteNoPermission) }
+        defer { close(to) }
+        guard DirectoryID(from, ".") == original.id, DirectoryID(to, ".") == disposable
+        else { throw CocoaError(.fileReadCorruptFile) }
+        for child in try files.contentsOfDirectory(at: source, includingPropertiesForKeys: nil) {
+            try files.copyItem(at: child, to: copy.appendingPathComponent(child.lastPathComponent))
+        }
+        // Preserve bundle-level permissions and extended attributes, including quarantine.
+        guard fcopyfile(from, to, nil, UInt32(COPYFILE_METADATA)) == 0 else {
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
+        guard let staged = inspect(copy), staged.id == disposable, staged.codeHash == original.codeHash,
+            files.contentsEqual(atPath: source.path, andPath: copy.path)
+        else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+
+        let destination = directory.appendingPathComponent(name)
+        if let update {
+            // Serialize cooperating updaters and recheck both the signature and directory after confirmation.
+            guard flock(target, LOCK_EX | LOCK_NB) == 0, inspect(destination) == update.installed
+            else { throw CocoaError(.fileWriteFileExists) }
+            guard canReplace() else { throw CocoaError(.userCancelled) }
+            guard DirectoryID(target, name) == update.installed.id, DirectoryID(stage, name) == staged.id
+            else { throw CocoaError(.fileWriteFileExists) }
+        }
+        let flags = update == nil ? RENAME_EXCL : RENAME_SWAP | RENAME_NOFOLLOW_ANY
+        guard renameatx_np(stage, name, target, name, UInt32(flags)) == 0 else {
+            if errno == EEXIST || errno == ENOENT || errno == ELOOP { throw CocoaError(.fileWriteFileExists) }
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        guard let update else { return }
+
+        // A non-cooperating writer could have won the last race. Never delete an unrecognized bundle.
+        guard inspect(copy) == update.installed, inspect(destination) == staged else {
+            guard DirectoryID(target, name) == staged.id,
+                renameatx_np(stage, name, target, name, UInt32(RENAME_SWAP)) == 0,
+                DirectoryID(stage, name) == staged.id
+            else { throw Recovery.required(copy) }
+            throw CocoaError(.fileWriteFileExists)
+        }
+        disposable = update.installed.id
     }
 }

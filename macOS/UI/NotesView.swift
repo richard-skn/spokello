@@ -34,7 +34,7 @@ private struct NoteBrowser: View {
             GeometryReader { size in
                 HStack(spacing: 0) {
                     sidebar.frame(width: min(275, max(198, size.size.width * 0.31)))
-                    Divider()
+                    Rectangle().fill(Color.edge).frame(width: 1).accessibilityHidden(true)
                     editor.frame(maxWidth: .infinity)
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
@@ -160,30 +160,38 @@ private struct NoteBrowser: View {
         VStack(alignment: .leading, spacing: 0) {
             SearchBox(hint: "Notizen suchen", text: $query)
                 .padding(.horizontal, 12).padding(.top, 14).padding(.bottom, 9)
-            HStack(spacing: 9) {
-                Picker(
-                    "Projektfilter",
-                    selection: Binding(
-                        get: { scope },
-                        set: { next in
-                            if session.flush() { scope = next }
-                        })
-                ) {
-                    Text("Alle Notizen").tag(String?.none)
-                    Label("Eingang", systemImage: "tray").tag(Optional(""))
-                    if !model.projects.isEmpty { Divider() }
-                    ForEach(model.projects) { project in Text(project.name).tag(Optional(project.id)) }
+            HStack(spacing: 6) {
+                Menu {
+                    Picker(
+                        "Projektfilter",
+                        selection: Binding(
+                            get: { scope },
+                            set: { next in
+                                if session.flush() { scope = next }
+                            })
+                    ) {
+                        Text("Alle Notizen").tag(String?.none)
+                        Label("Eingang", systemImage: "tray").tag(Optional(""))
+                        if !model.projects.isEmpty { Divider() }
+                        ForEach(model.projects) { project in Text(project.name).tag(Optional(project.id)) }
+                    }.pickerStyle(.inline)
+                } label: {
+                    Label(filterName, systemImage: "line.3.horizontal.decrease.circle")
+                        .font(.system(size: 13, weight: .medium)).lineLimit(1)
+                        .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
                 }
-                .labelsHidden().pickerStyle(.menu).lineLimit(1).frame(maxWidth: .infinity)
+                .menuStyle(.borderlessButton).menuIndicator(.hidden)
+                .accessibilityLabel("Projektfilter").accessibilityValue(filterName)
+                .help("Notizen nach Projekt filtern")
                 Button {
                     if session.flush() { manageProjects = true }
                 } label: {
-                    Image(systemName: "folder.badge.gearshape")
+                    Image(systemName: "folder.badge.gearshape").frame(width: 28, height: 28)
                 }
                 .buttonStyle(.borderless).accessibilityLabel("Projekte verwalten")
                 .help("Projekte verwalten")
             }
-            .padding(.horizontal, 13).padding(.bottom, 12)
+            .tint(Color.supportingText).padding(.horizontal, 12).padding(.bottom, 9)
             Divider()
             if let listError {
                 Text(listError).font(.callout).foregroundStyle(.secondary).padding()
@@ -203,14 +211,19 @@ private struct NoteBrowser: View {
                             .font(.callout).fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                .foregroundStyle(.secondary).multilineTextAlignment(.center)
+                .foregroundStyle(Color.supportingText).multilineTextAlignment(.center)
                 .padding(16).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 noteList
             }
         }
         .frame(maxHeight: .infinity)
-        .background(Color.primary.opacity(0.017))
+        .background(Color.page.opacity(0.7))
+    }
+
+    private var filterName: String {
+        guard let scope else { return "Alle Notizen" }
+        return scope.isEmpty ? "Eingang" : model.project(scope)
     }
 
     private var noteList: some View {
@@ -230,18 +243,21 @@ private struct NoteBrowser: View {
                             Text(model.project(id))
                         }
                     }.font(.system(size: 11.5)).foregroundStyle(.secondary)
-                    if !item.text.isEmpty && item.text != item.title {
-                        Text(item.text.prefix(180)).font(.callout).foregroundStyle(.secondary)
+                    if let preview = item.text.prefix(180).split(whereSeparator: \.isNewline).first,
+                        preview != item.title
+                    {
+                        Text(preview).font(.callout).foregroundStyle(.secondary)
                     }
                 }
-                .lineLimit(1).padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading)
+                .lineLimit(1).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle()).tag(item.id)
+                .listRowSeparator(.hidden)
             }
             if more {
                 Button("Weitere laden") { refresh(extend: true) }.buttonStyle(TextAction())
             }
         }
-        .listStyle(.inset).scrollContentBackground(.hidden)
+        .listStyle(.inset).scrollContentBackground(.hidden).tint(Color.whisper)
         .accessibilityLabel("Notizen")
     }
 
@@ -250,14 +266,14 @@ private struct NoteBrowser: View {
             tools
             VStack(alignment: .leading, spacing: 8) {
                 TextField("Titel", text: Binding(get: { session.title }, set: session.setTitle))
-                    .textFieldStyle(.plain).font(.system(size: 22, weight: .semibold))
+                    .textFieldStyle(.plain).font(NoteStyle.title)
                     .accessibilityLabel("Titel der Notiz")
                     .focused($titleFocused)
                     .onSubmit { session.focusText() }
                 ZStack(alignment: .topLeading) {
                     if session.text.isEmpty {
                         Text("Schreibe oder diktiere deine Notiz …")
-                            .foregroundStyle(.tertiary).font(.system(size: 15))
+                            .foregroundStyle(Color.supportingText).font(NoteStyle.body)
                             .padding(.top, 6).padding(.leading, 2)
                             .allowsHitTesting(false).accessibilityHidden(true)
                     }
@@ -292,17 +308,21 @@ private struct NoteBrowser: View {
                     Text(countText(session.text.count) + " Zeichen")
                 }
             }
-            .font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
+            .font(.system(size: 12)).foregroundStyle(Color.supportingText).lineLimit(1)
             Divider()
-            HStack(spacing: 9) {
+            HStack(spacing: 10) {
                 ForEach([NoteAction.summary, .prompt], id: \.rawValue) { action in
                     Button {
                         request = session.prepare(action)
                     } label: {
-                        Label(action.label + " …", systemImage: action.symbol)
+                        Label(action.label, systemImage: action.symbol)
+                            .lineLimit(1).frame(maxWidth: .infinity)
                     }
+                    .accessibilityHint("Zeigt vor dem Senden den ausgewählten Text oder die ganze Notiz.")
                 }
             }
+            .buttonStyle(SecondaryButton())
+            .frame(maxWidth: 420).frame(maxWidth: .infinity)
             .disabled(!hasPassage || model.transformBusy)
         }.padding(18)
     }
@@ -319,7 +339,7 @@ private struct NoteBrowser: View {
     }
 
     private var tools: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: 6) {
             Menu {
                 Picker("Projekt", selection: Binding(get: { session.projectID }, set: session.setProject)) {
                     Text("Eingang").tag(String?.none)
@@ -331,7 +351,6 @@ private struct NoteBrowser: View {
                 HStack(spacing: 6) {
                     Image(systemName: session.projectID == nil ? "tray" : "folder")
                     Text(session.projectID == nil ? "Eingang" : model.project(session.projectID)).lineLimit(1)
-                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .medium))
                 }
                 .font(.system(size: 13, weight: .medium))
             }
@@ -341,7 +360,7 @@ private struct NoteBrowser: View {
             Button {
                 if let text = session.passage { model.copy(text) }
             } label: {
-                Image(systemName: "doc.on.doc")
+                Image(systemName: "doc.on.doc").frame(width: 28, height: 28)
             }
             .accessibilityLabel("Text kopieren").help("Text oder Auswahl kopieren")
             .disabled(!hasPassage)
@@ -350,19 +369,19 @@ private struct NoteBrowser: View {
                     model.queueDraft(text, allowsNote: false, project: session.projectID)
                 }
             } label: {
-                Image(systemName: "text.cursor")
+                Image(systemName: "text.cursor").frame(width: 28, height: 28)
             }
             .accessibilityLabel("Zielfeld auswählen").help("Text oder Auswahl in ein Feld einfügen")
             .disabled(!hasPassage || model.busy)
             Button {
                 confirmDelete = true
             } label: {
-                Image(systemName: "trash")
+                Image(systemName: "trash").frame(width: 28, height: 28)
             }
             .accessibilityLabel("Notiz löschen").help("Notiz löschen")
             .disabled(session.note == nil && !session.dirty)
         }
-        .buttonStyle(.borderless).font(.system(size: 14))
+        .buttonStyle(.borderless).font(.system(size: 14)).tint(Color.supportingText)
     }
 }
 
@@ -378,12 +397,13 @@ private struct NoteProjects: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
-            Text("Projekte").font(.title2.bold())
+            Text("Projekte").font(NoteStyle.title).accessibilityAddTraits(.isHeader)
             HStack {
                 TextField(editing == nil ? "Neues Projekt" : "Projektname", text: $name)
                     .textFieldStyle(.roundedBorder).focused($focused).onSubmit(save)
-                if editing != nil { Button("Abbrechen") { edit(nil) } }
+                if editing != nil { Button("Abbrechen") { edit(nil) }.buttonStyle(TextAction()) }
                 Button(editing == nil ? "Anlegen" : "Umbenennen", action: save)
+                    .buttonStyle(PrimaryButton())
                     .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             if let issue { Text(issue).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
@@ -406,16 +426,19 @@ private struct NoteProjects: View {
                     .help("Löschen").accessibilityLabel("\(project.name) löschen").disabled(model.busy)
                 }.buttonStyle(.borderless).padding(.vertical, 6)
             }
+            .scrollContentBackground(.hidden)
             .overlay {
                 if model.projects.isEmpty {
-                    Text("Projekte ordnen Notizen und Wörterbuchbegriffe.")
-                        .foregroundStyle(.secondary).padding().multilineTextAlignment(.center)
+                    Text("Mit Projekten kannst du zusammengehörige Notizen gruppieren.")
+                        .foregroundStyle(Color.supportingText).padding().multilineTextAlignment(.center)
                 }
             }
-            .frame(height: 208).cornerRadius(8)
+            .frame(height: 208)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous)).panelSurface(radius: 12)
             HStack {
                 Spacer()
-                Button("Fertig") { if !model.isLocked { dismiss() } }.keyboardShortcut(.cancelAction)
+                Button("Fertig") { if !model.isLocked { dismiss() } }
+                    .buttonStyle(SecondaryButton()).keyboardShortcut(.cancelAction)
             }
         }
         .padding(22).frame(width: 460)
@@ -446,7 +469,7 @@ private struct NoteProjects: View {
             }.disabled(model.busy || model.isLocked)
         } message: { project in
             Text(
-                "„\(project.name)“ und das zugehörige Wissen samt Sperren werden gelöscht. Notizen und Verlauf bleiben ohne Projekt erhalten."
+                "„\(project.name)“ und alle zugehörigen Projektdaten werden gelöscht. Deine Notizen bleiben im Eingang und deine Diktate im Verlauf."
             )
         }
     }
@@ -485,16 +508,15 @@ private struct NoteProposal: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Label(preview ? "Entwurf bearbeiten" : request.action.label, systemImage: request.action.symbol)
-                .font(.title2.bold())
+                .font(NoteStyle.title).accessibilityAddTraits(.isHeader)
             if preview {
                 Text("Prüfe das Ergebnis. Deine ursprüngliche Notiz ist unverändert.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.supportingText)
                 TextEditor(text: $result)
-                    .font(.system(size: 14))
+                    .font(NoteStyle.body).scrollContentBackground(.hidden)
                     .accessibilityLabel("Bearbeitbarer Entwurf")
                     .padding(9).frame(height: 232)
-                    .background(Color.surface, in: RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.edge))
+                    .panelSurface(radius: 12)
             } else {
                 Text(
                     "\(request.selected ? "Nur deine Auswahl" : "Ganzer Notiztext") · \(countText(request.input.count)) Zeichen"
@@ -507,8 +529,7 @@ private struct NoteProposal: View {
                         .padding(12)
                 }
                 .frame(height: 200)
-                .background(Color.surface, in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.edge))
+                .panelSurface(radius: 12)
                 if model.canEditText && !model.isolated {
                     HelpLine(
                         "Nur der angezeigte Text geht an OpenAI (\(model.prefs.textModel)). Dafür können API-Kosten entstehen."
@@ -531,16 +552,17 @@ private struct NoteProposal: View {
                             model.copy(result)
                         }
                         Button("Anhängen") { accept(append: true) }
-                        Button("Als neue Notiz") { accept(append: false) }.buttonStyle(.borderedProminent)
+                        Button("Als neue Notiz") { accept(append: false) }.buttonStyle(PrimaryButton())
                     }.disabled(result.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 } else if pending {
                     ProgressView().controlSize(.small)
                     Text("OpenAI verarbeitet den Text …").foregroundStyle(.secondary)
                 } else {
                     Button("An OpenAI senden", action: submit)
-                        .buttonStyle(.borderedProminent).disabled(!canSubmit)
+                        .buttonStyle(PrimaryButton()).disabled(!canSubmit)
                 }
             }
+            .buttonStyle(SecondaryButton())
         }
         .padding(24).frame(width: 530)
         .protectedWhileLocked(model.isLocked)

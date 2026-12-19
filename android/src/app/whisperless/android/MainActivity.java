@@ -51,6 +51,7 @@ public final class MainActivity extends Activity {
     private State state = State.IDLE;
     private SharedPreferences prefs;
     Keys keys;
+    Updates updates;
     private Provider provider;
     private String model;
     private boolean localAvailable;
@@ -92,6 +93,8 @@ public final class MainActivity extends Activity {
         });
         prefs = getSharedPreferences("preferences", MODE_PRIVATE);
         keys = new Keys(prefs);
+        updates = new Updates(this);
+        updates.start();
         wave = findViewById(R.id.wave);
         source = findViewById(R.id.provider);
         status = findViewById(R.id.status);
@@ -154,10 +157,12 @@ public final class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        UpdateInstaller.foreground(this, true);
         refresh();
     }
 
     @Override protected void onPause() {
+        UpdateInstaller.foreground(this, false);
         if (state != State.IDLE && state != State.SAVING) {
             discard("Abgebrochen, weil Whisperless den Vordergrund verlassen hat.");
         }
@@ -245,6 +250,11 @@ public final class MainActivity extends Activity {
 
     @Override public void onRequestPermissionsResult(int code, String[] names, int[] granted) {
         super.onRequestPermissionsResult(code, names, granted);
+        if (code == UpdateOptions.PERMISSION) {
+            updates.notifications(granted.length > 0 && granted[0] == PackageManager.PERMISSION_GRANTED);
+            return;
+        }
+        if (code != 1) return;
         permissionDenied = !permission();
         notice = permissionDenied ? "Ohne Freigabe bleibt das Mikrofon aus." : null;
         render();

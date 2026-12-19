@@ -20,6 +20,11 @@ final class AppModel: NSObject, ObservableObject {
         didSet {
             if !isolated { prefs.store() }
             if oldValue.appearance != prefs.appearance { applyAppearance() }
+            if oldValue.detectsMeetings != prefs.detectsMeetings || oldValue.excluded != prefs.excluded
+                || oldValue.complete != prefs.complete || oldValue.meetingApps != prefs.meetingApps
+            {
+                updateMeetingDetection()
+            }
             if oldValue.model != prefs.model || oldValue.textModel != prefs.textModel
                 || oldValue.allowOpenAIText != prefs.allowOpenAIText
             {
@@ -28,8 +33,12 @@ final class AppModel: NSObject, ObservableObject {
             }
             if oldValue.microphone != prefs.microphone || oldValue.languages != prefs.languages
                 || oldValue.advancedModes != prefs.advancedModes || oldValue.liveTempo != prefs.liveTempo
+                || oldValue.correctWithOpenAI != prefs.correctWithOpenAI
             {
                 clearProbe()
+            }
+            if oldValue.correctWithOpenAI && !prefs.correctWithOpenAI {
+                lastContext = nil
             }
             let providerChanged = oldValue.provider != prefs.provider
             if providerChanged {
@@ -46,7 +55,8 @@ final class AppModel: NSObject, ObservableObject {
                 refreshKeyStatus()
                 refreshMenu()
             }
-            if oldValue.microphone != prefs.microphone
+            if oldValue.microphone != prefs.microphone || oldValue.model != prefs.model
+                || oldValue.correctWithOpenAI != prefs.correctWithOpenAI
                 || oldValue.visibleShortcuts.contains(where: \.enabled)
                     != prefs.visibleShortcuts.contains(where: \.enabled)
             {
@@ -56,17 +66,24 @@ final class AppModel: NSObject, ObservableObject {
     }
     @Published var selected: SectionID = .home
     @Published var setup = true {
-        didSet { if setup != oldValue { refreshMenu() } }
+        didSet {
+            if setup != oldValue {
+                refreshMenu()
+                updateMeetingDetection()
+            }
+        }
     }
     @Published var startupError = ""
     @Published var notice: Notice?
     @Published var keyPresent = false
     @Published var extraKeyPresent = false
     var textProcessingEnabled: Bool { prefs.supportsLive || (prefs.allowOpenAIText && extraKeyPresent) }
+    var correctDictations: Bool { prefs.correctWithOpenAI && textProcessingEnabled }
     var canEditText: Bool { prefs.supportsLive ? keyPresent : textProcessingEnabled }
     @Published var local = LocalModelState()
     var speechReady: Bool { prefs.isLocal ? local.verified == prefs.batchModel : keyPresent }
     let meeting = MeetingSession()
+    let meetingDetection = MeetingDetection()
     @Published var keyBusy = false
     var keyLookupID = UUID()
     @Published var keyResult = ""
@@ -88,9 +105,17 @@ final class AppModel: NSObject, ObservableObject {
     @Published var defaultMicrophoneName = ""
     @Published var probeResults: [Fields] = []
     @Published var preview = ""
-    @Published var metering = false
-    @Published var phase = Phase.idle
-    @Published var settings: Fields = [:]
+    @Published var metering = false {
+        didSet { if metering { overlay.dismissMeetingHint() } }
+    }
+    @Published var phase = Phase.idle {
+        didSet { if phase != .idle { overlay.dismissMeetingHint() } }
+    }
+    @Published var settings: Fields = [:] {
+        didSet {
+            if oldValue.flag("privateMode") != privateMode { updateMeetingDetection() }
+        }
+    }
     @Published var stats: Fields = [:]
     @Published var history: [LocalItem] = []
     @Published var latest: [LocalItem] = []
@@ -107,7 +132,10 @@ final class AppModel: NSObject, ObservableObject {
     @Published var noteRequested = false
     @Published var projectsRequested = false
     @Published var transformBusy = false
+    @Published var searchRequest = 0
     @Published var historyFilter = ""
+    private var loadedHistoryFilter = ""
+    var historySearchPending: Bool { historyFilter != loadedHistoryFilter }
     @Published var noteFilter = ""
     @Published var knowledgeFilter = ""
     @Published var knowledgeScope = "*"
@@ -146,7 +174,9 @@ final class AppModel: NSObject, ObservableObject {
     var candidateMonitor: Any?
     var pendingTargetRead: DispatchWorkItem?
     var player: AVAudioPlayer?
-    @Published var isLocked = false
+    @Published var isLocked = false {
+        didSet { if isLocked != oldValue { updateMeetingDetection() } }
+    }
     var closing = false
     var projectLinks: [String: String] = [:]
     var lastContext: (identity: String, app: String)?
@@ -193,6 +223,7 @@ final class AppModel: NSObject, ObservableObject {
             return
         }
         meeting.onStateChange = { [weak self] in
+            self?.overlay.dismissMeetingHint()
             self?.objectWillChange.send()
             self?.refreshMenu()
         }
@@ -233,6 +264,7 @@ final class AppModel: NSObject, ObservableObject {
         }
         timer.tolerance = 45
         expirationWatcher = timer
+        updateMeetingDetection()
     }
 
     func applyAppearance() {
@@ -300,6 +332,7 @@ final class AppModel: NSObject, ObservableObject {
     }
 
     func navigate(_ page: SectionID) {
+        overlay.dismissMeetingHint()
         if setup || selected != page { cancelListeningProbe() }
         accessHelper.close()
         endEditingKey()
@@ -414,7 +447,10 @@ final class AppModel: NSObject, ObservableObject {
         guard windowRows != .released else { return }
         // A rejected query in one section must not freeze the other sections after a write.
         var firstError: Error?
-        for load in [reloadHistoryAndOverview, reloadNotes, reloadKnowledge] {
+        // Older word lists remain on disk until the owner clears them explicitly.
+        if !knowledge.isEmpty || !suggestions.isEmpty || knowledgeHasMore { clearKnowledgeRows() }
+        knowledgeFilter = ""
+        for load in [reloadHistoryAndOverview, reloadNotes] {
             do { try load() } catch { firstError = firstError ?? error }
         }
         if let firstError { throw firstError }
@@ -435,6 +471,7 @@ final class AppModel: NSObject, ObservableObject {
     }
 
     private func clearHistoryRows() {
+        loadedHistoryFilter = ""
         history = []
         latest = []
         historyHasMore = false
@@ -463,6 +500,7 @@ final class AppModel: NSObject, ObservableObject {
         guard windowRows != .released else { return }
         do {
             let items = try items("history", limit: historyLimit, filter: ["query": historyFilter])
+            loadedHistoryFilter = historyFilter
             historyHasMore = items.count > historyLimit
             history = Array(items.prefix(historyLimit))
         } catch {
@@ -623,6 +661,7 @@ final class AppModel: NSObject, ObservableObject {
     }
 
     func suspend() {
+        meetingDetection.stop()
         meeting.discard()
         if closing { stopDownload() }
         if !isolated { MacMenuPaste.finishPending() }

@@ -1,0 +1,31 @@
+.wl-notebook { padding: 0; border-radius: 17px; }
+.wl-notebook separator { background: @wl_line; min-width: 1px; min-height: 1px; }
+.wl-notelist { background: @wl_subtle; padding: 13px 10px; }
+.whisperless .wl-notebook dropdown > button { padding: 1px 6px; border-radius: 8px; min-width: 0; background:transparent; border:1px solid transparent; }
+.whisperless .wl-notebook dropdown > button:hover { background:alpha(@wl_accent,.10); }
+.wl-notebook button.wl-note-row {
+    padding: 10px; border-radius: 10px; border: 1px solid transparent;
+    background: transparent; box-shadow: none;
+}
+.wl-notebook button.wl-note-row:hover { background: alpha(@wl_accent, 0.06); }
+.wl-notebook button.wl-note-row.current { background: @wl_selected; }
+.wl-note-caption { font-size: 13.5px; font-weight: 600; }
+.current .wl-note-caption { color: @wl_accent; }
+.wl-notebook entry.wl-note-title {
+    background: transparent; border: 0; padding: 0; box-shadow: none;
+    color: @wl_text; font-size: 22px; font-weight: 700;
+}
+.wl-editor-body, .wl-editor-body text {
+    color: @wl_text; background: transparent; font-size: 15px; padding: 0;
+}
+.wl-editor-body text selection { background: @wl_selected; color: @wl_text; }
+.wl-note-empty { font-size: 15px; }
+.wl-library-dialog { background: @wl_bg; color: @wl_text; }
+.wl-library-dialog .wl-editor-body {
+    padding: 12px; border: 1px solid @wl_line; border-radius: 9px; background: @wl_panel;
+}
+.wl-history-card { border-radius: 14px; }
+.wl-history-body { font-size: 14px; }
+.wl-history-original { padding: 12px; border-radius: 9px; background: @wl_subtle; }
+.wl-library-dialog button.wl-project-save { font-weight: 600; }
+.wl-library-dialog .wl-accent, .wl-history-card .wl-accent { color: @wl_accent; }

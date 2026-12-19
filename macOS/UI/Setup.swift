@@ -73,7 +73,7 @@ struct SetupView: View {
                     Button {
                         model.goToStep(step - 1)
                     } label: {
-                        Label("Zurück", systemImage: "chevron.left")
+                        Text("Zurück")
                     }
                 }
                 Spacer()
@@ -84,29 +84,30 @@ struct SetupView: View {
             .font(.system(size: 13, weight: .medium)).foregroundStyle(Color.supportingText)
             .frame(height: 36).padding(.top, 36).padding(.horizontal, 32)
             GeometryReader { proxy in
-                let compact = proxy.size.height < 570
+                let compact = proxy.size.height < 470
                 ScrollView {
-                    VStack(spacing: compact ? 17 : 25) {
+                    VStack(spacing: compact ? 12 : (step == 2 ? 16 : 25)) {
                         if step == 0 {
                             practice
                         } else {
-                            SetupArtwork(step: step)
+                            if !compact || step != 2 { SetupArtwork(step: step) }
                             section
                         }
-                        Button {
-                            if last { model.dismissSetup() } else { model.goToStep(step + 1) }
-                        } label: {
-                            Text(last ? "Whisperless öffnen" : "Weiter")
-                                .font(.system(size: 14, weight: .semibold))
-                                .frame(minWidth: 110, minHeight: 41)
-                        }
-                        .buttonStyle(PrimaryButton()).disabled(navigationBlocked)
                     }
                     .frame(maxWidth: 530).padding(.horizontal, 32)
-                    .padding(.top, compact ? 8 : 18).padding(.bottom, compact ? 20 : 60)
+                    .padding(.vertical, compact ? 8 : 14)
                     .frame(maxWidth: .infinity, minHeight: proxy.size.height)
                 }.id(step).transition(.opacity)
             }
+            Button {
+                if last { model.dismissSetup() } else { model.goToStep(step + 1) }
+            } label: {
+                Text(last ? "Whisperless öffnen" : "Weiter")
+                    .font(.system(size: 14, weight: .semibold))
+                    .frame(minWidth: 110, minHeight: 41)
+            }
+            .buttonStyle(PrimaryButton()).disabled(navigationBlocked)
+            .padding(.top, 12).padding(.bottom, 24)
         }
         .background(WorkspaceMaterial(role: .setup))
         .animation(reduced ? nil : .easeInOut(duration: 0.16), value: step)
@@ -216,14 +217,9 @@ private struct SetupOptions<Content: View>: View {
             Button {
                 expanded.toggle()
             } label: {
-                HStack(spacing: 6) {
-                    Text(name)
-                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 10, weight: .semibold))
-                }
-                .padding(.vertical, 4).contentShape(Rectangle())
+                Text(expanded ? "Weniger anzeigen" : name)
             }
-            .buttonStyle(.plain).foregroundStyle(Color.whisper).font(.system(size: 13, weight: .medium))
+            .buttonStyle(TextAction())
             .accessibilityValue(expanded ? "Erweitert" : "Reduziert")
             .disabled(model.busy || model.keyBusy || model.editingKey != nil)
             if expanded { content() }

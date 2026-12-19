@@ -19,7 +19,13 @@ struct Overview: View {
         return result
     }
     var body: some View {
-        PageColumn {
+        GeometryReader { geometry in
+            dashboard(spacious: geometry.size.width >= 880 && geometry.size.height >= 735)
+        }
+    }
+
+    private func dashboard(spacious: Bool) -> some View {
+        PageColumn(maxWidth: 1090) {
             HStack {
                 PageTitle("Übersicht")
                 Button {
@@ -27,7 +33,7 @@ struct Overview: View {
                 } label: {
                     Label("Mikrofon testen", systemImage: "mic")
                 }
-                .controlSize(.large).fixedSize()
+                .buttonStyle(SecondaryButton()).fixedSize()
             }
             if let next = missing.first {
                 HStack(spacing: 13) {
@@ -57,10 +63,10 @@ struct Overview: View {
                     }
                 }
             }
-            StatsPanel(stats: model.stats)
+            StatsPanel(stats: model.stats, spacious: spacious)
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Text("Deine Kürzel").font(.system(size: 15, weight: .semibold)).accessibilityAddTraits(.isHeader)
+                    Text("Deine Kürzel").font(.system(size: 16, weight: .semibold)).accessibilityAddTraits(.isHeader)
                     Spacer()
                     Button("Anpassen") { model.navigate(.shortcuts) }.buttonStyle(TextAction())
                 }
@@ -80,15 +86,16 @@ struct Overview: View {
                                 Image(systemName: key.icon).font(.system(size: 15, weight: .medium)).frame(width: 23)
                                     .foregroundStyle(Color.whisper)
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text(key.name).font(.system(size: 13, weight: .medium))
-                                    Text(key.detail).font(.system(size: 12)).foregroundStyle(Color.supportingText)
+                                    Text(key.name).font(.system(size: 14, weight: .medium))
+                                    Text(key.detail(correcting: model.correctDictations)).font(.system(size: 13))
+                                        .foregroundStyle(Color.supportingText)
                                         .fixedSize(horizontal: false, vertical: true)
                                 }
                                 Spacer()
                                 Text((key.customStyle ?? model.prefs.style).name).foregroundStyle(.secondary).font(
                                     .callout)
                                 KeyCaps(shortcut: key)
-                            }.padding(.horizontal, 17).padding(.vertical, 11)
+                            }.padding(.horizontal, 18).padding(.vertical, 15)
                         }
                     }
                 }
@@ -96,7 +103,7 @@ struct Overview: View {
             if !model.privateMode && !model.latest.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        Text("Zuletzt diktiert").font(.system(size: 15, weight: .semibold))
+                        Text("Zuletzt diktiert").font(.system(size: 16, weight: .semibold))
                         Spacer()
                         Button("Zum Verlauf") { model.navigate(.history) }.buttonStyle(TextAction())
                     }
@@ -105,7 +112,7 @@ struct Overview: View {
                             if entry.id != model.latest.first?.id { FineLine() }
                             HStack(spacing: 12) {
                                 Text(entry.text.isEmpty ? "Aufnahme ohne Text" : entry.text).lineLimit(1)
-                                    .truncationMode(.tail)
+                                    .font(.system(size: 14)).truncationMode(.tail)
                                 Spacer()
                                 Text(whenText(entry.time)).font(.caption).foregroundStyle(.secondary).fixedSize()
                                 if !entry.text.isEmpty {
@@ -116,7 +123,7 @@ struct Overview: View {
                                     }
                                     .buttonStyle(.borderless).accessibilityLabel("Diktat kopieren").help("Kopieren")
                                 }
-                            }.padding(.horizontal, 16).padding(.vertical, 13)
+                            }.padding(.horizontal, 18).padding(.vertical, spacious ? 17 : 14)
                         }
                     }
                 }
@@ -127,6 +134,7 @@ struct Overview: View {
 
 private struct StatsPanel: View {
     let stats: Fields
+    let spacious: Bool
     @UIState private var today = false
     private var numbers: Fields { today ? stats.fields("today") : stats }
     private var week: [(name: String, day: String, words: Int)] {
@@ -149,24 +157,25 @@ private struct StatsPanel: View {
     }
 
     var body: some View {
+        let barHeight: CGFloat = spacious ? 105 : 77
         let days = week
         let most = max(1, days.map(\.words).max() ?? 0)
         PanelGroup {
             HStack(alignment: .center, spacing: 30) {
                 VStack(alignment: .leading, spacing: 9) {
-                    Picker("Zeitraum", selection: $today) {
-                        Text("Gesamt").tag(false)
-                        Text("Heute").tag(true)
-                    }.pickerStyle(.segmented).labelsHidden().frame(width: 150)
+                    ChoiceStrip(
+                        title: "Zeitraum", selection: $today,
+                        choices: [(false, "Gesamt"), (true, "Heute")], compact: true
+                    ).frame(width: 182)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(countText(numbers.int("words")))
-                            .font(.system(size: 45, weight: .bold, design: .rounded)).tracking(-1.4)
+                            .font(.system(size: spacious ? 66 : 54, weight: .bold, design: .rounded)).tracking(-1.4)
                             .lineLimit(1).minimumScaleFactor(0.52).monospacedDigit().foregroundStyle(Color.primary)
-                        Text("Wörter diktiert").font(.system(size: 14, weight: .semibold))
+                        Text("Wörter diktiert").font(.system(size: 15, weight: .semibold))
                     }.accessibilityElement(children: .combine)
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Wörter der letzten 7 Tage").font(.system(size: 12, weight: .medium)).foregroundStyle(
+                    Text("Wörter der letzten 7 Tage").font(.system(size: 13, weight: .medium)).foregroundStyle(
                         .secondary)
                     HStack(alignment: .bottom, spacing: 9) {
                         ForEach(Array(days.enumerated()), id: \.offset) { index, item in
@@ -176,9 +185,9 @@ private struct StatsPanel: View {
                                     Capsule().fill(index == 6 ? Color.whisper : Color.primary.opacity(0.46))
                                         .frame(
                                             height: item.words == 0
-                                                ? 0 : max(5, CGFloat(item.words) / CGFloat(most) * 60))
-                                }.frame(width: 13, height: 60)
-                                Text(item.name).font(.system(size: 11, weight: index == 6 ? .semibold : .regular))
+                                                ? 0 : max(5, CGFloat(item.words) / CGFloat(most) * barHeight))
+                                }.frame(width: spacious ? 18 : 15, height: barHeight)
+                                Text(item.name).font(.system(size: 12, weight: index == 6 ? .semibold : .regular))
                                     .foregroundStyle(index == 6 ? Color.primary : Color.secondary)
                             }.frame(maxWidth: .infinity)
                                 .help("\(item.day) · \(countText(item.words)) Wörter")
@@ -186,7 +195,7 @@ private struct StatsPanel: View {
                                 .accessibilityLabel("\(item.day), \(item.words) Wörter")
                         }
                     }
-                }.frame(minWidth: 216, maxWidth: 295)
+                }.frame(minWidth: 234, maxWidth: spacious ? .infinity : 420)
             }.padding(.horizontal, 22).padding(.vertical, 20)
             FineLine()
             HStack(spacing: 18) {
@@ -207,8 +216,9 @@ private struct StatsPanel: View {
 
     private func value(_ label: String, _ text: String, icon: String) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            Label(label, systemImage: icon).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
-            Text(text).font(.system(size: 18, weight: .semibold, design: .rounded)).monospacedDigit().lineLimit(1)
+            Label(label, systemImage: icon).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1)
+            Text(text).font(.system(size: spacious ? 25 : 21, weight: .semibold, design: .rounded)).monospacedDigit()
+                .lineLimit(1)
                 .minimumScaleFactor(0.76)
         }.frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .combine)
     }

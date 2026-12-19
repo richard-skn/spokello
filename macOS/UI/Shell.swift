@@ -79,7 +79,6 @@ struct RootView: View {
         case .history: HistoryView()
         case .notes: NotesView()
         case .meetings: MeetingPage()
-        case .knowledge: KnowledgeView()
         case .shortcuts: ShortcutSettings()
         case .audio: AudioSettings()
         case .account: AccountPage()
@@ -95,18 +94,25 @@ private struct Sidebar: View {
     @UIState private var hover: SectionID?
 
     var body: some View {
+        GeometryReader { bounds in
+            navigation(compact: bounds.size.height < 650)
+        }.frame(width: 206).background(WorkspaceMaterial(role: .sidebar))
+    }
+
+    private func navigation(compact: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Wordmark(size: 16.5, animated: true).padding(.horizontal, 10).padding(.top, 45).padding(.bottom, 25)
+            Wordmark(size: 16.5, animated: true).padding(.horizontal, 10)
+                .padding(.top, compact ? 36 : 45).padding(.bottom, compact ? 16 : 25)
             ScrollView {
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: compact ? 2 : 3) {
                     ForEach(SectionID.allCases) { item in
                         if item == .shortcuts {
                             Text("Einstellungen").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(
                                 Color.supportingText
                             )
-                            .padding(.leading, 11).padding(.top, 23).padding(.bottom, 4)
+                            .padding(.leading, 11).padding(.top, compact ? 12 : 23).padding(.bottom, 4)
                         }
-                        row(item)
+                        row(item, compact: compact)
                     }
                 }.padding(.horizontal, 2)
             }
@@ -144,27 +150,20 @@ private struct Sidebar: View {
                         .font(.system(size: 11)).foregroundStyle(Color.supportingText)
                     }
                     Spacer()
-                    Image(systemName: "chevron.right").foregroundStyle(.secondary).font(
-                        .system(size: 10, weight: .medium)
-                    )
-                    .accessibilityHidden(true)
                 }.contentShape(Rectangle()).padding(.horizontal, 12).padding(.vertical, 15)
-            }.buttonStyle(.plain).padding(.bottom, 5)
-        }.padding(.horizontal, 11).frame(width: 206).background(WorkspaceMaterial(role: .sidebar))
+            }.buttonStyle(.plain).help("Status und zugehörige Einstellungen").padding(.bottom, 5)
+        }.padding(.horizontal, 11)
     }
 
     private func spokenLabel(_ item: SectionID) -> String {
         switch item {
         case .permissions where !model.permissionsReady: return "Berechtigungen, Zugriff fehlt"
-        case .knowledge where !model.suggestions.isEmpty:
-            let count = model.suggestions.count
-            return "Wörterbuch, " + (count == 1 ? "ein Vorschlag" : "\(count) Vorschläge")
         case .privacy where model.privateMode: return "Datenschutz, Privatmodus aktiv"
         default: return item.rawValue
         }
     }
 
-    private func row(_ item: SectionID) -> some View {
+    private func row(_ item: SectionID, compact: Bool) -> some View {
         let selected = item == model.selected
         return Button {
             model.navigate(item)
@@ -183,19 +182,23 @@ private struct Sidebar: View {
                     }
                     .accessibilityHidden(true)
                 Text(item.rawValue).font(.system(size: 13.5, weight: selected ? .semibold : .regular))
-                    .foregroundStyle(.primary).lineLimit(1)
+                    .foregroundStyle(selected ? Color.whisper : Color.primary).lineLimit(1)
                 Spacer(minLength: 0)
-                if item == .knowledge && !model.suggestions.isEmpty {
-                    Text("\(model.suggestions.count)").font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                }
                 if item == .privacy && model.privateMode {
                     Image(systemName: "lock.fill").font(.caption).foregroundStyle(.secondary)
                 }
-            }.padding(.horizontal, 11).frame(height: 34)
+            }.padding(.horizontal, 11).frame(height: compact ? 30 : 34)
                 .background(
-                    selected ? Color.primary.opacity(0.085) : hover == item ? Color.quiet : .clear,
+                    selected ? Color.selectedRow : hover == item ? Color.quiet : .clear,
                     in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-                ).contentShape(Rectangle())
+                )
+                .overlay(alignment: .leading) {
+                    if selected {
+                        Capsule().fill(Color.whisper).frame(width: 3, height: 17).padding(.leading, 3)
+                            .accessibilityHidden(true).allowsHitTesting(false)
+                    }
+                }
+                .contentShape(Rectangle())
         }.buttonStyle(.plain)
             .accessibilityLabel(spokenLabel(item))
             .accessibilityRemoveTraits(selected ? [] : .isSelected)
@@ -229,7 +232,7 @@ private struct DraftReview: View {
                     }
                     .frame(maxHeight: 110)
                     Button("Original übernehmen") { text = draft.raw }
-                }
+                }.disclosureGroupStyle(DetailButton())
             }
             TextEditor(text: $text).font(.system(size: 15)).lineSpacing(3)
                 .scrollContentBackground(.hidden).padding(9)

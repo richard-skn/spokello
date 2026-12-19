@@ -1,12 +1,71 @@
 # Whisperless für Arch Linux und Omarchy
 
-**Vorabversion 0.1.0-alpha.6 · x86-64 · Terminal und Tastenkürzel**
-
-Whisperless nimmt ein Diktat auf und legt den Text wahlweise in die Wayland-Zwischenablage oder in eine eigene Notiz. Du fügst ihn selbst ein. Das Programm sendet keine Nachricht und öffnet keine fremden Fenster. Das Paket wurde auf einem Mac für Linux gebaut. Die Prüfung auf einem echten Arch-Rechner steht noch aus.
+**[Pacman-Paket für Arch und Omarchy](https://github.com/richard-skn/whisperless/releases/download/v0.1.0-alpha.8/whisperless-0.1.0alpha.8-1-x86_64.pkg.tar.zst)** · [Installationsanleitung](GITHUB-INSTALLATION.md)
 
 ## Mit Pacman oder im Benutzerkonto
 
-Das native Paket `whisperless-0.1.0alpha.6-1-x86_64.pkg.tar.zst` installiert die CLI unter `/usr/bin/whisperless`. Vergleiche vor der Installation die SHA-256-Prüfsumme mit dem unabhängig erhaltenen Wert. Installiere das geprüfte Paket mit `sudo pacman -U ./whisperless-0.1.0alpha.6-1-x86_64.pkg.tar.zst`. Verlangt deine Paketverwaltung eine Signatur, verwende das Archiv und lasse die Signaturregeln unverändert. Die Befehle für Updates und Entfernen im Benutzerkonto gelten nur für das Archiv. Nutze für das native Paket ausschließlich die Paketverwaltung. Die Dokumente liegen unter `/usr/share/doc/whisperless/`.
+Für den Desktop brauchst du das **Pacman-Paket mit GTK**. Die älteren CLI-Pakete und das Archiv für `~/.local/bin` enthalten kein Fenster und keine systemd-Unit. Prüfe bei einem erhaltenen Paket die SHA-256-Summe über einen unabhängigen, vertrauenswürdigen Weg. Die lokale `.sha256`-Datei allein belegt die Herkunft nicht. Zeigt die folgende Liste kein `usr/bin/whisperless-gtk` oder keine `whisperless.service`, hast du die CLI-Ausgabe vor dir.
+
+```sh
+pacman -Qlp ./whisperless-0.1.0alpha.8-1-x86_64.pkg.tar.zst
+sudo pacman -U ./whisperless-0.1.0alpha.8-1-x86_64.pkg.tar.zst
+```
+
+[Pacman](https://man.archlinux.org/man/pacman.8.en) installiert oder aktualisiert das Paket `whisperless`. Es aktiviert keinen Autostart. Das lokale Paket ist unsigniert. Lass die Signaturregeln deines Systems unverändert. Öffne danach **Whisperless** im App-Menü oder starte `/usr/bin/whisperless` als normaler Benutzer. Eine frühere Datei unter `~/.local/bin/whisperless` kann im Suchpfad Vorrang haben. Prüfe das mit `command -v whisperless`. Der Menüeintrag ruft direkt `/usr/bin/whisperless-gtk` auf.
+
+**Aus dem vollständigen Quellcode** kannst du im Projektordner als normaler Benutzer auch `./scripts/install.sh` ausführen. Das Skript fragt [Pacman nach fehlenden Paketen](https://man.archlinux.org/man/pacman.8.en) und lässt die Installation bestätigen. Ist Rustup über Pacman installiert, kann es die [fehlende Projektversion von Rust nachladen](https://rust-lang.github.io/rustup/environment-variables.html). Für die fertige Paketdatei brauchst du keinen Compiler.
+
+## Ohne offenes Fenster diktieren
+
+Schließe zuerst die Einrichtung im Fenster ab. Wähle unter **Tastenkürzel** freie Tasten und prüfe Anzeige und Abbruch mit einem unverfänglichen Test. Aktiviere unter **Allgemein** die Option **Im Hintergrund aktiv**. Jetzt bleibt Whisperless nach dem Schließen des Fensters für Diktate erreichbar. Sichere oder verwirf ein laufendes Meeting zuerst. Das App-Menü öffnet dieselbe Instanz wieder. **Whisperless beenden** oder `Strg+Q` beendet auch die Hintergrundarbeit.
+
+Ein direkter Start mit `whisperless-gtk --background` öffnet kein Hauptfenster. Ein erneuter Aufruf blendet ein bereits offenes Fenster nicht aus. Das ist der GTK-Prozess der angemeldeten Sitzung. Ohne grafische Sitzung und Benutzer-D-Bus ist dieser Dienst nicht für den Systemstart vorgesehen. Der Start allein nimmt kein Diktat auf. Die Option **Updates automatisch laden** gilt auch für den Hintergrundbetrieb.
+
+| Wunsch | Aufruf |
+| --- | --- |
+| Fenster öffnen oder zurückholen | `whisperless-gtk` |
+| Eine Notiz oder die Meeting-Ansicht öffnen | `whisperless-gtk --note` oder `whisperless-gtk --meetings` |
+| Desktop-Aufnahme abbrechen | `whisperless-gtk --cancel` |
+| Desktop beenden | `whisperless-gtk --quit` |
+| CLI prüfen | `whisperless-cli --version` oder `whisperless --help` |
+
+### Bei der Anmeldung starten
+
+Wähle **genau einen** der drei Wege. Für den manuellen Start über das App-Menü kannst du alle drei weglassen.
+
+**1. In der App.** Aktiviere **Allgemein → Bei Anmeldung starten**, wenn deine Sitzung [XDG-Autostart](https://specifications.freedesktop.org/autostart/latest/) verarbeitet. Whisperless verwaltet dafür nur den eigenen Eintrag `app.whisperless.Background.desktop` im persönlichen Autostart-Verzeichnis. Das ist üblicherweise `~/.config/autostart/`. Der Schalter steuert weder die systemd-Unit noch Hyprland-Dateien. Zum Rückgängigmachen den Schalter wieder ausschalten.
+
+**2. Als systemd-Benutzerdienst.** [Aktuelles Hyprland und UWSM](https://wiki.hypr.land/configuring/extra/systemd/) können `graphical-session.target` bereitstellen. Prüfe im angemeldeten Desktop mit `systemctl --user is-active graphical-session.target`, ob das Target aktiv ist. Der Benutzermanager braucht die Anzeige und unter Hyprland die aktuelle Instanzkennung. Beende eine manuell gestartete App zuerst vollständig. Speichere laufende Arbeit. Führe dann ohne `sudo` aus.
+
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now whisperless.service
+systemctl --user is-active whisperless.service
+```
+
+Bei `active` ist der Dienst gestartet. Für einen einzelnen Start ohne Autostart genügt `systemctl --user start whisperless.service`. Eine bereits manuell geöffnete App bleibt eigenständig. In diesem Fall kann die Unit inaktiv sein, obwohl Whisperless läuft. Bei Problemen prüfe `systemctl --user status whisperless.service` und die Sitzung. Unter Hyprland müssen `WAYLAND_DISPLAY` und `HYPRLAND_INSTANCE_SIGNATURE` auch für den Dienst verfügbar sein. Verwende bei fehlender Sitzungsumgebung den direkten Start unten. Zum Abschalten nach dem Sichern offener Arbeit `systemctl --user disable --now whisperless.service` ausführen.
+
+**3. Direkt in Hyprland.** Ergänze bei einer [Lua-Konfiguration](https://wiki.hypr.land/configuring/core/autostart/) diesen Block einmal in deiner geladenen persönlichen Startdatei. Bei [Omarchy mit dem Modul `hypr.autostart`](https://github.com/omacom/omarchy/blob/v4.6.1/config/hypr/hyprland.lua#L16-L23) ist das `~/.config/hypr/autostart.lua`. Sichere die Datei vorher.
+
+```lua
+hl.on("hyprland.start", function()
+    hl.exec_cmd("/usr/bin/whisperless-gtk --background")
+end)
+```
+
+Nur bei einer älteren Hyprlang-Konfiguration mit `.conf` verwende stattdessen `exec-once = /usr/bin/whisperless-gtk --background`. Prüfe `hyprctl configerrors`. Der Start greift bei der nächsten Anmeldung. Zum Entfernen nimm ausschließlich deinen eigenen Eintrag zurück. Das Paket ändert keine Hyprland-Dateien.
+
+### Desktop aktualisieren oder entfernen
+
+**[GitHub-Updates](UPDATES.md)** sind ab dieser Ausgabe verfügbar.
+
+Beende Aufnahmen und sichere offene Notizen sowie Meetings. Für ein manuelles Update beende Whisperless, installiere das nächste geprüfte Desktop-Paket mit `sudo pacman -U ./DATEI.pkg.tar.zst` und starte es wieder über denselben Weg. Ältere reine CLI-Pakete mit dem Namen `whisperless` würden den Desktop ersetzen. Das aktuelle separate CLI-Paket heißt `whisperless-cli`. Für die Deinstallation schalte zuerst den gewählten Autostart aus, beende die App und führe `sudo pacman -R whisperless` aus. Benutzerdateien und Schlüsselbund bleiben separat erhalten.
+
+## Kommandozeile und separates CLI-Archiv
+
+Das zusätzliche Paket `whisperless-cli` enthält nur die Terminalversion. Es wird für den Desktop nicht benötigt. Das vollständige Paket `whisperless` liefert beide Programme.
+
+Die folgenden Abschnitte beschreiben die CLI. Mit dem Desktop-Paket kannst du `whisperless` für die bisherigen Befehle wie `whisperless mic test` weiterverwenden. `whisperless cancel` betrifft die CLI, `whisperless-gtk --cancel` die GTK-App. Lege die Beispielkürzel der CLI nur an, wenn du sie zusätzlich brauchst und keine Belegung mit der App kollidiert.
 
 ### Arch-Archiv ohne Compiler
 
@@ -193,7 +252,7 @@ bind  = , F11, exec, ~/.local/bin/whisperless cancel
 
 ## Lokale Daten und Entfernen
 
-Die Linux-Vorschau zählt standardmäßig Wörter und Diktate. Mit `--private` entfällt die Zählung für dieses Diktat. Es gibt keinen automatischen Textverlauf und keine Tondateien. `--note` speichert die Notiz dauerhaft in der lokalen SQLite-Datei. Diese ist durch Dateirechte geschützt und nicht zusätzlich verschlüsselt. Sie liegt unter `$XDG_DATA_HOME/whisperless/` oder `~/.local/share/whisperless/`. Zwischenablageverwalter können kopierten Text aufbewahren. Verwende eine eigene Linux-Bibliothek.
+Die CLI zählt standardmäßig Wörter und Diktate. Mit `--private` entfällt die Zählung für dieses Diktat. Es gibt keinen automatischen Textverlauf und keine Tondateien. `--note` speichert die Notiz dauerhaft in der lokalen SQLite-Datei. Diese ist durch Dateirechte geschützt und nicht zusätzlich verschlüsselt. Sie liegt unter `$XDG_DATA_HOME/whisperless/` oder `~/.local/share/whisperless/`. Zwischenablageverwalter können kopierten Text aufbewahren. Verwende eine eigene Linux-Bibliothek. GTK und CLI teilen sich diese Bibliothek. Die App kann nach deiner Wahl Verlauf und Audio aufbewahren. Bei abweichender Aufbewahrung oder vorhandenem Verlauf verweigert die CLI den Bibliothekszugriff und lässt diese Einstellungen bestehen.
 
 Beende laufende Diktate vor einem Update. Die folgenden Dateischritte gelten nur für das Arch-Archiv. Verwende im neuen vertrauenswürdigen Paket `./scripts/install.sh --prebuilt --update`. Bei abweichender lokaler Prüfsumme bleibt die vorhandene Installation erhalten.
 

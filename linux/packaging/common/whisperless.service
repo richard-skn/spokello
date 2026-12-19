@@ -1,0 +1,19 @@
+[Unit]
+Description=Whisperless – Diktat und Tastenkürzel
+PartOf=graphical-session.target
+After=graphical-session.target
+ConditionEnvironment=|WAYLAND_DISPLAY
+ConditionEnvironment=|DISPLAY
+
+[Service]
+Type=dbus
+BusName=app.whisperless.Desktop
+# A manually launched instance belongs to its launcher, not to this unit.
+ExecCondition=:/usr/bin/sh -c 'test "$(/usr/bin/busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus NameHasOwner s app.whisperless.Desktop)" = "b false"'
+ExecStart=/usr/bin/whisperless-gtk --background
+# ExecStop also runs after a normal quit. Never start or stop another instance.
+ExecStop=:/usr/bin/sh -c 'if [ -n "$MAINPID" ] && [ "$(/usr/bin/busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus GetConnectionUnixProcessID s app.whisperless.Desktop 2>/dev/null)" = "u $MAINPID" ]; then exec /usr/bin/whisperless-gtk --quit; fi'
+UMask=0077
+
+[Install]
+WantedBy=graphical-session.target

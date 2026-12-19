@@ -2,13 +2,19 @@
 mod dictation;
 mod knowledge;
 mod notes;
+#[cfg(windows)]
+pub mod windows;
 
 use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Params, Row, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::fs::{self, DirBuilder, OpenOptions};
-use std::os::unix::fs::{DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::fs::OpenOptions;
+use std::io::Read;
+#[cfg(unix)]
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+#[cfg(windows)]
+use std::os::windows::fs::OpenOptionsExt;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use unicode_normalization::UnicodeNormalization;
@@ -232,6 +238,9 @@ impl Settings {
 /// One connection per app. Share it on the worker queue or behind a mutex.
 pub struct Library {
     db: Connection,
+    // Keep SQLite's directory pinned through the last journal operation and connection close.
+    #[cfg(windows)]
+    _directory: Option<std::fs::File>,
 }
 
 impl Library {
@@ -248,32 +257,44 @@ impl Library {
             .parent()
             .filter(|d| !d.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
-        DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(parent)?;
-        if parent.is_symlink() {
+        #[cfg(unix)]
+        let (path, uid) = {
+            std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(parent)?;
+            if parent.is_symlink() {
+                return Err(FILE_ERROR);
+            }
+            let dir = parent.canonicalize()?;
+            let meta = dir.metadata()?;
+            // SAFETY: geteuid takes no parameters and returns the process's effective user ID.
+            let uid = unsafe { libc::geteuid() };
+            if meta.uid() != uid || meta.mode() & 0o022 != 0 {
+                return Err(FILE_ERROR);
+            }
+            (dir.join(name), uid)
+        };
+        #[cfg(windows)]
+        if !windows::plain_name(name) {
             return Err(FILE_ERROR);
         }
-        let dir = parent.canonicalize()?;
-        let meta = dir.metadata()?;
-        // SAFETY: geteuid takes no parameters and returns the process's effective user ID.
-        let uid = unsafe { libc::geteuid() };
-        if meta.uid() != uid || meta.mode() & 0o022 != 0 {
-            return Err(FILE_ERROR);
-        }
-        let path = dir.join(name);
+        #[cfg(windows)]
+        let directory = windows::open_directory(parent, true)?;
         for suffix in ["", "-journal", "-wal", "-shm"] {
             let mut file_name = path.as_os_str().to_owned();
             file_name.push(suffix);
-            let file = match OpenOptions::new()
-                .read(true)
-                .write(true)
+            let mut options = OpenOptions::new();
+            options.read(true).write(true).create(suffix.is_empty());
+            #[cfg(unix)]
+            options
                 .mode(0o600)
-                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-                .create(suffix.is_empty())
-                .open(&file_name)
-            {
+                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+            #[cfg(windows)]
+            options.custom_flags(
+                windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT,
+            );
+            let mut file = match options.open(&file_name) {
                 Ok(file) => file,
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound && !suffix.is_empty() => {
                     continue;
@@ -281,21 +302,27 @@ impl Library {
                 Err(e) => return Err(e.into()),
             };
             let meta = file.metadata()?;
+            #[cfg(unix)]
             if !meta.is_file() || meta.nlink() != 1 || meta.uid() != uid {
+                return Err(FILE_ERROR);
+            }
+            #[cfg(windows)]
+            if windows::file_info(&file)?.nNumberOfLinks != 1 {
                 return Err(FILE_ERROR);
             }
             if suffix.is_empty() && meta.len() != 0 {
                 // Check SQLite's file signature and application_id before touching permissions.
                 let mut header = [0; 72];
-                file.read_exact_at(&mut header, 0)?;
+                file.read_exact(&mut header)?;
                 if &header[..16] != b"SQLite format 3\0"
                     || header[68..72] != (DB_ID as u32).to_be_bytes()
                 {
                     return Err(Error("Diese Datei ist keine Whisperless-Datenbank."));
                 }
             }
+            #[cfg(unix)]
             if meta.mode() & 0o7777 != 0o600 {
-                file.set_permissions(fs::Permissions::from_mode(0o600))?;
+                file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
             }
         }
         let mut db = Connection::open_with_flags(
@@ -306,20 +333,21 @@ impl Library {
         )?;
         db.busy_timeout(Duration::from_secs(3))?;
         db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY; PRAGMA secure_delete=ON;")?;
-        // Use the same Unicode normalization for term keys, explanations and transcripts.
+        let search_flags = FunctionFlags::SQLITE_UTF8
+            | FunctionFlags::SQLITE_DETERMINISTIC
+            | FunctionFlags::SQLITE_DIRECTONLY;
+        db.create_scalar_function("wl_contains", 2, search_flags, |args| {
+            let needle = args.get_raw(1).as_str()?;
+            Ok(args
+                .get_raw(0)
+                .as_str_or_null()?
+                .is_some_and(|s| normalized(s).contains(needle)))
+        })?;
         db.create_scalar_function(
-            "wl_contains",
-            2,
-            FunctionFlags::SQLITE_UTF8
-                | FunctionFlags::SQLITE_DETERMINISTIC
-                | FunctionFlags::SQLITE_DIRECTONLY,
-            |args| {
-                let needle = args.get_raw(1).as_str()?;
-                Ok(args
-                    .get_raw(0)
-                    .as_str_or_null()?
-                    .is_some_and(|s| normalized(s).contains(needle)))
-            },
+            "wl_history_match",
+            4,
+            search_flags,
+            dictation::history_match,
         )?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let app: i64 = tx.query_row("PRAGMA application_id", [], |r| r.get(0))?;
@@ -363,7 +391,11 @@ impl Library {
         }
         dictation::purge(&tx, &Settings::read(&tx)?, now())?;
         tx.commit()?;
-        Ok(Self { db })
+        Ok(Self {
+            db,
+            #[cfg(windows)]
+            _directory: Some(directory),
+        })
     }
 
     fn with_data<T>(

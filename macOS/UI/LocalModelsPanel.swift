@@ -5,19 +5,17 @@ struct SpeechSourcePicker: View {
     let editing: Bool
 
     var body: some View {
-        Picker(
-            "Spracherkennung",
+        ChoiceStrip(
+            title: "Spracherkennung",
             selection: Binding(
                 get: { model.prefs.isLocal },
                 set: { value in
                     guard !locked else { return }
                     model.prefs.setLocal(value)
-                })
-        ) {
-            Label("API", systemImage: "cloud").tag(false)
-            Label("Lokal · Open Source", systemImage: "internaldrive").tag(true)
-        }
-        .labelsHidden().pickerStyle(.segmented).fixedSize(horizontal: true, vertical: false)
+                }),
+            choices: [(false, "API"), (true, "Lokal · Open Source")],
+            icon: { $0 ? "internaldrive" : "cloud" }
+        )
         .disabled(locked)
     }
 
@@ -67,14 +65,6 @@ struct LocalModelsPanel: View {
             HelpLine(
                 "Die Modelle stammen von Hugging Face. Nach dem Download prüft Whisperless die Datei. Diktat und Text bleiben bei lokaler Erkennung auf diesem Mac.",
                 icon: "lock")
-            if !setup {
-                HStack(spacing: 18) {
-                    Link("Modellquelle ↗", destination: URL(string: "https://huggingface.co/ggerganov/whisper.cpp")!)
-                    Link(
-                        "Whisper-Lizenz ↗",
-                        destination: URL(string: "https://github.com/openai/whisper/blob/main/LICENSE")!)
-                }.font(.callout).tint(Color.whisper)
-            }
         }.onAppear { model.loadLocalModels() }
             .alert(
                 "Lokales Modell entfernen?",

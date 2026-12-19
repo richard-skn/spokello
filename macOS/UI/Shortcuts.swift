@@ -3,32 +3,16 @@ import SwiftUI
 struct ModeChooser: View {
     @EnvironmentObject private var model: AppModel
     var body: some View {
-        HStack(spacing: 4) {
-            ForEach(GestureStyle.allCases) { style in
-                let active = model.prefs.activeStyle == style
-                Button {
+        ChoiceStrip(
+            title: "Bedienung",
+            selection: Binding(
+                get: { model.prefs.activeStyle },
+                set: { style in
                     model.clearPractice()
                     model.prefs.activeStyle = style
-                } label: {
-                    HStack(spacing: 7) {
-                        Image(systemName: style.icon).accessibilityHidden(true)
-                        Text(style.name)
-                    }
-                    .font(.system(size: 13, weight: active ? .semibold : .medium))
-                    .foregroundStyle(active ? Color.whisper : Color.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 34)
-                    .background(
-                        active ? Color.surface : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(active ? Color.edge : .clear)
-                    )
-                    .shadow(color: .black.opacity(active ? 0.10 : 0), radius: 1.5, y: 1)
-                    .contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
-            }
-        }
-        .padding(4).background(Color.quiet, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }),
+            choices: GestureStyle.allCases.map { ($0, $0.name) }, icon: { $0.icon }
+        )
         .disabled(model.busy)
     }
 }
@@ -168,9 +152,10 @@ struct KeyEditor: View {
                     model.chooseKey(item.id, code: original.code, label: original.key, flags: original.flags)
                 }
             } label: {
-                Image(systemName: "chevron.down").font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
+                Image(systemName: "ellipsis.circle").font(.system(size: 14, weight: .medium)).foregroundStyle(
+                    .secondary)
             }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 15).accessibilityLabel(
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 22).accessibilityLabel(
                 "Weitere Belegungen")
         }.disabled(model.busy)
     }
@@ -205,7 +190,10 @@ struct KeyboardList: View {
                         }
                         VStack(alignment: .leading, spacing: 3) {
                             Text(key.name).font(.system(size: 13, weight: .semibold))
-                            if !compact { Text(key.detail).font(.system(size: 12)).foregroundStyle(.secondary) }
+                            if !compact {
+                                Text(key.detail(correcting: model.correctDictations)).font(.system(size: 12))
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                         Spacer(minLength: 8)
                         KeyEditor(item: key)

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Install from a trusted checkout, a local Mac image or the private Arch preview.
+# Install the desktop by default. The earlier user-local CLI remains an explicit option.
 set -euo pipefail
 unset CDPATH
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
@@ -8,22 +8,24 @@ usage() {
     printf '%s\n' 'Aufruf: ./scripts/install.sh [--update] [--system] [--from-dmg DATEI]' \
         'macOS: ~/Applications/Whisperless.app, mit --system in /Applications.' \
         'Ohne --from-dmg wird das lokale Projekt gebaut. Ein Abbild benötigt DATEI.sha256.' \
-        'Arch Linux: ./scripts/install.sh [--prebuilt] [--update]' \
-        'Ziel ~/.local/bin/whisperless. --prebuilt nimmt bin/whisperless aus dem privaten Paket.' \
-        'Vorhandene Installationen werden nur mit --update ersetzt. Kein sudo.'
+        'Arch Linux x86_64: ./scripts/install.sh baut die GTK-App. Pacman fragt vor der Installation.' \
+        'Nur die Kommandozeile unter ~/.local/bin/whisperless: --cli oder --prebuilt [--update].' \
+        'Das Skript als normaler Benutzer starten.'
 }
 bad_option() { usage >&2; exit 64; }
 
 system=0
 update=0
 prebuilt=0
+cli=0
 image=''
 while (( $# )); do
     case $1 in
         --help|-h) usage; exit 0 ;;
         --system) [[ $system == 0 ]] || bad_option; system=1 ;;
         --update) [[ $update == 0 ]] || bad_option; update=1 ;;
-        --prebuilt) [[ $prebuilt == 0 ]] || bad_option; prebuilt=1 ;;
+        --cli) [[ $cli == 0 && $prebuilt == 0 ]] || bad_option; cli=1 ;;
+        --prebuilt) [[ $prebuilt == 0 && $cli == 0 ]] || bad_option; prebuilt=1 ;;
         --from-dmg)
             [[ $# -gt 1 && -z $image && -n $2 && $2 != -* ]] || bad_option
             image=$2
@@ -36,10 +38,15 @@ done
 [[ $EUID != 0 && $HOME == /* && $HOME != / ]] || stop 'Bitte ohne sudo im eigenen Benutzerkonto ausführen.'
 cd -P -- "$(dirname "$0")/.."
 
+check_tree() {
+    local invalid
+    [[ ! -L $1 && -d $1 ]] && invalid=$(find "$1" ! -type f ! -type d -print -quit) && [[ -z $invalid ]] ||
+        stop 'Ein App-Ordner fehlt oder enthält Links oder Sonderdateien.'
+}
 check_bundle() {
     local bundle=$1 plist="$1/Contents/Info.plist" build="$1/Contents/Resources/Build.txt"
-    [[ -d $bundle && ! -L $bundle && -f $plist && -f $build && -x $bundle/Contents/MacOS/Whisperless &&
-       -z $(find "$bundle" ! -type f ! -type d -print -quit) &&
+    check_tree "$bundle"
+    [[ -f $plist && -f $build && -f $bundle/Contents/MacOS/Whisperless && -x $bundle/Contents/MacOS/Whisperless &&
        $(plutil -extract CFBundleIdentifier raw "$plist") == app.whisperless.macos &&
        $(plutil -extract CFBundleExecutable raw "$plist") == Whisperless &&
        $(head -1 "$build") == "Whisperless $(plutil -extract WhisperlessVersion raw "$plist") (release)" ]] ||
@@ -47,10 +54,31 @@ check_bundle() {
     codesign --verify --deep --strict "$bundle" || stop 'Die App-Signatur ist ungültig.'
     [[ $(lipo -archs "$bundle/Contents/MacOS/Whisperless") == arm64 ]] || stop 'Die App ist nicht für Apple Silicon gebaut.'
 }
+select_image_app() {
+    local installer="$mountdir/Whisperless installieren.app" plist
+    local entries=("$mountdir"/*)
+    if [[ ${#entries[@]} == 1 && ${entries[0]} == "$installer" ]]; then
+        # Validate every parent of the nested app before reading from it.
+        check_tree "$installer"
+        plist="$installer/Contents/Info.plist"
+        [[ -f $plist && -f $installer/Contents/MacOS/WhisperlessInstaller && -x $installer/Contents/MacOS/WhisperlessInstaller &&
+           $(plutil -extract CFBundleIdentifier raw "$plist") == app.whisperless.installer &&
+           $(plutil -extract CFBundleExecutable raw "$plist") == WhisperlessInstaller &&
+           $name == "Whisperless-$(plutil -extract WhisperlessVersion raw "$plist").dmg" ]] ||
+            stop 'Falscher oder unvollständiger Whisperless-Installer.'
+        codesign --verify --deep --strict "$installer" || stop 'Die Installer-Signatur ist ungültig.'
+        source_app="$installer/Contents/Helpers/Whisperless.app"
+    elif [[ ${#entries[@]} == 2 && -L $mountdir/Applications &&
+            $(readlink "$mountdir/Applications") == /Applications && -d $mountdir/Whisperless.app ]]; then
+        source_app="$mountdir/Whisperless.app"
+    else
+        stop 'Unbekannter oder mehrdeutiger Aufbau des Installationsabbilds.'
+    fi
+}
 os=$(uname -sm)
 case $os in
     'Darwin arm64')
-        [[ $prebuilt == 0 ]] || bad_option
+        [[ $prebuilt == 0 && $cli == 0 ]] || bad_option
         if [[ $system == 1 ]]; then
             dir=/Applications
             other="$HOME/Applications/Whisperless.app"
@@ -69,7 +97,41 @@ case $os in
         fi ;;
     'Linux x86_64')
         [[ $system == 0 && -z $image ]] || bad_option
-        [[ -f /etc/arch-release ]] || stop 'Diese Vorschau setzt Arch Linux voraus.'
+        [[ -f /etc/arch-release ]] || stop 'Für den Desktop mit Pacman wird Arch Linux benötigt.'
+        if [[ $prebuilt == 0 && $cli == 0 ]]; then
+            [[ -f scripts/package-desktop-arch.py && -f linux/Cargo.toml ]] ||
+                stop 'Dieses Archiv enthält nur die CLI. Für die GTK-App bitte das Pacman-Paket verwenden.'
+            [[ ! -L target ]] || stop 'Symbolischer Link im Buildziel.'
+            [[ -x /usr/bin/pacman && -x /usr/bin/sudo ]] || stop 'Für die Installation werden Pacman und sudo benötigt.'
+            tools=(rust gcc pkgconf binutils python zstd openssl gtk4 gtk4-layer-shell)
+            # A provider like rustup can satisfy "rust" and conflict with that package.
+            if missing=$(/usr/bin/pacman -T "${tools[@]}"); then
+                [[ -z $missing ]] || stop 'Unerwartete Antwort von Pacman.'
+            else
+                [[ $? == 127 && -n $missing ]] || stop 'Pacman konnte die Abhängigkeiten nicht prüfen.'
+                packages=()
+                while IFS= read -r name; do
+                    [[ $name =~ ^[a-z0-9-]+$ && " ${tools[*]} " == *" $name "* ]] ||
+                        stop 'Unbekannte Abhängigkeit gemeldet.'
+                    packages+=("$name")
+                done <<< "$missing"
+                /usr/bin/sudo /usr/bin/pacman -S --needed "${packages[@]}"
+            fi
+            if [[ -x /usr/bin/rustup ]]; then
+                # Resolve rust-toolchain.toml as the current user before the locked build.
+                RUSTUP_AUTO_INSTALL=1 /usr/bin/cargo --version >/dev/null ||
+                    stop 'Rustup konnte die Rust-Version für Whisperless nicht bereitstellen.'
+            fi
+            mkdir -p target
+            desktop_work=$(mktemp -d "$PWD/target/.arch-install.XXXXXXXX")
+            trap 'rm -rf -- "$desktop_work"' EXIT
+            /usr/bin/python3 -I scripts/package-desktop-arch.py --out "$desktop_work"
+            packages=("$desktop_work"/whisperless-*-x86_64.pkg.tar.zst)
+            [[ ${#packages[@]} == 1 && -f ${packages[0]} && ! -L ${packages[0]} ]] || stop 'Kein eindeutiges GTK-Paket.'
+            /usr/bin/sudo /usr/bin/pacman -U "${packages[0]}"
+            printf '%s\n' 'Installiert. Öffne Whisperless im App-Menü oder mit /usr/bin/whisperless-gtk.'
+            exit 0
+        fi
         [[ ! -L $HOME/.local ]] || stop '~/.local ist ein symbolischer Link.'
         if [[ $prebuilt == 1 ]]; then
             [[ ! -L bin && -f bin/whisperless && ! -L bin/whisperless &&
@@ -122,7 +184,7 @@ mountdir="$work/image"
 mounted=0
 complete=0
 cleanup() {
-    if [[ $mounted == 1 || -e $mountdir/Whisperless.app || -L $mountdir/Applications ]]; then
+    if [[ $mounted == 1 ]]; then
         hdiutil detach -quiet "$mountdir" || return 1
     fi
     if [[ $complete == 0 ]]; then
@@ -139,6 +201,8 @@ cleanup() {
         fi
     fi
     [[ $work == "$dir"/.whisperless-install.???????? && -d $work && ! -L $work ]] || return 1
+    # Never descend into an image left mounted by an interrupted attach.
+    [[ ! -d $mountdir ]] || rmdir "$mountdir" || return 1
     rm -rf -- "$work"
 }
 trap cleanup EXIT
@@ -157,7 +221,7 @@ if [[ $os == 'Darwin arm64' ]]; then
             hdiutil attach -quiet -readonly -nobrowse -noautoopen -mountpoint "$mountdir" "$image"
         fi
         mounted=1
-        source_app="$mountdir/Whisperless.app"
+        select_image_app
     fi
     check_bundle "$source_app"
     if [[ -n $image ]]; then

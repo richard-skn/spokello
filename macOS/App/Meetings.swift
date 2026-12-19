@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import Foundation
 
@@ -586,5 +587,42 @@ final class MeetingSession: ObservableObject {
         decisions = ""
         issue = nil
         phase = .idle
+    }
+}
+
+extension AppModel {
+    var meetingHintsAllowed: Bool {
+        prefs.detectsMeetings && !privateMode && !isLocked && !closing && !setupPending && startupError.isEmpty
+    }
+
+    func updateMeetingDetection() {
+        guard !isolated, meetingHintsAllowed, !settings.isEmpty else {
+            meetingDetection.stop()
+            overlay.dismissMeetingHint()
+            return
+        }
+        meetingDetection.start(excluding: prefs.excluded, including: prefs.meetingApps) { [weak self] hint in
+            guard let self else { return }
+            guard let hint, self.maySuggestMeeting(hint) else {
+                self.overlay.dismissMeetingHint()
+                return
+            }
+            self.overlay.suggestMeeting(hint) { [weak self] in self?.openMeetingSuggestion(hint) }
+        }
+    }
+
+    func maySuggestMeeting(_ hint: MeetingHint) -> Bool {
+        guard isolated || (NSApp.modalWindow == nil && !NSApp.windows.contains(where: { $0.attachedSheet != nil }))
+        else { return false }
+        return meetingHintsAllowed && meeting.available(self) && meeting.phase == .idle && !meeting.hasUnsavedContent
+            && !prefs.excludes(hint.bundleID) && pending.isEmpty && reviewDraft == nil && !metering
+            && !(mainVisible && selected == .meetings)
+    }
+
+    // A click opens preparation only. Source selection and capture consent are always manual.
+    func openMeetingSuggestion(_ hint: MeetingHint) {
+        guard maySuggestMeeting(hint) else { return }
+        meeting.removeSource()
+        navigate(.meetings)
     }
 }

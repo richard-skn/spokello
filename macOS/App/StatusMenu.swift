@@ -171,6 +171,15 @@ extension MacDelegate {
                 ? "Auf diesem Mac verarbeiten" : "Audio erst am Ende an \(model.prefs.providerName)")
         if model.prefs.supportsLive {
             add(child, "processing.live", "Live", checked: live, detail: "Audio schon beim Sprechen an OpenAI")
+            child.addItem(.separator())
+            child.addItem(.sectionHeader(title: "Textkorrektur"))
+            let rewrite = model.prefs.correctWithOpenAI
+            add(
+                child, "processing.quick", "Schnell", checked: !rewrite,
+                detail: "Lokal gliedern, keine zweite Anfrage")
+            add(
+                child, "processing.rewrite", "Mit OpenAI", checked: rewrite,
+                detail: "Zusätzlich den Text korrigieren lassen")
         }
     }
 
@@ -267,6 +276,10 @@ extension MacDelegate {
             guard let style = GestureStyle(rawValue: String(id.dropFirst("status.style.".count))) else { return }
             model.clearPractice()
             model.prefs.activeStyle = style
+            model.refreshMenu()
+        case "status.processing.quick", "status.processing.rewrite":
+            guard model.prefs.supportsLive else { return }
+            model.prefs.correctWithOpenAI = id == "status.processing.rewrite"
             model.refreshMenu()
         case "status.processing.batch", "status.processing.live":
             guard model.prefs.supportsLive else { return }

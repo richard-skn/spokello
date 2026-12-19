@@ -6,7 +6,6 @@ enum SectionID: String, CaseIterable, Identifiable {
     case history = "Verlauf"
     case notes = "Notizen"
     case meetings = "Meetings"
-    case knowledge = "Wörterbuch"
     case shortcuts = "Tastenkürzel"
     case audio = "Audio & Sprache"
     case account = "Anbieter"
@@ -20,7 +19,6 @@ enum SectionID: String, CaseIterable, Identifiable {
         case .history: "clock.arrow.circlepath"
         case .notes: "note.text"
         case .meetings: "person.2"
-        case .knowledge: "book.closed"
         case .shortcuts: "keyboard"
         case .audio: "mic"
         case .account: "key.horizontal"
@@ -89,8 +87,12 @@ struct Shortcut: Codable, Identifiable {
         default: "Schnelle Notiz"
         }
     }
-    var detail: String {
-        if unified == true { return "Dein Wortlaut, passend zur App gegliedert." }
+    func detail(correcting: Bool) -> String {
+        if unified == true {
+            return correcting
+                ? "Dein Wortlaut, passend zur App gegliedert." : "Absätze und Listen entstehen auf deinem Mac."
+        }
+        if !correcting && (id == 1 || id == 2) { return "Lokale Gliederung ohne KI-Umformulierung." }
         return switch id {
         case 0: "Dein Wortlaut ohne zweite KI-Anfrage."
         case 1: "Entfernt Füllwörter, setzt Absätze und Listen."
@@ -170,6 +172,7 @@ enum SpeechCatalog {
     }
 
     // Model discovery never uses a key. Rust owns the closed list of network destinations.
+    static let liveModel = "gpt-live-transcribe"
     static let models: [String] = (try? Core.call("batchModels") as? [String]) ?? ["gpt-transcribe"]
     static let localLanguages = Set((try? Core.call("localLanguages") as? [String]) ?? [])
     static let textModels: [String] = (try? Core.call("textModels") as? [String]) ?? ["gpt-6-luna"]
@@ -190,7 +193,7 @@ enum LiveTempo: String, CaseIterable {
     case low, medium, high
     var name: String {
         switch self {
-        case .low: "Schnell"
+        case .low: "Früh"
         case .medium: "Ausgewogen"
         case .high: "Gründlich"
         }
@@ -270,6 +273,14 @@ struct Preferences: Codable {
     var microphone = ""
     var languages = ["de", "en"]
     var live = false
+    // An absent value preserves the correction behavior of existing installations.
+    private var correctDictation: Bool?
+    var correctWithOpenAI: Bool {
+        get { supportsLive ? (correctDictation ?? true) : allowOpenAIText }
+        set {
+            if supportsLive { correctDictation = newValue } else if !isLocal { allowOpenAIText = newValue }
+        }
+    }
     private var liveDelay: String?
     var liveTempo: LiveTempo {
         get { liveDelay.flatMap(LiveTempo.init(rawValue:)) ?? .medium }
@@ -329,6 +340,12 @@ struct Preferences: Codable {
     }
 
     mutating func selectModel(_ id: String) {
+        // Never overwrite the file model that meetings and retries will use.
+        if id == SpeechCatalog.liveModel {
+            if supportsLive { live = true }
+            return
+        }
+        live = false
         let previous = provider
         if isLocal {
             lastLocalModel = batchModel
@@ -339,7 +356,6 @@ struct Preferences: Codable {
         }
         batchModel = id
         if previous != provider { extraTextProcessing = false }
-        if !supportsLive { live = false }
     }
     var textModel = "gpt-6-luna"
     // Optional backing value keeps existing preferences decodable on update.
@@ -349,11 +365,22 @@ struct Preferences: Codable {
         set { menuPasteEnabled = newValue }
     }
     var useContext = false
-    var useDictionary = true
+    // Preserve the serialized key for older builds. New dictations never consult it.
+    var useDictionary = false
     private var personalCorrectionsEnabled: Bool?
     var learnPersonalCorrections: Bool {
         get { personalCorrectionsEnabled ?? false }
         set { personalCorrectionsEnabled = newValue }
+    }
+    private var meetingReminders: Bool?
+    private var customMeetingApps: [String: String]?
+    var detectsMeetings: Bool {
+        get { meetingReminders ?? false }
+        set { meetingReminders = newValue }
+    }
+    var meetingApps: [String: String] {
+        get { customMeetingApps ?? [:] }
+        set { customMeetingApps = newValue }
     }
     var excluded: [String] = []
     var disableLearning: [String] = []
@@ -365,7 +392,7 @@ struct Preferences: Codable {
         get { reviewCorrectionsEnabled ?? false }
         set { reviewCorrectionsEnabled = newValue }
     }
-    var model: String { liveEnabled ? "gpt-live-transcribe" : batchModel }
+    var model: String { liveEnabled ? SpeechCatalog.liveModel : batchModel }
     func excludes(_ bundle: String?) -> Bool {
         guard let bundle else { return false }
         return excluded.contains { $0.caseInsensitiveCompare(bundle) == .orderedSame }

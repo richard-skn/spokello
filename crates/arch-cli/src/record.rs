@@ -198,6 +198,7 @@ fn capture(
     let mut stopping: Option<Instant> = None;
     let mut pcm = Zeroizing::new([0u8; 8192]);
     let mut total = 0;
+    let mut has_signal = false;
     let mut carry = 0;
     let mut full = false;
     let mut peak = 0;
@@ -234,7 +235,7 @@ fn capture(
         let pipe = child.0.stdout.as_mut().expect("piped");
         let n = match pipe.read(&mut pcm[carry..]) {
             Ok(0) if stopping.is_some() => match child.0.try_wait().map_err(|_| MIC)? {
-                Some(status) if status.success() => break,
+                Some(status) if system::recorder_exit_ok(status, true) => break,
                 Some(_) if total == 0 => return Ok(None),
                 Some(_) => return Err(MIC.into()),
                 None => {
@@ -274,6 +275,7 @@ fn capture(
         }
         let even = n & !1;
         total += even;
+        has_signal = has_signal || pcm[..even].iter().any(|byte| *byte != 0);
         if let Some(tty) = &mut session.tty
             && stopping.is_none()
             && even > 0
@@ -307,6 +309,9 @@ fn capture(
     }
     if carry != 0 {
         return Err(MIC.into());
+    }
+    if !has_signal {
+        return Err("Kein Signal. Prüfe die Stummschaltung oder die Eingabequelle.".into());
     }
     if let Some(task) = live
         && wait(task, session, false)?.is_none()

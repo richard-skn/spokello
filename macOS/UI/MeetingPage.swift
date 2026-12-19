@@ -16,6 +16,14 @@ private struct MeetingContent: View {
         case notes = "Stichpunkte"
         case decisions = "Entscheidungen"
         case tasks = "Aufgaben"
+
+        var placeholder: String {
+            switch self {
+            case .notes: "Wichtige Punkte aus dem Gespräch …"
+            case .decisions: "Was habt ihr entschieden?"
+            case .tasks: "Wer übernimmt was bis wann?"
+            }
+        }
     }
 
     private enum Confirmation {
@@ -105,6 +113,8 @@ private struct MeetingContent: View {
     private var preparation: some View {
         VStack(alignment: .leading, spacing: 13) {
             PanelGroup {
+                MeetingReminderRow()
+                FineLine()
                 MicrophoneControl()
                 if #available(macOS 15.2, *) {
                     FineLine()
@@ -264,25 +274,126 @@ private struct MeetingContent: View {
     }
 
     private var notes: some View {
-        PanelGroup("Deine Notizen") {
-            TextField("Titel des Meetings", text: $session.title)
-                .textFieldStyle(.plain).font(.headline).padding(16)
-            FineLine()
-            Picker("Abschnitt", selection: $section) {
-                ForEach(Section.allCases, id: \.self) { item in Text(item.rawValue).tag(item) }
-            }.labelsHidden().pickerStyle(.segmented).padding(.horizontal, 16).padding(.top, 12)
-            TextEditor(text: entry).scrollContentBackground(.hidden)
-                .font(.body).frame(minHeight: 100).padding(12).id(section)
-                .accessibilityLabel(section.rawValue).autocorrectionDisabled()
+        PanelGroup {
+            VStack(alignment: .leading, spacing: 14) {
+                TextField("Titel des Meetings", text: $session.title)
+                    .textFieldStyle(.plain).font(NoteStyle.title).accessibilityLabel("Titel des Meetings")
+                ChoiceStrip(
+                    title: "Abschnitt der Notiz", selection: $section,
+                    choices: Section.allCases.map { ($0, $0.rawValue) })
+                ZStack(alignment: .topLeading) {
+                    if entry.wrappedValue.isEmpty {
+                        Text(section.placeholder).foregroundStyle(Color.supportingText)
+                            .padding(.top, 5).padding(.leading, 5)
+                            .allowsHitTesting(false).accessibilityHidden(true)
+                    }
+                    TextEditor(text: entry).scrollContentBackground(.hidden).autocorrectionDisabled()
+                        .accessibilityLabel(section.rawValue).id(section)
+                }.font(NoteStyle.body).frame(minHeight: 124).padding(.horizontal, -4)
+            }.padding(20)
             if session.phase == .idle, session.hasNotes || !session.title.isEmpty {
                 FineLine()
                 HStack {
-                    Button("Verwerfen …", role: .destructive) { confirmation = .discard }
+                    Button("Verwerfen …", role: .destructive) { confirmation = .discard }.buttonStyle(TextAction())
                     Spacer()
                     Button("Als Notiz sichern") { session.saveNote(model) }
-                        .disabled(unavailable || !session.hasNotes)
-                }.padding(12)
+                        .buttonStyle(SecondaryButton()).disabled(unavailable || !session.hasNotes)
+                }.padding(.horizontal, 16).padding(.vertical, 12)
             }
+        }
+    }
+}
+
+private struct MeetingReminderRow: View {
+    @EnvironmentObject private var model: AppModel
+    @UIState private var showApps = false
+    private static let supported = MeetingDetection.supported
+
+    var body: some View {
+        PreferenceRow(
+            "Anrufe erkennen",
+            Self.supported
+                ? (model.prefs.detectsMeetings
+                    ? "Aktiv bei Mikrofonzugriff. Die Aufnahme startest du selbst."
+                    : "Bei Mikrofonaktivität nachfragen. Die Aufnahme startest du selbst.")
+                : "Die Erkennung benötigt die Audio-Prozessliste von macOS 14.2 oder neuer.",
+            icon: "bell"
+        ) {
+            HStack(spacing: 14) {
+                Button("Apps …") { showApps = true }.buttonStyle(TextAction())
+                    .accessibilityLabel("Apps für die Anruferkennung")
+                Toggle("Anrufe erkennen", isOn: $model.prefs.detectsMeetings)
+                    .toggleStyle(.switch).controlSize(.small).labelsHidden()
+            }.disabled(!Self.supported || !model.meeting.available(model))
+        }
+        .sheet(isPresented: $showApps) { MeetingAppsView().protectedWhileLocked(model.isLocked) }
+        .onChange(of: model.isLocked) { _, locked in if locked { showApps = false } }
+    }
+}
+
+struct MeetingAppsView: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @UIState private var issue = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Anrufe erkennen").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+            Text(
+                "Whisperless prüft auf diesem Mac, welche App das Mikrofon verwendet. Dabei liest es weder Ton noch Fenstertitel oder Webseiten aus."
+            )
+            Text(
+                "Zoom, Teams, FaceTime, Webex, Slack, Discord, gängige Messenger und Browser sind bereits enthalten. Auch eine Sprachnachricht kann einen Hinweis auslösen."
+            )
+            .foregroundStyle(Color.supportingText)
+            HStack {
+                Text("Weitere Apps").font(.headline)
+                Spacer()
+                Button("App auswählen …", action: add).buttonStyle(SecondaryButton())
+                    .disabled(!model.meeting.available(model))
+            }
+            if !model.prefs.meetingApps.isEmpty {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(model.prefs.meetingApps.keys.sorted(), id: \.self) { id in
+                            let name = model.prefs.meetingApps[id] ?? id
+                            FineLine()
+                            PreferenceRow(
+                                name, model.prefs.excludes(id) ? "Im Datenschutz ausgeschlossen" : "", icon: "app"
+                            ) {
+                                Button("Entfernen") {
+                                    model.prefs.meetingApps[id] = nil
+                                    issue = ""
+                                }.buttonStyle(TextAction()).accessibilityLabel(name + " entfernen")
+                            }
+                        }
+                    }
+                }.frame(height: min(155, CGFloat(model.prefs.meetingApps.count) * 65))
+            }
+            if !issue.isEmpty { HelpLine(issue, icon: "info.circle") }
+            HelpLine(
+                "Im Privatmodus und für Apps mit „Kontext & Lernen aus“ bleiben Hinweise aus.", icon: "hand.raised")
+            HStack {
+                Spacer()
+                Button("Fertig") { dismiss() }.buttonStyle(PrimaryButton()).keyboardShortcut(.defaultAction)
+            }
+        }.lineSpacing(2).fixedSize(horizontal: false, vertical: true).padding(24).frame(width: 498)
+            .background(Color.page)
+    }
+
+    private func add() {
+        issue = ""
+        let draft = model.meeting.draftID
+        guard let app = chooseApplication(), model.meeting.available(model), draft == model.meeting.draftID
+        else { return }
+        if app.id.caseInsensitiveCompare(Bundle.main.bundleIdentifier ?? "app.whisperless.macos") == .orderedSame {
+            issue = "Whisperless ignoriert immer sein eigenes Mikrofon."
+        } else if model.prefs.excludes(app.id) {
+            issue = "Diese App ist unter Datenschutz ausgeschlossen."
+        } else if MeetingHint.match(app.id, excluding: [], including: model.prefs.meetingApps) != nil {
+            issue = "Diese App ist bereits enthalten."
+        } else {
+            model.prefs.meetingApps[app.id] = app.name
         }
     }
 }
