@@ -11,6 +11,7 @@ struct Draft: Identifiable {
     var expires: Date
     // A fresh (possibly private) dictation also has a record ID, even without history.
     var historyDate: Date?
+    var sample = false
 
     func expiry(keepingDays days: Int) -> Date {
         guard let historyDate, days >= 0 else { return expires }
@@ -28,19 +29,20 @@ extension AppModel {
 
     func queueDraft(
         _ text: String, raw: String = "", message: String = "", allowsNote: Bool = true,
-        sourceID: String? = nil, project: String? = nil, historyDate: Date? = nil
+        sourceID: String? = nil, project: String? = nil, historyDate: Date? = nil, destinationHint: String? = nil,
+        sample: Bool = false
     ) {
         guard !text.isEmpty, !isLocked else { return }
         var draft = Draft(
             text: text, raw: raw, message: message, allowsNote: allowsNote, recordID: sourceID,
             project: project, expires: Date().addingTimeInterval(TimeInterval(prefs.timeout)),
-            historyDate: historyDate)
+            historyDate: historyDate, sample: sample)
         draft.expires = draft.expiry(keepingDays: settings.int("historyDays"))
         guard draft.expires > Date() else { return }
         pending.insert(draft, at: 0)
         scheduleExpiry(draft.id, at: draft.expires)
         refreshMenu()
-        presentDraft()
+        presentDraft(destinationHint: destinationHint)
     }
 
     private func scheduleExpiry(_ id: UUID, at date: Date) {
@@ -87,7 +89,7 @@ extension AppModel {
         currentCandidate = nil
     }
 
-    func presentDraft(_ id: UUID? = nil) {
+    func presentDraft(_ id: UUID? = nil, destinationHint: String? = nil) {
         // A sheet owns its edits until the user returns, confirms, or the draft expires.
         guard !busy, !isLocked, !closing, reviewDraft == nil else { return }
         if let id {
@@ -103,19 +105,19 @@ extension AppModel {
         let draftID = draft.id
         stopCandidate()
         if !isolated {
-            currentCandidate = MacTextTarget.capture()
+            currentCandidate = MacTextTarget.capture(emptyOnly: draft.sample)
             // Only while the small picker is open. Do not read application context.
             candidateMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { [weak self] _ in
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
                     guard let self, self.candidateMonitor != nil, !self.busy,
                         let current = self.pending.first, current.id == draftID
                     else { return }
-                    self.currentCandidate = MacTextTarget.capture()
+                    self.currentCandidate = MacTextTarget.capture(emptyOnly: current.sample)
                     self.offerDestination(current)
                 }
             }
         }
-        offerDestination(draft)
+        offerDestination(draft, hint: destinationHint)
         let timer = DispatchWorkItem { [weak self] in
             guard let self, self.pending.first?.id == draftID, !self.busy else { return }
             self.stopCandidate()
@@ -125,13 +127,13 @@ extension AppModel {
         DispatchQueue.main.asyncAfter(deadline: .now() + 14, execute: timer)
     }
 
-    private func offerDestination(_ draft: Draft) {
+    private func offerDestination(_ draft: Draft, hint: String? = nil) {
         let needsAccess = !isolated && currentCandidate == nil && draft.message.isEmpty && !MacTextTarget.trusted
         overlay.prompt(
             draft, app: currentCandidate?.appName,
             hint: needsAccess
                 ? "Kopiere den Text oder aktiviere die Bedienungshilfen unter „Berechtigungen“."
-                : nil)
+                : hint)
     }
 
     func replaceDraft(_ id: UUID, with text: String, chooseTarget: Bool = true) {
@@ -156,12 +158,41 @@ extension AppModel {
         try Core.call("saveNote", data)
     }
 
+    func writeOnce(
+        _ text: String, to target: MacTextTarget, confirmed: Bool, completion: @escaping (String?) -> Void
+    ) {
+        guard !busy, !isLocked, !closing else { return }
+        do {
+            try target.insert(text, confirmed: confirmed) { read in
+                self.checkChatWrite(read, completion: completion)
+            }
+            if insertionCheck == nil { completion(nil) }
+        } catch { completion(error.localizedDescription) }
+    }
+
+    func checkChatWrite(_ read: @escaping () -> Bool, completion: @escaping (String?) -> Void) {
+        insertionCheck = Task { @MainActor [weak self] in
+            for delay in [55, 110] {
+                do { try await Task.sleep(for: .milliseconds(delay)) } catch { return }
+                guard let self, !Task.isCancelled, !self.isLocked, !self.closing else { return }
+                if read() {
+                    self.insertionCheck = nil
+                    completion(nil)
+                    return
+                }
+            }
+            self?.insertionCheck = nil
+            completion("ChatGPT hat das Einfügen nicht bestätigt. Sieh kurz nach, bevor du den Text erneut einfügst.")
+        }
+    }
+
     func draftAction(_ action: DraftAction) {
         guard !isLocked, !closing, !busy, reviewDraft == nil, let draft = pending.first else { return }
         if draft.expires <= Date() {
             forgetDraft(draft.id)
             return
         }
+        if draft.sample && ![.collapse, .discard, .insert].contains(action) { return }
         if !draft.message.isEmpty && [.copy, .insert, .saveNote].contains(action) {
             draftAction(.review)
             return
@@ -197,19 +228,22 @@ extension AppModel {
             }
         case .insert:
             guard let target = currentCandidate, target.isCurrent() else {
-                currentCandidate = isolated ? nil : MacTextTarget.capture()
+                currentCandidate = isolated ? nil : MacTextTarget.capture(emptyOnly: draft.sample)
                 overlay.prompt(
                     draft, app: currentCandidate?.appName,
                     hint: "Das Ziel hat sich geändert. Bitte erneut bestätigen.")
                 return
             }
-            do {
-                try target.insert(draft.text, confirmed: true)
-                forgetDraft(draft.id)
-                // An explicitly reselected field may belong to a different project.
-            } catch {
-                currentCandidate = nil
-                overlay.prompt(draft, app: nil, hint: error.localizedDescription)
+            writeOnce(draft.text, to: target, confirmed: true) { [weak self] error in
+                guard let self, self.pending.first?.id == draft.id else { return }
+                if let error {
+                    self.currentCandidate = nil
+                    self.overlay.prompt(draft, app: nil, hint: error)
+                } else {
+                    // An explicitly reselected field may belong to a different project.
+                    self.forgetDraft(draft.id)
+                    if draft.sample { self.report("Testtext in \(target.appName) eingefügt.") }
+                }
             }
         }
     }

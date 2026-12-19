@@ -17,6 +17,19 @@ final class Taking {
     let destination: Destination
     var started = false
     var ending = false
+    var destinationChanged = false
+
+    @MainActor var indication: OverlayDestination {
+        if probe { return .probe }
+        if retry { return .undetermined }
+        if destination == .note { return .note }
+        if destinationChanged { return .undetermined }
+        if noteCaret != nil { return .note }
+        guard let target, !target.requiresConfirmation, let icon = target.frontmostApp?.icon else {
+            return .undetermined
+        }
+        return .application(icon: icon, name: target.appName)
+    }
 
     init(
         key: Shortcut, target: MacTextTarget?, project: String?, probe: Bool,
@@ -37,6 +50,20 @@ final class Taking {
 }
 
 extension AppModel {
+    func applicationActivated() {
+        guard let take = active, !take.probe, !take.retry, !take.destinationChanged,
+            take.destination != .note, take.target?.frontmostApp == nil
+        else { return }
+        // Returning to the original app does not undo a deliberate target switch.
+        take.destinationChanged = true
+        guard prefs.showLevels else { return }
+        if phase == .processing {
+            overlay.process(destination: .undetermined)
+        } else if take.started {
+            overlay.listen(destination: .undetermined)
+        }
+    }
+
     var activeNoteCaret: NoteCaret? {
         guard mainVisible, !setup, !privateMode, !isLocked, selected == .notes else { return nil }
         return noteSession.caret
@@ -141,7 +168,9 @@ extension AppModel {
                 "useDictionary": prefs.useDictionary && retry == nil && !excluded && !privateMode,
                 "learn": learn, "test": test, "note": note, "automatic": key.destination == .fallbackNote,
                 "retry": retry != nil,
+                "originalOnWarning": !test && retry == nil && !prefs.reviewCorrections,
             ]
+            if live { data["liveDelay"] = prefs.liveTempo.rawValue }
             if let projectID { data["projectId"] = projectID }
             if let target, !excluded {
                 data["sourceApp"] = target.appName
@@ -205,7 +234,7 @@ extension AppModel {
         guard let take = active, phase == .listening, !take.ending, prefs.showLevels else { return }
         if !take.started {
             take.started = true
-            overlay.listen()
+            overlay.listen(destination: take.indication)
         }
         overlay.level(level)
     }
@@ -227,6 +256,7 @@ extension AppModel {
             cancelListeningProbe()
             return
         }
+        let released = DispatchTime.now().uptimeNanoseconds
         take.ending = true
         timeLimit?.cancel()
         timeLimit = nil
@@ -240,7 +270,7 @@ extension AppModel {
         }
         levels.value = 0
         phase = .processing
-        if prefs.showLevels { overlay.process() }
+        if prefs.showLevels { overlay.process(destination: take.indication) }
         refreshMenu()
         let job = take.job
         take.queue.async { [weak self] in
@@ -254,7 +284,12 @@ extension AppModel {
                 self.resetRecordingKeys()
                 self.refreshMenu()
                 switch result {
-                case .success(let reply): self.deliver(reply, take: current)
+                case .success(var reply):
+                    // Include the last audio packet and the worker queue in the visible wait.
+                    if current.probe {
+                        reply["latencyMs"] = Int((DispatchTime.now().uptimeNanoseconds - released) / 1_000_000)
+                    }
+                    self.deliver(reply, take: current)
                 case .failure(let error): self.showError(error)
                 }
                 if !current.probe { self.refresh() }
@@ -309,33 +344,50 @@ extension AppModel {
             report("Notiz gesichert.")
             return
         }
-        var warning = reply.string("warning")
-        if warning.isEmpty, take.destination == .fallbackNote, !privateMode,
+        let warning = reply.string("warning")
+        // A warning from an older core still needs review.
+        let review = reply["needsReview"] as? Bool == false ? "" : warning
+        let storageError = !warning.isEmpty && review.isEmpty ? warning : nil
+        if let storageError { report(storageError, error: true) }
+        var hint: String?
+        if warning.isEmpty, !take.destinationChanged, take.destination == .fallbackNote, !privateMode,
             take.target == nil, take.noteCaret == nil, take.stillMissing?() == true
         {
             do {
                 try saveDictatedNote(text, sourceID: reply.string("id"), project: take.project)
                 report("Kein Textfeld aktiv. Notiz gesichert.")
                 return
-            } catch { warning = error.localizedDescription }
+            } catch { hint = error.localizedDescription }
         }
-        if !take.retry, warning.isEmpty, let caret = take.noteCaret,
+        if !take.retry, !take.destinationChanged, review.isEmpty, let caret = take.noteCaret,
             activeNoteCaret == caret, noteSession.insert(text, at: caret)
         {
             return
         }
-        if !take.retry, warning.isEmpty, let target = take.target,
-            !target.requiresConfirmation && target.isCurrent()
-        {
-            do {
-                try target.insert(text)
-                observeEdit(target, recordID: reply.string("id"), projectID: take.project, allowed: take.learn)
-                return
-            } catch { warning = error.localizedDescription }
+        func offer(_ hint: String?) {
+            let details = [storageError, hint].compactMap { $0 }.joined(separator: " ")
+            queueDraft(
+                text, raw: reply.string("rawText"), message: review, allowsNote: take.destination != .field,
+                sourceID: reply.string("id"), project: take.project,
+                destinationHint: details.isEmpty ? nil : details)
         }
-        queueDraft(
-            text, raw: reply.string("rawText"), message: warning, allowsNote: take.destination != .field,
-            sourceID: reply.string("id"), project: take.project)
+        // insert() checks window, editor identity, contents and selection immediately
+        // before writing. Avoid another round of cross-process reads here.
+        guard !take.retry, !take.destinationChanged, review.isEmpty, take.destination != .note,
+            let target = take.target, !target.requiresConfirmation
+        else {
+            offer(hint)
+            return
+        }
+        writeOnce(text, to: target, confirmed: false) { [weak self] error in
+            if let error {
+                offer(error)
+                return
+            }
+            if storageError == nil {
+                self?.observeEdit(target, recordID: reply.string("id"), projectID: take.project, allowed: take.learn)
+            }
+        }
     }
 
     func observeEdit(_ target: MacTextTarget, recordID: String, projectID: String?, allowed: Bool) {

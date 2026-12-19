@@ -111,6 +111,27 @@ fn stats(db: &Connection, s: &Settings, at: i64) -> DbResult<Value> {
     Ok(result)
 }
 
+pub(super) fn finish_private(
+    db: &Connection,
+    s: &Settings,
+    at: i64,
+    id: &str,
+    retry: bool,
+    note: Option<(&str, Option<&str>)>,
+) -> DbResult<Option<String>> {
+    if retry {
+        if !has_audio(db, id)? {
+            return Ok(None);
+        }
+        if s.audio_mode == "failures" {
+            // The audio cascades with its failed history row. A failed note rolls both back.
+            db.execute("DELETE FROM history WHERE id=?1 AND failed=1", [id])?;
+        }
+    }
+    note.map(|(text, project)| notes::from_record(db, id, text, project, at))
+        .transpose()
+}
+
 pub(super) fn record(
     db: &Connection,
     v: &Value,
@@ -138,8 +159,18 @@ pub(super) fn record(
     };
     // The source can expire or be deleted while transcription is in flight.
     // Check after purge, under the same write transaction as all side effects.
-    if test || (s.private_mode && !note) || (retry && !has_audio(db, id)?) {
+    if test || (s.private_mode && failed) || (!s.private_mode && retry && !has_audio(db, id)?) {
         return Ok(json!({"id":id,"words":words,"counted":false,"hasAudio":false,"noteId":null}));
+    }
+    if s.private_mode {
+        let note = if note {
+            Some((text, identifier(v, "projectId")?))
+        } else {
+            None
+        };
+        let note_id = finish_private(db, s, at, id, retry, note)?;
+        return Ok(json!({"id":id,"words":words,"counted":false,
+            "hasAudio":retry && has_audio(db,id)?,"noteId":note_id}));
     }
     let project = project(db, v)?;
     let note_id = if note {
@@ -149,7 +180,7 @@ pub(super) fn record(
     };
     let finished=db.prepare_cached("SELECT 1 FROM history WHERE id=?1 AND failed=0 UNION ALL SELECT 1 FROM counted WHERE id=?1")?.exists([id])?;
     let mut counted = false;
-    if !s.private_mode && !finished {
+    if !finished {
         let mode = optional(v, "mode", 64)?.unwrap_or("raw");
         let duration = number(v, "durationMs", 0, 0, DAY * 1000)?;
         let rate = number(v, "sampleRate", 24000, 8000, 192000)?;
@@ -181,11 +212,12 @@ pub(super) fn record(
             db.execute("INSERT INTO history(id,created_at,mode,body,raw_text,duration_ms,model,source_app,project_id,failed,sample_rate,learning_scope)
                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?13)
                 ON CONFLICT(id) DO UPDATE SET mode=excluded.mode,body=excluded.body,raw_text=excluded.raw_text,
-                duration_ms=excluded.duration_ms,model=excluded.model,source_app=excluded.source_app,
+                duration_ms=excluded.duration_ms,model=excluded.model,
+                source_app=CASE WHEN ?14 AND excluded.body IS NOT NULL THEN history.source_app ELSE excluded.source_app END,
                 project_id=excluded.project_id,failed=excluded.failed,learning_scope=excluded.learning_scope,
                 sample_rate=CASE WHEN ?12 THEN excluded.sample_rate ELSE history.sample_rate END",
                 params![id,at,mode,save_text.then_some(text),save_text.then_some(raw),duration,model,
-                    if save_text{source}else{""},project,failed,rate,!pcm.is_empty(),learning_scope])?;
+                    if save_text{source}else{""},project,failed,rate,!pcm.is_empty(),learning_scope,retry])?;
             if save_audio && !pcm.is_empty() {
                 if pcm.len() > 64 * 1024 * 1024 {
                     return Err(Error("Aufnahme ist für die lokale Ablage zu groß."));

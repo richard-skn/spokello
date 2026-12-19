@@ -165,9 +165,13 @@ impl Live {
     }
 }
 
-fn session(config: &Config) -> Result<Value, String> {
+pub(super) fn session(config: &Config) -> Result<Value, String> {
     let hints = config.hints()?;
-    let mut transcription = json!({"model":config.model, "delay":"medium"});
+    let delay = config.live_delay.as_deref().unwrap_or("medium");
+    if !matches!(delay, "low" | "medium" | "high") {
+        return Err("Ungültige Einstellung für das Live-Tempo.".into());
+    }
+    let mut transcription = json!({"model":config.model, "delay":delay});
     if !hints.languages.is_empty() {
         transcription["languages"] = json!(hints.languages);
     }

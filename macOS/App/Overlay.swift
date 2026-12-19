@@ -10,52 +10,102 @@ private final class FirstClick<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
+enum OverlayDestination {
+    case application(icon: NSImage, name: String)
+    case note, undetermined, probe
+
+    @MainActor fileprivate var display: (icon: NSImage?, label: String) {
+        func symbol(_ name: String) -> NSImage {
+            let glyph = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+                .withSymbolConfiguration(.init(paletteColors: [.labelColor]))
+            return NSImage(size: NSSize(width: 32, height: 32), flipped: false) { rect in
+                let tile = rect.insetBy(dx: 4, dy: 4)
+                NSColor.windowBackgroundColor.setFill()
+                NSBezierPath(roundedRect: tile, xRadius: 7, yRadius: 7).fill()
+                glyph?.draw(in: tile.insetBy(dx: 2, dy: 2))
+                return true
+            }
+        }
+        switch self {
+        case .application(let icon, let name): return (icon, "Ziel \(name)")
+        case .note: return (symbol("note.text"), "Ziel Notiz")
+        case .undetermined: return (symbol("questionmark.circle.fill"), "Ziel offen")
+        case .probe: return (NSApp.applicationIconImage, "Probediktat in Whisperless")
+        }
+    }
+}
+
 final class VoiceBars: NSView {
+    static let size = NSSize(width: 164, height: 58)
     private var meter: CGFloat = 0
     private var phase: CGFloat = 0
     private var working = false
+    private var icon: NSImage?
     private var pulse: Timer?
     override var isOpaque: Bool { false }
 
-    func listen() {
+    private func begin(_ destination: OverlayDestination, working: Bool, preview: Bool) {
         stop()
-        working = false
+        self.working = working
+        phase = 0
         meter = 0
+        let target = destination.display
+        icon = target.icon
+        let state = working ? "Verarbeitung" : "Aufnahme"
+        setAccessibilityElement(true)
+        setAccessibilityRole(.image)
+        setAccessibilityLabel((preview ? "Vorschau, " : "") + "\(state), \(target.label)")
         needsDisplay = true
     }
 
+    func listen(destination: OverlayDestination = .undetermined, preview: Bool = false) {
+        begin(destination, working: false, preview: preview)
+    }
+
     func amplitude(_ input: Float) {
+        guard !working, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
         let amount = min(1, max(0, CGFloat(input)))
         meter = amount > meter ? meter * 0.32 + amount * 0.68 : meter * 0.8 + amount * 0.2
         phase += 0.24
         needsDisplay = true
     }
 
-    func process() {
-        stop()
-        working = true
-        phase = 0
-        needsDisplay = true
-        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            let timer = Timer(timeInterval: 1.0 / 24, repeats: true) { [weak self] _ in
-                guard let self else { return }
-                self.phase += 0.155
-                self.needsDisplay = true
-            }
-            pulse = timer
-            RunLoop.main.add(timer, forMode: .common)
+    func process(destination: OverlayDestination = .undetermined, preview: Bool = false) {
+        begin(destination, working: true, preview: preview)
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            phase = 1
+            return
         }
+        let start = ProcessInfo.processInfo.systemUptime
+        let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] timer in
+            guard let self else {
+                timer.invalidate()
+                return
+            }
+            self.phase = min(1, (ProcessInfo.processInfo.systemUptime - start) / 0.8)
+            self.needsDisplay = true
+            if self.phase == 1 || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                self.phase = 1
+                timer.invalidate()
+                self.pulse = nil
+            }
+        }
+        pulse = timer
+        RunLoop.main.add(timer, forMode: .common)
     }
 
     func stop() {
         pulse?.invalidate()
         pulse = nil
+        icon = nil
+        setAccessibilityLabel(nil)
     }
     deinit { pulse?.invalidate() }
 
     override func draw(_ dirtyRect: NSRect) {
         let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let strong = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        let progress = working && !reduced ? phase : 1
         let ink = NSColor.labelColor
         let rim = NSColor.windowBackgroundColor.withAlphaComponent(strong ? 1 : 0.90)
         let shadow = NSShadow()
@@ -71,17 +121,37 @@ final class VoiceBars: NSView {
             let motion =
                 reduced ? 0.87 : 0.86 + 0.10 * sin(phase - offset * 0.75) + 0.08 * sin(phase * 1.5 + offset * 1.4)
             let voice = reduced ? 0.42 : meter
-            let peak =
-                reduced ? 0.0 : exp(-pow((x - (phase.truncatingRemainder(dividingBy: 5.7) * 0.54 - 1.5)) / 0.31, 2))
+            let peak = progress < 1 ? exp(-pow((x - (progress * 3.4 - 1.16)) / 0.31, 2)) : 0
             let h = working ? 3.8 + 8.5 * peak : 3.4 + 2.2 * arch + 36 * voice * motion * arch
             let w = min(h, working ? 3.1 + 0.8 * peak : 3.2 + arch * 0.85 + voice * 1.25)
-            let rect = NSRect(x: bounds.midX + 7.2 * offset - w / 2, y: bounds.midY - h / 2, width: w, height: h)
+            let rect = NSRect(x: bounds.midX - 24 + 7.2 * offset - w / 2, y: bounds.midY - h / 2, width: w, height: h)
             let bar = NSBezierPath(roundedRect: rect, xRadius: w / 2, yRadius: w / 2)
             bar.lineWidth = strong ? 2.2 : 1.4
             rim.setStroke()
             bar.stroke()
             ink.setFill()
             bar.fill()
+        }
+        let nudge = progress < 1 ? 2 * exp(-pow((progress - 0.72) / 0.09, 2)) : 0
+        let x = bounds.midX + 29 + nudge
+        let y = bounds.midY
+        let arrow = NSBezierPath()
+        arrow.move(to: .init(x: x, y: y + 4.5))
+        arrow.line(to: .init(x: x + 4.5, y: y))
+        arrow.line(to: .init(x: x, y: y - 4.5))
+        arrow.lineCapStyle = .round
+        arrow.lineJoinStyle = .round
+        arrow.lineWidth = strong ? 4.5 : 3.5
+        rim.setStroke()
+        arrow.stroke()
+        arrow.lineWidth = strong ? 2.5 : 2
+        ink.setStroke()
+        arrow.stroke()
+        if let icon {
+            let lift = progress < 1 ? 1.5 * exp(-pow((progress - 0.83) / 0.08, 2)) : 0
+            let rect = NSRect(x: bounds.midX + 38, y: y - 16, width: 32, height: 32)
+                .insetBy(dx: -lift, dy: -lift)
+            icon.draw(in: rect)
         }
         NSGraphicsContext.restoreGraphicsState()
     }
@@ -92,9 +162,9 @@ final class OverlayController {
     var enabled = true
     private let panel = InactivePanel(
         contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-    private let bars = VoiceBars(frame: NSRect(x: 0, y: 0, width: 130, height: 58))
+    private let bars = VoiceBars(frame: NSRect(origin: .zero, size: VoiceBars.size))
     private var dismissal: DispatchWorkItem?
-    private var demo: Timer?
+    private var demo: Task<Void, Never>?
     var onAction: (UUID, DraftAction) -> Void = { _, _ in }
 
     init() {
@@ -111,7 +181,7 @@ final class OverlayController {
 
     private func show(_ view: NSView, size: NSSize, interactive: Bool, y: CGFloat = 24) {
         dismissal?.cancel()
-        demo?.invalidate()
+        demo?.cancel()
         demo = nil
         if panel.contentView !== view { panel.contentView = view }
         panel.hasShadow = interactive
@@ -124,20 +194,20 @@ final class OverlayController {
         panel.orderFrontRegardless()
     }
 
-    func listen() {
+    func listen(destination: OverlayDestination = .undetermined) {
         guard enabled else { return }
-        bars.listen()
-        show(bars, size: NSSize(width: 130, height: 58), interactive: false)
+        bars.listen(destination: destination)
+        show(bars, size: VoiceBars.size, interactive: false)
     }
     func level(_ value: Float) { bars.amplitude(value) }
-    func process() {
+    func process(destination: OverlayDestination = .undetermined) {
         guard enabled else { return }
-        bars.process()
-        show(bars, size: NSSize(width: 130, height: 58), interactive: false)
+        bars.process(destination: destination)
+        show(bars, size: VoiceBars.size, interactive: false)
     }
     func hide() {
         dismissal?.cancel()
-        demo?.invalidate()
+        demo?.cancel()
         demo = nil
         bars.stop()
         panel.orderOut(nil)
@@ -147,23 +217,25 @@ final class OverlayController {
     /// A short local demonstration. It does not instantiate a microphone or read input levels.
     func preview() {
         guard enabled else { return }
-        listen()
-        let start = ProcessInfo.processInfo.systemUptime
-        let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] timer in
-            Task { @MainActor in
-                guard let self, self.demo === timer else { return }
+        let target = OverlayDestination.application(icon: NSApp.applicationIconImage, name: "Whisperless")
+        bars.listen(destination: target, preview: true)
+        show(bars, size: VoiceBars.size, interactive: false)
+        demo = Task { [weak self] in
+            let start = ProcessInfo.processInfo.systemUptime
+            while !Task.isCancelled {
                 let t = ProcessInfo.processInfo.systemUptime - start
-                if t >= 3.2 {
-                    self.hide()
-                    return
-                }
+                if t >= 2 { break }
                 let beat = abs(sin(t * 5.7)) * (0.6 + 0.4 * abs(sin(t * 13)))
-                let fade = min(1, t * 3, (3.2 - t) * 3)
-                self.level(Float(beat * fade))
+                let fade = min(1, t * 3, (2 - t) * 3)
+                self?.level(Float(beat * fade))
+                let delay = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 2 - t : 1.0 / 30
+                try? await Task.sleep(for: .seconds(delay))
             }
+            guard !Task.isCancelled else { return }
+            self?.bars.process(destination: target, preview: true)
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled { self?.hide() }
         }
-        demo = timer
-        RunLoop.main.add(timer, forMode: .common)
     }
 
     func endPreview() { if demo != nil { hide() } }
@@ -185,6 +257,7 @@ final class OverlayController {
             rootView: PromptPanel(
                 expires: draft.expires, allowsNote: draft.allowsNote,
                 needsReview: !draft.message.isEmpty, app: app, hint: hint ?? draft.message,
+                sample: draft.sample,
                 action: { [weak self, id = draft.id] in self?.onAction(id, $0) }))
         show(item, size: item.fittingSize, interactive: true)
         panel.invalidateShadow()
@@ -210,6 +283,7 @@ struct PromptPanel: View {
     let needsReview: Bool
     let app: String?
     let hint: String
+    var sample = false
     let action: (DraftAction) -> Void
 
     var body: some View {
@@ -226,19 +300,19 @@ struct PromptPanel: View {
                 }
                 .buttonStyle(.plain).help("In die Menüleiste legen").accessibilityLabel("In die Menüleiste legen")
             }
-            Text(needsReview ? "Prüfe dein Diktat" : "Wo möchtest du das Diktat einfügen?")
-                .font(.system(size: 17, weight: .semibold))
             Text(
-                !hint.isEmpty
-                    ? hint
-                    : (app.map { "Ausgewähltes Feld in \($0)" }
-                        ?? "Klicke in das gewünschte Textfeld und bestätige hier.")
+                sample ? "Einfügen testen" : needsReview ? "Prüfe dein Diktat" : "Wo möchtest du das Diktat einfügen?"
             )
-            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            .font(.system(size: 17, weight: .semibold))
+            Text(instructions)
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 9) {
                 Button("Verwerfen") { action(.discard) }.buttonStyle(.plain).foregroundStyle(.secondary)
                 Spacer(minLength: 0)
-                if needsReview {
+                if sample {
+                    Button("Testtext einfügen") { action(.insert) }.buttonStyle(.borderedProminent).disabled(
+                        app == nil)
+                } else if needsReview {
                     Button("Text prüfen") { action(.review) }.buttonStyle(.borderedProminent)
                 } else {
                     Button("Kopieren") { action(.copy) }
@@ -250,5 +324,17 @@ struct PromptPanel: View {
         .padding(18).frame(width: 470).fixedSize(horizontal: false, vertical: true)
         .background(.thickMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(.primary.opacity(0.08)))
+    }
+
+    private var instructions: String {
+        if !hint.isEmpty { return hint }
+        if sample {
+            return app.map {
+                "„Whisperless-Test“ in das leere Feld in \($0) einfügen? Die Nachricht bleibt ungesendet."
+            }
+                ?? "Klicke in ein leeres Textfeld, zum Beispiel in ChatGPT. Dein Mikrofon bleibt aus."
+        }
+        return app.map { "Ausgewähltes Feld in \($0)" }
+            ?? "Klicke in das gewünschte Textfeld und bestätige hier."
     }
 }

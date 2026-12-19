@@ -25,6 +25,18 @@ struct GeneralPage: View {
                     Button("Einrichtung öffnen") { model.goToStep(0) }.disabled(model.busy)
                 }
             }
+            PanelGroup("Einfügen") {
+                PreferenceRow(
+                    "Unsichere Korrekturen prüfen",
+                    model.prefs.reviewCorrections
+                        ? "Bei Zweifeln kannst du die Korrektur vor dem Einfügen prüfen."
+                        : "Bei Zweifeln fügt Whisperless deinen ursprünglichen Wortlaut ein.",
+                    icon: "text.badge.checkmark"
+                ) {
+                    Toggle("Unsichere Korrekturen prüfen", isOn: $model.prefs.reviewCorrections)
+                        .toggleStyle(.switch).controlSize(.small).labelsHidden()
+                }
+            }
             PanelGroup("Systemzugriff") {
                 PreferenceRow(
                     "Berechtigungen",

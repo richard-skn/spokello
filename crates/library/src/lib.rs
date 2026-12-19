@@ -412,6 +412,16 @@ impl Library {
         public(self.with_data(|db, s, at| dictation::record(db, &data, pcm, &s, at)))
     }
 
+    /// Complete a successful private dictation. Only an explicit note carries text and project.
+    pub fn finish_private(
+        &mut self,
+        id: &str,
+        retry: bool,
+        note: Option<(&str, Option<&str>)>,
+    ) -> Result<Option<String>, String> {
+        public(self.with_data(|db, s, at| dictation::finish_private(db, &s, at, id, retry, note)))
+    }
+
     pub fn audio(&mut self, id: &str) -> Result<Vec<i16>, String> {
         public(self.with_data(|db, _, _| dictation::audio(db, id)))
     }

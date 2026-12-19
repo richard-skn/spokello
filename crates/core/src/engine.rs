@@ -47,10 +47,12 @@ struct Request {
     learn: bool,
     private_mode: bool,
     live: bool,
+    live_delay: Option<String>,
     note: bool,
     automatic: bool,
     test: bool,
     retry: bool,
+    original_on_warning: bool,
 }
 
 struct Recording {
@@ -110,14 +112,14 @@ impl Recording {
             return Ok(Value::Null);
         }
         if q.private_mode {
-            if !q.note || q.automatic || review {
+            let note =
+                (q.note && !q.automatic && !review).then_some((text, q.project_id.as_deref()));
+            if note.is_none() && !q.retry {
                 return Ok(Value::Null);
             }
-            // An explicitly requested note never goes through the history/learning pipeline.
-            let note =
-                json!({"text":text,"projectId":q.project_id,"origin":"dictation","sourceId":q.id});
-            let info = library.call("saveNote", note)?;
-            return Ok(json!({"noteId":info["id"]}));
+            // A private retry only needs the source ID unless a note was explicitly requested.
+            let saved = library.finish_private(&q.id, q.retry, note)?;
+            return Ok(saved.map_or(Value::Null, |id| json!({"noteId":id})));
         }
         // History, statistics and notes have no review step. Keep a flagged
         // rewrite only in the reply to the current, short-lived draft.
@@ -235,6 +237,7 @@ impl Engine {
         let mut config = Config {
             model: q.model.clone(),
             text_model: q.text_model.clone(),
+            live_delay: q.live_delay.clone(),
             languages: q.languages.clone(),
             keywords: vec![],
             context: excerpt.clone(),
@@ -323,6 +326,7 @@ impl Engine {
                 .unwrap_or(sound));
         }
         lock(&self.slot)?.current(cancel)?;
+        let session = cancel.session();
         let transcript = if let Some(reason) = rec.fault.take() {
             Err(reason)
         } else if q.live {
@@ -333,7 +337,7 @@ impl Engine {
         } else {
             with_dictation_key(|key| {
                 lock(&self.slot)?.current(cancel)?;
-                cancel.transcribe(key, &rec.config, &rec.pcm)
+                session.transcribe(key, &rec.config, &rec.pcm)
             })
         };
         let raw = match transcript {
@@ -354,38 +358,54 @@ impl Engine {
                 return Err(format!("{reason}{tail}"));
             }
         };
+        let transcription_ms = timer.elapsed().as_millis();
+        let mut rewrite_ms = None;
         let mut warning = None;
-        let mut text = raw.clone();
+        let mut rewrite = None;
         if matches!(q.mode.as_str(), "prompt" | "corrected") {
+            let started = Instant::now();
             lock(&self.slot)?.current(cancel)?;
             match with_dictation_key(|key| {
                 lock(&self.slot)?.current(cancel)?;
-                cancel.rewrite(key, &rec.config, &q.mode, &raw)
+                session.rewrite(key, &rec.config, &q.mode, &raw)
             }) {
                 Ok(processed) => {
                     warning = safety::review_reason(&raw, &processed, &q.mode).map(str::to_owned);
                     if !processed.trim().is_empty() {
-                        text = processed;
+                        rewrite = Some(processed);
                     }
                 }
                 Err(e) => warning = Some(format!("Nur die Transkription liegt vor. {e}")),
             }
+            rewrite_ms = Some(started.elapsed().as_millis());
         }
+        let used_original = q.original_on_warning && !q.test && !q.retry && warning.is_some();
+        if used_original {
+            rewrite = None;
+            warning = None;
+        }
+        let text = rewrite.as_deref().unwrap_or(&raw);
         let _slot = settle()?;
-        let saved =
-            match rec.save_result(&mut *lock(&self.library)?, &text, &raw, warning.is_some()) {
-                Ok(info) => info,
-                Err(e) => {
-                    warning = Some(format!(
-                        "Das Diktat konnte nicht lokal gespeichert werden. {e}"
-                    ));
-                    Value::Null
-                }
-            };
+        // Older clients rely on warning for both storage failures and unsafe rewrites.
+        let needs_review = warning.is_some();
+        let saved = match rec.save_result(&mut *lock(&self.library)?, text, &raw, needs_review) {
+            Ok(info) => info,
+            Err(e) => {
+                let failure = format!("Das Diktat konnte nicht lokal gespeichert werden. {e}");
+                warning = Some(match warning {
+                    Some(review) => format!("{review} {failure}"),
+                    None => failure,
+                });
+                Value::Null
+            }
+        };
         Ok(
             json!({"id":q.id,"rawText":raw,"text":text,"model":q.model,"textModel":q.text_model,
             "mode":q.mode,"durationMs":rec.duration(),"latencyMs":timer.elapsed().as_millis() as u64,
-            "warning":warning,"saved":saved,"projectId":q.project_id}),
+            "transcriptionMs":transcription_ms,"rewriteMs":rewrite_ms,
+            "liveDelay":q.live.then(|| q.live_delay.as_deref().unwrap_or("medium")),
+            "warning":warning,"needsReview":needs_review,"usedOriginal":used_original,
+            "saved":saved,"projectId":q.project_id}),
         )
     }
 
@@ -443,6 +463,7 @@ impl Engine {
                 let config = Config {
                     model: String::new(),
                     text_model: field(&data, "textModel")?.into(),
+                    live_delay: None,
                     languages: vec![],
                     keywords: vec![],
                     context: String::new(),

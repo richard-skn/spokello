@@ -83,6 +83,16 @@ struct ProcessingChoice: View {
                     }.pickerStyle(.segmented).labelsHidden().frame(width: 234)
                         .disabled(model.busy || model.keyBusy)
                 }
+                if model.prefs.live {
+                    FineLine()
+                    PreferenceRow("Live-Tempo", model.prefs.liveTempo.detail, icon: "speedometer") {
+                        Picker("Live-Tempo", selection: $model.prefs.liveTempo) {
+                            ForEach(LiveTempo.allCases, id: \.self) { item in
+                                Text(item.name).tag(item)
+                            }
+                        }.labelsHidden().frame(width: 145).disabled(model.busy)
+                    }
+                }
             }
             HelpLine(
                 model.prefs.live
@@ -188,7 +198,7 @@ struct AudioSettings: View {
             ProcessingChoice()
             PanelGroup("Anzeige") {
                 PreferenceRow(
-                    "Aufnahmeleiste", "Dreizehn Streben reagieren auf die Lautstärke deiner Stimme.",
+                    "Aufnahmeleiste", "Das Symbol neben dem Pegel zeigt, wohin dein Diktat geht.",
                     icon: "waveform.path"
                 ) {
                     HStack(spacing: 12) {
@@ -203,6 +213,51 @@ struct AudioSettings: View {
             Button("Probediktat öffnen") { model.navigate(.practice) }.controlSize(.large)
         }.onAppear { model.updateSystem() }
             .onDisappear { model.overlay.endPreview() }
+    }
+}
+
+struct ProbeTiming: View {
+    let result: Fields
+
+    var body: some View {
+        let duration = result.int("durationMs", -1)
+        let total = result.int("latencyMs", -1)
+        let transcript = result.int("transcriptionMs", -1)
+        let rewrite = result.int("rewriteMs", -1)
+        let live = result.string("model") == "gpt-live-transcribe"
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                if duration >= 0 { Text("\(Double(duration) / 1000, specifier: "%.1f") s gesprochen") }
+                if duration >= 0 && total >= 0 { Text("·") }
+                if total >= 0 { Text("\(total) ms nach Aufnahmeende") }
+                if live, let tempo = LiveTempo(rawValue: result.string("liveDelay")) {
+                    Text("·")
+                    Text(tempo.name)
+                }
+            }
+            if transcript >= 0 || rewrite >= 0 {
+                HStack(spacing: 7) {
+                    if total > 0, transcript >= 0, transcript <= total, rewrite <= total - transcript {
+                        let width: CGFloat = 84
+                        let scale = width / CGFloat(total)
+                        HStack(spacing: 0) {
+                            Color.whisper.frame(width: CGFloat(transcript) * scale)
+                            if rewrite > 0 { Color.secondary.frame(width: CGFloat(rewrite) * scale) }
+                        }
+                        .frame(width: width, height: 4, alignment: .leading)
+                        .background(Color.edge).clipShape(Capsule()).accessibilityHidden(true)
+                    }
+                    if transcript >= 0 {
+                        Text("\(live ? "Live-Transkription (Restzeit)" : "Transkription") \(transcript) ms")
+                            .foregroundStyle(Color.whisper)
+                    }
+                    if transcript >= 0 && rewrite >= 0 { Text("·") }
+                    if rewrite >= 0 { Text("Textbearbeitung \(rewrite) ms") }
+                }
+            }
+        }
+        .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -291,10 +346,7 @@ struct ProbeControl: View {
                         Text(mode?.name ?? "Diktat").font(.headline)
                         Text("Angefordert · \(requested)").font(.caption).foregroundStyle(.secondary).textSelection(
                             .enabled)
-                        Text(
-                            "\(Double(result.int("durationMs"))/1000, specifier:"%.1f") s gesprochen  ·  \(result.int("latencyMs")) ms nach Aufnahmeende"
-                        )
-                        .font(.caption).foregroundStyle(.secondary)
+                        ProbeTiming(result: result)
                         if !result.string("warning").isEmpty {
                             Text(result.string("warning")).foregroundStyle(.orange)
                         }

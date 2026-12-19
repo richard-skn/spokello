@@ -94,9 +94,13 @@ final class AppModel: NSObject, ObservableObject {
     var showApp: () -> Void = {}
     var refreshMenu: () -> Void = {}
     var mainVisible = false
+    // Losing keyboard focus leaves an open window and its lists on screen.
+    private enum WindowRows { case released, prepared, open }
+    private var windowRows = WindowRows.open
     var isolated = false
     var active: Taking?
     var observing: MacTextTarget?
+    @Published var insertionCheck: Task<Void, Never>?
     var shortcutMonitor: Any?
     var meterTimeout: DispatchWorkItem?
     var pendingMeterAccess: UUID?
@@ -111,7 +115,7 @@ final class AppModel: NSObject, ObservableObject {
     var projectLinks: [String: String] = [:]
     var lastContext: (identity: String, app: String)?
     private var expirationWatcher: Timer?
-    var busy: Bool { phase != .idle }
+    var busy: Bool { phase != .idle || insertionCheck != nil }
     var privateMode: Bool { settings.flag("privateMode") }
     var hasMic: Bool { micPermission == .authorized }
     var microphoneAvailable: Bool {
@@ -146,6 +150,7 @@ final class AppModel: NSObject, ObservableObject {
         do {
             try Core.call("open", ["directory": directory.path])
             try reload()
+            if windowRows == .open { windowRows = .prepared }
         } catch {
             startupError = error.localizedDescription
             return
@@ -176,8 +181,12 @@ final class AppModel: NSObject, ObservableObject {
             Task { @MainActor in
                 guard let self else { return }
                 do {
-                    try Core.call("purge")
-                    if self.mainVisible && !self.isLocked { try self.reload() }
+                    if self.windowRows == .released || self.isLocked {
+                        try Core.call("purge")
+                    } else {
+                        // Every library read also expires records before returning its rows.
+                        try self.reload()
+                    }
                 } catch { self.showError(error) }
             }
         }
@@ -307,6 +316,28 @@ final class AppModel: NSObject, ObservableObject {
         return value
     }
 
+    func releaseWindowRows() {
+        windowRows = .released
+        clearHistoryRows()
+        clearNoteRows()
+        clearKnowledgeRows()
+    }
+
+    func prepareForWindowOpen() {
+        guard windowRows == .released, !isLocked, !closing, startupError.isEmpty else { return }
+        // SwiftUI may open the first note before the window receives keyboard focus.
+        windowRows = .prepared
+        refresh()
+    }
+
+    func refreshForKeyWindow() {
+        if windowRows == .prepared {
+            windowRows = .open
+        } else if !busy {
+            refresh()
+        }
+    }
+
     func reload() throws {
         do {
             settings = try Core.object("settings")
@@ -326,6 +357,7 @@ final class AppModel: NSObject, ObservableObject {
             knowledgeScope = "*"
         }
         if let nextProject, !valid.contains(nextProject) { self.nextProject = nil }
+        guard windowRows != .released else { return }
         // A rejected query in one section must not freeze the other sections after a write.
         var firstError: Error?
         for load in [reloadHistoryAndOverview, reloadNotes, reloadKnowledge] {
@@ -374,6 +406,7 @@ final class AppModel: NSObject, ObservableObject {
     }
 
     func reloadHistory() throws {
+        guard windowRows != .released else { return }
         do {
             let items = try items("history", limit: historyLimit, filter: ["query": historyFilter])
             historyHasMore = items.count > historyLimit
@@ -386,6 +419,7 @@ final class AppModel: NSObject, ObservableObject {
     }
 
     func reloadNotes() throws {
+        guard windowRows != .released else { return }
         do {
             let items = try items("notes", limit: noteLimit, filter: ["query": noteFilter])
             notesHaveMore = items.count > noteLimit
@@ -398,6 +432,7 @@ final class AppModel: NSObject, ObservableObject {
     }
 
     func reloadKnowledge() throws {
+        guard windowRows != .released else { return }
         var filter: Fields = ["query": knowledgeFilter]
         if knowledgeScope.isEmpty {
             filter["projectId"] = NSNull()
@@ -583,6 +618,8 @@ final class AppModel: NSObject, ObservableObject {
     }
 
     func suspend() {
+        insertionCheck?.cancel()
+        insertionCheck = nil
         accessHelper.close()
         keyFieldID = UUID()
         shortcuts.resetInput()

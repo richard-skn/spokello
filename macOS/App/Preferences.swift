@@ -136,6 +136,24 @@ struct Shortcut: Codable, Identifiable {
     }
 }
 
+enum LiveTempo: String, CaseIterable {
+    case low, medium, high
+    var name: String {
+        switch self {
+        case .low: "Schnell"
+        case .medium: "Ausgewogen"
+        case .high: "Gründlich"
+        }
+    }
+    var detail: String {
+        switch self {
+        case .low: "Früherer Text in der Vorschau. Einzelne Wörter können ungenauer sein."
+        case .medium: "Ein Mittelweg zwischen früher Vorschau und genauer Erkennung."
+        case .high: "Mehr gesprochene Wörter abwarten, um den Zusammenhang zu erkennen."
+        }
+    }
+}
+
 struct Preferences: Codable {
     var complete = false
     static let lastSetupStep = 4
@@ -145,6 +163,11 @@ struct Preferences: Codable {
     var microphone = ""
     var languages = ["de", "en"]
     var live = false
+    private var liveDelay: String?
+    var liveTempo: LiveTempo {
+        get { liveDelay.flatMap(LiveTempo.init(rawValue:)) ?? .medium }
+        set { liveDelay = newValue.rawValue }
+    }
     var batchModel = "gpt-transcribe"
     var textModel = "gpt-6-luna"
     var useContext = false
@@ -154,6 +177,11 @@ struct Preferences: Codable {
     var timeout = 90
     var showLevels = true
     var appearance = "system"
+    private var reviewCorrectionsEnabled: Bool?
+    var reviewCorrections: Bool {
+        get { reviewCorrectionsEnabled ?? false }
+        set { reviewCorrectionsEnabled = newValue }
+    }
     var model: String { live ? "gpt-live-transcribe" : batchModel }
     func excludes(_ bundle: String?) -> Bool {
         guard let bundle else { return false }

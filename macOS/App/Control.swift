@@ -160,7 +160,8 @@ extension AppModel {
     }
 
     func handle(id: Int, down: Bool) {
-        guard !closing, !isLocked, editingKey == nil, prefs.shortcuts.indices.contains(id) else { return }
+        guard !closing, !isLocked, insertionCheck == nil, editingKey == nil, prefs.shortcuts.indices.contains(id)
+        else { return }
         let key = prefs.shortcuts[id]
         guard key.enabled else { return }
         if setup && !busy && !mainVisible {

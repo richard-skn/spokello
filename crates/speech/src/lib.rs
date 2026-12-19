@@ -5,7 +5,7 @@
 mod http;
 mod live;
 
-pub use http::{check_key, rewrite, transcribe};
+pub use http::{Session, check_key, rewrite, transcribe};
 pub use live::Live;
 
 use reqwest::header::HeaderValue;
@@ -72,6 +72,7 @@ impl Cancellation {
 pub struct Config {
     pub model: String,
     pub text_model: String,
+    pub live_delay: Option<String>,
     pub languages: Vec<String>,
     pub keywords: Vec<String>,
     pub context: String,
@@ -175,11 +176,15 @@ fn api_error(status: u16, code: Option<&str>) -> String {
     }.to_owned()
 }
 
-fn block_on<T>(future: impl Future<Output = Result<T, String>>) -> Result<T, String> {
-    let runtime = tokio::runtime::Builder::new_current_thread()
+fn runtime() -> Result<tokio::runtime::Runtime, String> {
+    tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-        .map_err(|_| NETWORK)?;
+        .map_err(|_| NETWORK.into())
+}
+
+fn block_on<T>(future: impl Future<Output = Result<T, String>>) -> Result<T, String> {
+    let runtime = runtime()?;
     let result = runtime.block_on(future);
     // Do not wait on a system DNS lookup if a timeout or cancellation won.
     runtime.shutdown_background();

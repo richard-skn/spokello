@@ -23,17 +23,27 @@ final class MacTextTarget {
     private var inserted: String?
     private var observation: Timer?
 
+    var frontmostApp: NSRunningApplication? {
+        guard let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier == focus.pid else {
+            return nil
+        }
+        return app
+    }
+
     static func capture(
         contextLimit: Int = 0, excludedApps: Set<String> = [],
-        expectedPID: pid_t? = nil
+        expectedPID: pid_t? = nil, emptyOnly: Bool = false
     ) -> MacTextTarget? {
-        guard let focus = TargetFocus.read(expectedPID: expectedPID), let draft = focus.field.draft(),
+        guard let focus = TargetFocus.read(expectedPID: expectedPID),
+            !emptyOnly || focus.field.attribute(kAXValueAttribute) as? String == "",
+            let draft = focus.field.draft(chatComposer: focus.chatComposer),
+            !emptyOnly || draft.text.isEmpty,
             draft.replacesAll || focus.field.canWrite(kAXSelectedTextAttribute)
         else { return nil }
-        let limit = TargetPolicy.limit(contextLimit, bundle: focus.bundleID, excluded: excludedApps)
+        let limit = emptyOnly ? 0 : TargetPolicy.limit(contextLimit, bundle: focus.bundleID, excluded: excludedApps)
         let context = limit > 0 ? focus.context(draft, limit: limit) : ""
         // A single-page editor can navigate while preserving the same focused field.
-        guard limit > 0 ? focus.matchesCurrent() : focus.stillFocused else { return nil }
+        guard limit > 0 ? focus.matchesCurrent() : focus.sameEditor else { return nil }
         return MacTextTarget(focus, draft: draft, context: context, useIdentity: limit > 0)
     }
 
@@ -48,40 +58,59 @@ final class MacTextTarget {
     }
 
     func isCurrent() -> Bool {
-        !attempted && focus.matchesCurrent() && focus.field.draft()?.stamp == original && focus.stillFocused
+        !attempted && focus.matchesCurrent()
+            && focus.field.draft(chatComposer: focus.chatComposer)?.stamp == original && focus.sameEditor
     }
 
-    func insert(_ text: String, confirmed: Bool = false) throws {
+    func insert(
+        _ text: String, confirmed: Bool = false, checkLater: ((@escaping () -> Bool) -> Void)? = nil
+    ) throws {
         guard !attempted, !text.isEmpty, !text.utf8.contains(0),
             confirmed || !requiresConfirmation, focus.matchesCurrent()
         else {
             throw InsertionError("Wähle das gewünschte Eingabefeld und bestätige das Einfügen.")
         }
         let field = focus.field
-        guard let draft = field.draft(), draft.stamp == original else {
+        guard let draft = field.draft(chatComposer: focus.chatComposer), draft.stamp == original else {
             throw InsertionError("Text oder Auswahl haben sich geändert. Bitte prüfe das Ziel.")
         }
         guard
             let attribute = draft.writeAttribute(
                 canWriteSelection: field.canWrite(kAXSelectedTextAttribute),
-                canWriteValue: field.canWrite(kAXValueAttribute))
+                canWriteValue: field.canWrite(kAXValueAttribute), chatComposer: focus.chatComposer)
         else {
             throw InsertionError("Hier ist kein sicheres Einfügen möglich. Bitte kopiere den Text.")
         }
         guard attribute != kAXValueAttribute || (field.attribute(kAXValueAttribute) as? String) == draft.text,
-            field.selection == original.range, focus.stillFocused
+            field.selection(chatComposer: focus.chatComposer) == original.range, focus.sameEditor
         else {
             throw InsertionError("Die aktive Eingabe hat sich geändert.")
         }
         let expected = (draft.text as NSString).replacingCharacters(in: draft.range, with: text)
         attempted = true
         let status = AXUIElementSetAttributeValue(field, attribute as CFString, text as CFString)
-        guard status == .success, focus.stillFocused,
-            field.editorText(limit: expected.utf16.count) == expected
-        else {
+        guard status == .success else {
+            throw InsertionError("Einfügen nicht bestätigt. Sieh kurz im Textfeld nach oder kopiere den Text.")
+        }
+        let verify = { [self] in
+            guard focus.stillFocused else { return false }
+            // The accessibility tree can still expose an old character count. A matching
+            // prefix is not evidence that a whole-value replacement succeeded.
+            let actual =
+                attribute == kAXValueAttribute
+                ? field.attribute(kAXValueAttribute) as? String
+                : field.editorText(limit: expected.utf16.count)
+            guard actual == expected else { return false }
+            if draft.replacesAll, text.utf16.count <= 2_048 { inserted = text }
+            return true
+        }
+        // Chromium may acknowledge the request before updating its accessibility tree.
+        // Only the read is deferred. A second write could duplicate the dictation.
+        if focus.chatComposer, let checkLater {
+            checkLater(verify)
+        } else if !verify() {
             throw InsertionError("Einfügen nicht bestätigt. Prüfe vor einem weiteren Versuch das Textfeld.")
         }
-        if draft.replacesAll, text.utf16.count <= 2_048 { inserted = text }
     }
 
     /// One delayed comparison, only for an insertion that occupied the entire field.
@@ -91,7 +120,7 @@ final class MacTextTarget {
         let timer = Timer(timeInterval: min(seconds, 8), repeats: false) { [weak self] _ in
             guard let self, self.focus.matchesCurrent(),
                 let edit = self.focus.field.draft(limit: before.utf16.count + 48),
-                let change = edit.correction(from: before), self.focus.stillFocused
+                let change = edit.correction(from: before), self.focus.sameEditor
             else { return }
             receive(change.0, change.1)
         }
@@ -139,7 +168,9 @@ struct ActiveDraft {
         self.range = range
     }
 
-    func writeAttribute(canWriteSelection: Bool, canWriteValue: Bool) -> String? {
+    func writeAttribute(canWriteSelection: Bool, canWriteValue: Bool, chatComposer: Bool = false) -> String? {
+        // Some Chromium editors report a writable selection but ignore its replacement.
+        if chatComposer, text.isEmpty, canWriteValue { return kAXValueAttribute }
         if canWriteSelection { return kAXSelectedTextAttribute }
         // A whole-value replacement would destroy formatting outside a partial selection.
         return replacesAll && canWriteValue ? kAXValueAttribute : nil
@@ -293,25 +324,16 @@ private struct TargetFocus {
     let field: AXUIElement
     let webArea: AXUIElement?
     let stamp: SHA256.Digest
+    let editor: SHA256.Digest
+    let chatComposer: Bool
     let documentID: String?
     let needsConfirmation: Bool
 
     static func read(expectedPID: pid_t? = nil) -> TargetFocus? {
         guard let focus = FrontFocus.read(expectedPID: expectedPID), let field = focus.field else { return nil }
         let (window, app, bundle) = (focus.window, focus.app, focus.bundle)
-        guard field.attribute(kAXEnabledAttribute) as? Bool != false,
-            field.attribute(kAXIsEditableAttribute) as? Bool != false,
-            field.attribute("AXProtectedContent") as? Bool != true,
-            let role = field.attribute(kAXRoleAttribute) as? String,
-            TargetPolicy.allowedField(
-                role: role, subrole: field.attribute(kAXSubroleAttribute) as? String,
-                hints: [
-                    kAXRoleDescriptionAttribute, kAXIdentifierAttribute, "AXDOMIdentifier",
-                    kAXPlaceholderValueAttribute,
-                    kAXDescriptionAttribute, kAXTitleAttribute,
-                ]
-                .compactMap { field.attribute($0) as? String }),
-            (field.attribute(kAXSelectedTextRangesAttribute) as? [Any])?.count ?? 1 <= 1,
+        guard let role = field.attribute(kAXRoleAttribute) as? String,
+            let editor = try? field.editorStamp(role: role),
             field.canWrite(kAXSelectedTextAttribute) || field.canWrite(kAXValueAttribute)
         else { return nil }
         var ancestor = field
@@ -329,10 +351,12 @@ private struct TargetFocus {
         let name = app.localizedName ?? bundle
         let multi = web != nil || TargetPolicy.multiConversation(bundle)
         let generic = TargetPolicy.genericTitle(page.title, app: name)
+        let chatComposer = TargetPolicy.chatComposer(bundle: bundle, role: role)
         return TargetFocus(
             pid: app.processIdentifier, bundleID: bundle, appName: name, window: window,
-            field: field, webArea: web, stamp: page.stamp,
-            documentID: identifier, needsConfirmation: multi && identifier == nil && generic)
+            field: field, webArea: web, stamp: page.stamp, editor: editor,
+            chatComposer: chatComposer, documentID: identifier,
+            needsConfirmation: multi && identifier == nil && generic && !chatComposer)
     }
 
     private static func page(_ window: AXUIElement, _ web: AXUIElement?)
@@ -358,9 +382,14 @@ private struct TargetFocus {
             && Self.page(window, webArea).stamp == stamp
     }
 
+    // A chat can reuse its editor for a different recipient. A successful write, in
+    // contrast, may hide the placeholder, so the post-write check uses stillFocused.
+    var sameEditor: Bool { (try? field.editorStamp()) == editor && stillFocused }
+
     func matchesCurrent() -> Bool {
         guard let current = Self.read(expectedPID: pid), current.bundleID == bundleID,
-            CFEqual(window, current.window), CFEqual(field, current.field), current.stamp == stamp
+            CFEqual(window, current.window), CFEqual(field, current.field), current.stamp == stamp,
+            current.editor == editor
         else { return false }
         if let webArea, let other = current.webArea { return CFEqual(webArea, other) }
         return webArea == nil && current.webArea == nil
@@ -420,6 +449,10 @@ enum TargetPolicy {
         ].contains(where: lower.contains)
     }
 
+    static func chatComposer(bundle: String, role: String) -> Bool {
+        role == kAXTextAreaRole && ["com.openai.codex", "com.openai.chat"].contains(bundle.lowercased())
+    }
+
     static func genericTitle(_ title: String, app: String) -> Bool {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if title.isEmpty || title == app.lowercased() { return true }
@@ -437,6 +470,29 @@ enum TargetPolicy {
             subrole != kAXSecureTextFieldSubrole
         else { return false }
         return safeLabels(hints() + [subrole ?? ""])
+    }
+
+    static func editorStamp(role: String, subrole: String?, hints: [String]) -> SHA256.Digest? {
+        let labels = [role, subrole ?? ""] + hints
+        guard !labels.contains(where: { $0.utf8.contains(0) }),
+            allowedField(role: role, subrole: subrole, hints: hints)
+        else { return nil }
+        return fingerprint(labels.joined(separator: "\u{0}"))
+    }
+
+    static func selection(_ value: CFTypeRef?, ranges: [AnyObject]?) -> NSRange? {
+        func decode(_ raw: CFTypeRef?) -> NSRange? {
+            guard let raw, CFGetTypeID(raw) == AXValueGetTypeID() else { return nil }
+            var range = CFRange()
+            guard AXValueGetValue(raw as! AXValue, .cfRange, &range), range.location >= 0, range.length >= 0
+            else { return nil }
+            return NSRange(location: range.location, length: range.length)
+        }
+        guard let primary = decode(value) else { return nil }
+        if let ranges {
+            guard ranges.count == 1, decode(ranges.first) == primary else { return nil }
+        }
+        return primary
     }
 
     static func safeLabels(_ parts: [String]) -> Bool {
@@ -494,6 +550,23 @@ extension AXUIElement {
         return editable != true && protected != true
     }
 
+    fileprivate func editorStamp(role supplied: String? = nil) throws -> SHA256.Digest? {
+        let enabled: Bool? = try optionalMarker(kAXEnabledAttribute)
+        let editable: Bool? = try optionalMarker(kAXIsEditableAttribute)
+        let protected: Bool? = try optionalMarker("AXProtectedContent")
+        guard enabled != false, editable != false, protected != true,
+            let role = supplied ?? attribute(kAXRoleAttribute) as? String
+        else { return nil }
+        let subrole: String? = try optionalMarker(kAXSubroleAttribute)
+        guard subrole != kAXSecureTextFieldSubrole else { return nil }
+        let keys = [
+            kAXRoleDescriptionAttribute, kAXIdentifierAttribute, "AXDOMIdentifier",
+            kAXPlaceholderValueAttribute, kAXDescriptionAttribute, kAXTitleAttribute,
+        ]
+        let hints = try keys.map { try optionalMarker($0) ?? "" }
+        return TargetPolicy.editorStamp(role: role, subrole: subrole, hints: hints)
+    }
+
     fileprivate func belongs(to process: pid_t) -> Bool {
         var owner: pid_t = 0
         return AXUIElementGetPid(self, &owner) == .success && owner == process
@@ -515,13 +588,19 @@ extension AXUIElement {
         return AXUIElementIsAttributeSettable(self, name as CFString, &writable) == .success && writable.boolValue
     }
 
-    fileprivate var selection: NSRange? {
-        guard let raw = attribute(kAXSelectedTextRangeAttribute),
-            CFGetTypeID(raw) == AXValueGetTypeID()
-        else { return nil }
-        var range = CFRange()
-        guard AXValueGetValue(raw as! AXValue, .cfRange, &range) else { return nil }
-        return NSRange(location: range.location, length: range.length)
+    fileprivate func selection(chatComposer: Bool) -> NSRange? {
+        do {
+            let primary: CFTypeRef? = try optionalMarker(kAXSelectedTextRangeAttribute)
+            let ranges: [AnyObject]? = try optionalMarker(kAXSelectedTextRangesAttribute)
+            if chatComposer, primary == nil, ranges == nil,
+                attribute(kAXFocusedAttribute) as? Bool == true,
+                attribute(kAXNumberOfCharactersAttribute) as? Int == 0,
+                attribute(kAXValueAttribute) as? String == ""
+            {
+                return NSRange(location: 0, length: 0)
+            }
+            return TargetPolicy.selection(primary, ranges: ranges)
+        } catch { return nil }
     }
 
     fileprivate func editorText(limit: Int) -> String? {
@@ -543,8 +622,10 @@ extension AXUIElement {
         return text
     }
 
-    fileprivate func draft(limit: Int = 32_768) -> ActiveDraft? {
-        guard let selection, let text = editorText(limit: limit) else { return nil }
+    fileprivate func draft(limit: Int = 32_768, chatComposer: Bool = false) -> ActiveDraft? {
+        guard let selection = selection(chatComposer: chatComposer), let text = editorText(limit: limit) else {
+            return nil
+        }
         return ActiveDraft(text, range: selection)
     }
 

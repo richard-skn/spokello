@@ -37,7 +37,9 @@ extension MacDelegate {
                 add(menu, "review", "Prüfung fortsetzen", "text.bubble", value: review.id)
             } else {
                 for (index, draft) in drafts.enumerated() {
-                    let label = drafts.count == 1 ? "Diktat bereit" : "Diktat \(index + 1) bereit"
+                    let label =
+                        draft.sample
+                        ? "Einfügetest" : (drafts.count == 1 ? "Diktat bereit" : "Diktat \(index + 1) bereit")
                     let remaining = durationText(Int(ceil(draft.expires.timeIntervalSince(now))))
                     add(menu, "draft", "\(label) · \(remaining)", "text.bubble", value: draft.id)
                 }
@@ -45,6 +47,10 @@ extension MacDelegate {
             menu.addItem(.separator())
             add(menu, "newNote", "Neue Notiz", "square.and.pencil")
             add(menu, "practice", "Probediktat", "waveform")
+            add(
+                menu, "insertTest", "Einfügen testen …", "text.cursor",
+                enabled: canChangeStatus && model.granted && drafts.isEmpty,
+                detail: "Mit einem leeren Feld, ohne Mikrofon")
             if !model.privateMode && !model.projects.isEmpty { projectChoices(menu) }
             menu.addItem(.separator())
             menu.addItem(.sectionHeader(title: "Schnelleinstellungen"))
@@ -177,6 +183,9 @@ extension MacDelegate {
             model.showApp()
         case "status.newNote": newNote()
         case "status.practice": model.navigate(.practice)
+        case "status.insertTest":
+            guard model.granted, model.reviewDraft == nil, model.pending.isEmpty else { return }
+            model.queueDraft("Whisperless-Test", allowsNote: false, sample: true)
         case "status.account": model.navigate(.account)
         case "status.permissions": model.navigate(.permissions)
         case "status.microphone.settings": model.navigate(.audio)

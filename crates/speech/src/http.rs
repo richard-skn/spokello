@@ -6,12 +6,31 @@ use reqwest::{
 };
 use serde_json::{Value, json};
 
-pub(super) struct Api<'a>(pub(super) &'a str, pub(super) &'a Cancellation);
+use std::cell::OnceCell;
+use tokio::runtime::Runtime;
+
+/// Only the HTTP steps of one dictation share a worker and a connection pool.
+/// No default credentials, cookies, or client shared across attempts.
+pub struct Session<'a> {
+    base: &'a str,
+    job: &'a Cancellation,
+    connection: OnceCell<Result<(Client, Runtime), String>>,
+}
+
+impl Drop for Session<'_> {
+    fn drop(&mut self) {
+        if let Some(Ok((_, runtime))) = self.connection.take() {
+            // Do not block Escape on an outstanding DNS lookup.
+            runtime.shutdown_background();
+        }
+    }
+}
+
 const OPENAI: &str = "https://api.openai.com/v1";
 
 /// Checks model visibility only. No audio upload, inference or automatic fallback.
 pub fn check_key(key: &str, model: &str) -> Result<(), String> {
-    Api(OPENAI, &Cancellation::default()).check_key(key, model)
+    Cancellation::default().session().check_key(key, model)
 }
 
 /// Transcribes one complete 24 kHz mono signed PCM16 recording on a worker thread.
@@ -25,9 +44,12 @@ pub fn rewrite(key: &str, config: &Config, action: &str, text: &str) -> Result<S
 }
 
 impl Cancellation {
+    pub fn session(&self) -> Session<'_> {
+        Session::new(OPENAI, self)
+    }
+
     pub fn transcribe(&self, key: &str, config: &Config, pcm: &[i16]) -> Result<String, String> {
-        self.check()?;
-        Api(OPENAI, self).transcribe(key, config, pcm)
+        self.session().transcribe(key, config, pcm)
     }
 
     pub fn rewrite(
@@ -37,18 +59,26 @@ impl Cancellation {
         action: &str,
         text: &str,
     ) -> Result<String, String> {
-        self.check()?;
-        Api(OPENAI, self).rewrite(key, config, action, text)
+        self.session().rewrite(key, config, action, text)
     }
 }
 
-impl Api<'_> {
+impl<'a> Session<'a> {
+    pub(super) fn new(base: &'a str, job: &'a Cancellation) -> Self {
+        Self {
+            base,
+            job,
+            connection: OnceCell::new(),
+        }
+    }
+
     pub(super) fn check_key(&self, key: &str, model: &str) -> Result<(), String> {
         validate_model(model)?;
-        let request = client()?
-            .get(format!("{}/models/{model}", self.0))
-            .timeout(CONNECT_TIMEOUT);
-        let data = send(request, auth(key)?, self.1)?;
+        let data = self.send(auth(key)?, |client| {
+            client
+                .get(format!("{}/models/{model}", self.base))
+                .timeout(CONNECT_TIMEOUT)
+        })?;
         if data["object"] != "model"
             || !data["id"]
                 .as_str()
@@ -59,12 +89,8 @@ impl Api<'_> {
         Ok(())
     }
 
-    pub(super) fn transcribe(
-        &self,
-        key: &str,
-        config: &Config,
-        pcm: &[i16],
-    ) -> Result<String, String> {
+    pub fn transcribe(&self, key: &str, config: &Config, pcm: &[i16]) -> Result<String, String> {
+        self.job.check()?;
         let token = auth(key)?;
         validate_model(&config.model)?;
         if config.model.starts_with("gpt-live-transcribe") {
@@ -105,10 +131,11 @@ impl Api<'_> {
             .file_name("dictation.wav")
             .mime_str("audio/wav")
             .map_err(|_| INVALID)?;
-        let request = client()?
-            .post(format!("{}/audio/transcriptions", self.0))
-            .multipart(form.part("file", file));
-        let data = send(request, token, self.1)?;
+        let data = self.send(token, |client| {
+            client
+                .post(format!("{}/audio/transcriptions", self.base))
+                .multipart(form.part("file", file))
+        })?;
         // File transcriptions may return only text. Reject an explicit mismatch.
         if !data["model"].is_null()
             && !data["model"]
@@ -120,13 +147,14 @@ impl Api<'_> {
         transcript(data["text"].as_str().ok_or(INVALID)?)
     }
 
-    pub(super) fn rewrite(
+    pub fn rewrite(
         &self,
         key: &str,
         config: &Config,
         action: &str,
         text: &str,
     ) -> Result<String, String> {
+        self.job.check()?;
         let token = auth(key)?;
         validate_model(&config.text_model)?;
         if text.trim().is_empty() {
@@ -170,8 +198,44 @@ impl Api<'_> {
         } else if matches_model(model, "gpt-6.2-sol") || matches_model(model, "gpt-6.3-astra") {
             body["reasoning"] = json!({"effort": "low"});
         }
-        let request = client()?.post(format!("{}/responses", self.0)).json(&body);
-        output(&send(request, token, self.1)?, model)
+        let data = self.send(token, |client| {
+            client.post(format!("{}/responses", self.base)).json(&body)
+        })?;
+        output(&data, model)
+    }
+
+    fn send(
+        &self,
+        token: HeaderValue,
+        request: impl FnOnce(&Client) -> RequestBuilder,
+    ) -> Result<Value, String> {
+        self.job.check()?;
+        let (client, runtime) = self
+            .connection
+            .get_or_init(|| Ok((client()?, runtime()?)))
+            .as_ref()
+            .map_err(Clone::clone)?;
+        runtime.block_on(self.job.run(async {
+            let mut response = request(client)
+                .header(AUTHORIZATION, token)
+                .send()
+                .await
+                .map_err(transport_error)?;
+            let status = response.status();
+            let mut body = Vec::new();
+            while let Some(chunk) = response.chunk().await.map_err(transport_error)? {
+                if body.len() + chunk.len() > MAX_RESPONSE {
+                    return Err(INVALID.into());
+                }
+                body.extend_from_slice(&chunk);
+            }
+            let data = serde_json::from_slice::<Value>(&body);
+            if !status.is_success() {
+                let code = data.as_ref().ok().and_then(|v| v["error"]["code"].as_str());
+                return Err(api_error(status.as_u16(), code));
+            }
+            data.map_err(|_| INVALID.into())
+        }))
     }
 }
 
@@ -190,34 +254,6 @@ fn client() -> Result<Client, String> {
 
 fn transport_error(error: reqwest::Error) -> String {
     if error.is_timeout() { TIMEOUT } else { NETWORK }.into()
-}
-
-fn send(
-    request: RequestBuilder,
-    token: HeaderValue,
-    cancel: &Cancellation,
-) -> Result<Value, String> {
-    block_on(cancel.run(async {
-        let mut response = request
-            .header(AUTHORIZATION, token)
-            .send()
-            .await
-            .map_err(transport_error)?;
-        let status = response.status();
-        let mut body = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(transport_error)? {
-            if body.len() + chunk.len() > MAX_RESPONSE {
-                return Err(INVALID.into());
-            }
-            body.extend_from_slice(&chunk);
-        }
-        let data = serde_json::from_slice::<Value>(&body);
-        if !status.is_success() {
-            let code = data.as_ref().ok().and_then(|v| v["error"]["code"].as_str());
-            return Err(api_error(status.as_u16(), code));
-        }
-        data.map_err(|_| INVALID.into())
-    }))
 }
 
 fn output(response: &Value, model: &str) -> Result<String, String> {

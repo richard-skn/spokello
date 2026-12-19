@@ -1,4 +1,4 @@
-# Whisperless 0.1.0-alpha.1
+# Whisperless 0.1.0-alpha.2
 
 This source snapshot contains the Mac app and the shared Rust components for this release.
 
@@ -6,5 +6,4 @@ This source snapshot contains the Mac app and the shared Rust components for thi
 
 ## Changes in this release
 
-- Introduced the Apple silicon app, menu bar controls, custom shortcuts and optional launch at login.
-- Included a command-line client for Arch Linux.
+- Added destination feedback to the recording bar and refined confirmation in empty text fields.

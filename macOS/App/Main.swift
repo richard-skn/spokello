@@ -68,10 +68,15 @@ final class MacDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         model.refreshMenu = { [weak self] in self?.updateStatus() }
         let data = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
             .appendingPathComponent("Whisperless", isDirectory: true)
+        if loginStart { model.releaseWindowRows() }
         model.start(directory: data)
         updateStatus()
         watchSession()
-        if loginStart && model.startupError.isEmpty { NSApp.setActivationPolicy(.accessory) } else { show() }
+        if loginStart && model.startupError.isEmpty {
+            NSApp.setActivationPolicy(.accessory)
+        } else {
+            show()
+        }
     }
 
     private func setMainMenu() {
@@ -209,6 +214,7 @@ final class MacDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard !model.isLocked else { return }
         if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
         if window == nil {
+            model.prepareForWindowOpen()
             let created = Self.makeWindow(model: model)
             created.delegate = self
             created.setFrameAutosaveName("WhisperlessMain")
@@ -224,7 +230,7 @@ final class MacDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         model.mainVisible = true
         guard model.startupError.isEmpty, !model.isLocked else { return }
         model.updateSystem()
-        if !model.busy { model.refresh() }
+        model.refreshForKeyWindow()
         updateStatus()
     }
 
@@ -259,6 +265,7 @@ final class MacDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         accessWatch = nil
         model.prepareForWindowClose()
         sender.contentView = nil
+        model.releaseWindowRows()
         window = nil
         if !model.isolated { NSApp.setActivationPolicy(.accessory) }
     }
@@ -293,6 +300,7 @@ final class MacDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             NSWorkspace.willSleepNotification, NSWorkspace.didWakeNotification,
             NSWorkspace.screensDidSleepNotification, NSWorkspace.screensDidWakeNotification,
             NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.sessionDidBecomeActiveNotification,
+            NSWorkspace.didActivateApplicationNotification,
         ] {
             local.addObserver(self, selector: #selector(sessionChanged(_:)), name: name, object: nil)
         }
@@ -304,6 +312,9 @@ final class MacDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     @objc private func sessionChanged(_ note: Notification) {
         switch note.name {
+        case NSWorkspace.didActivateApplicationNotification:
+            model.applicationActivated()
+            return
         case NSWorkspace.willSleepNotification: sleeping = true
         case NSWorkspace.didWakeNotification: sleeping = false
         case NSWorkspace.screensDidSleepNotification: displayAsleep = true
