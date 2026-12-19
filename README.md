@@ -4,7 +4,7 @@
 
 <p align="center">
   <strong>Dictate where you type. Save a thought. Recap a meeting.</strong><br>
-  Whisperless runs on macOS, Windows and Linux. Use local Whisper or connect a speech API.
+  Whisperless runs on macOS, Windows and Linux. Use Whisper for offline dictation or connect a speech-to-text API.
 </p>
 
 <p align="center">
@@ -16,7 +16,8 @@
 <p align="center">
   <a href="https://github.com/richard-skn/whisperless/releases/tag/v0.1.0-alpha.9"><strong>All downloads</strong></a> ·
   <a href="docs/GETTING-STARTED.md">Setup</a> ·
-  <a href="docs/GETTING-STARTED.md#updates">Updates</a>
+  <a href="docs/GETTING-STARTED.md#updates">Updates</a> ·
+  <a href="docs/INSTALLATION.md" lang="de">Anleitung auf Deutsch</a>
 </p>
 
 https://github.com/user-attachments/assets/4598bbd2-0f82-4285-9fb1-3c020c5338d9
@@ -26,6 +27,8 @@ https://github.com/user-attachments/assets/4598bbd2-0f82-4285-9fb1-3c020c5338d9
 </p>
 
 Click in a message, hold <kbd>Control</kbd>&nbsp;<kbd>Option</kbd>&nbsp;<kbd>2</kbd> on your Mac and speak. Release the keys to insert the text at your cursor. You decide when to send it. In [Shortcuts](docs/GETTING-STARTED.md#choose-your-shortcuts), change the keys for dictation or assign a separate shortcut to capture a note.
+
+## From voice notes to meeting transcripts
 
 <p align="center">
   <a href="docs/GETTING-STARTED.md#notes"><picture><source media="(max-width: 970px)" width="554" srcset="docs/readme/notes.svg"><img src="docs/readme/notes.svg" width="49%" alt="Notes · An interview checklist alongside projects and a favorite dictation"></picture></a>
@@ -46,7 +49,7 @@ Pick speech and text processing separately for dictation, notes and meetings. Fo
 | [Speech APIs](docs/en/ANBIETER.md#speech-recognition) | OpenAI, Groq, Mistral, Deepgram, ElevenLabs and xAI. OpenAI also supports live transcription in Whisperless. |
 | [Text processing](docs/en/ANBIETER.md#text-processing) | Local formatting and extracts, or an optional model from OpenAI (including GPT-6.3 Astra), Groq or Mistral. |
 
-Search [Hugging Face](docs/en/LOKAL.md#search-hugging-face) in the app and download a verified model. Once installed, local dictation works offline without an API key. To keep transcripts on your device, choose local text processing too. Cloud services use your own keys and may charge for usage.
+For **offline voice typing without an API key**, [choose a local Whisper model](docs/en/LOKAL.md#choose-a-first-model) or search [Hugging Face](docs/en/LOKAL.md#search-hugging-face) in the app. Download the model, assign it to dictation and choose local text processing to keep transcripts on your device. Cloud services use your own keys and may charge for usage.
 
 ## Built with Rust
 
