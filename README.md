@@ -4,7 +4,7 @@
 
 <p align="center">
   <strong>Dictate where you type. Save a thought. Recap a meeting.</strong><br>
-  Whisperless runs on macOS, Windows and Linux. Use Whisper for offline dictation or connect a speech-to-text API.
+  Whisperless is a speech-to-text app for macOS, Windows and Linux. Use Whisper for offline dictation or connect a cloud API.
 </p>
 
 <p align="center">
@@ -26,7 +26,13 @@ https://github.com/user-attachments/assets/4598bbd2-0f82-4285-9fb1-3c020c5338d9
   <strong>23-second Mac demo</strong> · Unmute for narration · <a href="docs/FILM.md#transcript">Transcript</a>
 </p>
 
-Click in a message, hold <kbd>Control</kbd>&nbsp;<kbd>Option</kbd>&nbsp;<kbd>2</kbd> on your Mac and speak. Release the keys to insert the text at your cursor. You decide when to send it. In [Shortcuts](docs/GETTING-STARTED.md#choose-your-shortcuts), change the keys for dictation or assign a separate shortcut to capture a note.
+## Offline voice typing without an API key
+
+1. [Download a local Whisper model](docs/en/LOKAL.md#choose-a-first-model) and select it for dictation. Try **Tiny** (32 MB) for a quick test or **Small** (190 MB) for everyday use.
+2. Click in a text field. The default shortcut is <kbd>Control</kbd>&nbsp;<kbd>Option</kbd>&nbsp;<kbd>2</kbd> on Mac and <kbd>Ctrl</kbd>&nbsp;<kbd>Alt</kbd>&nbsp;<kbd>2</kbd> on Windows and Linux.
+3. In **Hold** mode, press the keys, speak and release. Check the text at your cursor before sending it.
+
+You can [change the shortcut](docs/GETTING-STARTED.md#choose-your-shortcuts) or assign a separate one for quick notes. If the shortcut doesn’t work, check the setup for [macOS](docs/en/MAC-SYSTEM.md), [Windows](docs/en/WINDOWS.md#set-up-dictation) or [Linux](docs/en/LINUX.md#set-up-the-desktop-app).
 
 ## From voice notes to meeting transcripts
 
@@ -39,7 +45,7 @@ Click in a message, hold <kbd>Control</kbd>&nbsp;<kbd>Option</kbd>&nbsp;<kbd>2</
 - **[Notes](docs/GETTING-STARTED.md#notes)** — Group ideas by project. Summarize a passage or the entire note.
 - **[Meetings](docs/GETTING-STARTED.md#meetings)** — With everyone’s consent, record a conversation and review the transcript for key points, decisions and tasks.
 
-## Choose where your words go
+## Speech recognition and text processing
 
 Pick speech and text processing separately for dictation, notes and meetings. For example, dictate a message with a cloud API and keep meeting audio and analysis on your computer.
 
@@ -49,7 +55,11 @@ Pick speech and text processing separately for dictation, notes and meetings. Fo
 | [Speech APIs](docs/en/ANBIETER.md#speech-recognition) | OpenAI, Groq, Mistral, Deepgram, ElevenLabs and xAI. OpenAI also supports live transcription in Whisperless. |
 | [Text processing](docs/en/ANBIETER.md#text-processing) | Local formatting and extracts, or an optional model from OpenAI (including GPT-6.3 Astra), Groq or Mistral. |
 
-For **offline voice typing without an API key**, [choose a local Whisper model](docs/en/LOKAL.md#choose-a-first-model) or search [Hugging Face](docs/en/LOKAL.md#search-hugging-face) in the app. Download the model, assign it to dictation and choose local text processing to keep transcripts on your device. Cloud services use your own keys and may charge for usage.
+You can also [search Hugging Face](docs/en/LOKAL.md#search-hugging-face) in the app. To keep a meeting transcript on your device, choose local processing for **both** transcription and summaries. Cloud services use your own keys and may charge for usage.
+
+## Auf Deutsch diktieren
+
+Für die [Spracheingabe ohne Internet](docs/LOKAL.md) lädst du nach der [Installation](docs/INSTALLATION.md) unter **Anbieter** ein Whisper-Modell herunter. Wähle es für **Diktate** aus. Für [Notizen](docs/OBERFLAECHE.md) und [Meeting-Transkripte](docs/MEETINGS.md) kannst du jeweils ein anderes Modell wählen.
 
 ## Built with Rust
 
