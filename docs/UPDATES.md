@@ -4,6 +4,10 @@
 
 **Umstieg von Whisperless** · Sichere wichtige Notizen und beende die bisherige App. Installiere [Spokello 0.1.0](https://github.com/richard-skn/spokello/releases/tag/v0.1.0) einmal von Hand über die vorhandene Installation. Die Alpha-Versionen kennen noch die alten Paketnamen. Auf dem Mac übernimmt der Installer im DMG den Wechsel nach deiner Bestätigung. Unter Windows und Linux nimmst du das Paket für dein bisheriges System, unter Android die signierte APK. Lass die bisherigen Datenordner bestehen.
 
+**Erster Start auf dem Mac** · Zeigt Spokello „Schlüssel fehlt“, prüfe zuerst, ob [macOS erneut um Zugriff auf den Schlüsselbund bittet](https://support.apple.com/de-de/guide/keychain-access/kyca1331/mac). Vergleiche den App-Namen und den angeforderten Eintrag, bevor du entscheidest. Ein Eintrag mit dem bisherigen Namen kann zu deiner Installation gehören. Öffne anschließend **Anbieter**, um den Status zu prüfen.
+
+Wenn du das Wörterbuch bereits mit Codex oder einem anderen MCP-Client nutzt, aktualisiere den [Pfad zum Helfer](WOERTERBUCH.md#codex-oder-einen-anderen-mcp-client-einbinden) in dessen Konfiguration.
+
 ## Ohne Anmeldung aktualisieren
 
 Sichere wichtige Notizen und öffne **Allgemein**. Falls ein zusätzlicher GitHub-Zugriff aktiviert ist, schalte ihn für die öffentlichen Releases aus. Starte dann die Suche.

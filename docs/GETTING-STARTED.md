@@ -22,6 +22,8 @@ Before installing, compare the file with the release checksums, quit any running
 
 **Upgrading from Whisperless** · Back up important notes and quit your previous copy. Install [Spokello 0.1.0](https://github.com/richard-skn/spokello/releases/tag/v0.1.0) once by hand. The Alpha updater expects the old package names. Use the installer in the Mac disk image and confirm the replacement, run the Windows installer, upgrade the existing Linux package or install the signed Android APK in place. Keep your existing data folders.
 
+After the switch, check [Keychain access on Mac and the path to your dictionary helper](en/UPDATES.md).
+
 With automatic updates enabled, Spokello checks [GitHub Releases](https://github.com/richard-skn/spokello/releases) at startup and roughly every six hours. Stable builds skip previews and drafts.
 
 1. Open **Allgemein** (General). If you previously switched on private GitHub access, turn it off. Public updates need no account, token or GitHub CLI.

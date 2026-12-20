@@ -4,6 +4,10 @@
 
 **Upgrading from Whisperless** · Back up important notes and quit your previous copy. Install [Spokello 0.1.0](https://github.com/richard-skn/spokello/releases/tag/v0.1.0) once by hand. The Alpha updater expects the old package names. Use the installer in the Mac disk image and confirm the replacement, run the Windows installer, upgrade the existing Linux package or install the signed Android APK in place. Keep your existing data folders.
 
+**First launch on Mac** · If Spokello shows “Missing API key”, check whether [macOS is asking for Keychain access](https://support.apple.com/guide/keychain-access/kyca1331/mac). Verify the app and the requested item before responding. An existing item may still use the old name. Open **Providers** to check its status.
+
+If you use the dictionary with Codex or another MCP client, update the [path to the helper](WOERTERBUCH.md#connect-an-mcp-client) in your client configuration.
+
 Spokello checks [published releases](https://github.com/richard-skn/spokello/releases) on startup and roughly every six hours when automatic updates are enabled. Stable installations skip drafts, releases marked as previews and version tags with an alpha, beta or release candidate suffix.
 
 ## Update an installed copy

@@ -24,9 +24,7 @@
   <strong>Coming from Whisperless?</strong> <a href="docs/GETTING-STARTED.md#updates">Install 0.1.0 manually</a> to keep your data and switch to stable updates.
 </p>
 
-<p align="center">
-  <a href="https://github.com/richard-skn/spokello/releases/download/v0.1.0/Spokello.mp4"><img src="docs/readme/demo.svg" width="100%" alt="Download the 23-second Mac demo with English narration"></a>
-</p>
+https://github.com/user-attachments/assets/d6a6e5fe-e8f2-4189-b5cc-aca2f27fefd5
 
 <p align="center">
   <a href="https://github.com/richard-skn/spokello/releases/download/v0.1.0/Spokello.mp4"><strong>Download Mac demo</strong> (MP4 · 23 s)</a> · <a href="https://github.com/richard-skn/spokello/releases/download/v0.1.0/Spokello.vtt">English captions</a> · <a href="docs/FILM.md#transcript">Transcript</a>
