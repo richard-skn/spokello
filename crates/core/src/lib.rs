@@ -1,9 +1,14 @@
 //! Local Rust coordinator. Platform clients own windows and hardware handles.
 //! The in-process C interface uses owned JSON results and borrowed buffers.
 //! All network work runs on a worker thread, never in the audio callback.
+mod diagnostics;
 mod engine;
 mod gestures;
 mod layout;
+mod meeting_audio;
+pub use meeting_audio::meeting_tail_bytes;
+mod meeting_site;
+pub use meeting_site::meeting_platform;
 mod models;
 pub use models::LOCAL_MODELS;
 mod safety;
@@ -31,8 +36,24 @@ pub use vault::{
 pub use whisperless_speech::{BATCH_MODELS, CHAT_MODELS, TEXT_MODELS, text_credential_model};
 use zeroize::Zeroize;
 
+/// Local test artifacts keep the public package version and update counter.
+/// Only an explicit numeric build suffix can enter the UI or a support report.
+pub fn display_version() -> String {
+    let base = env!("CARGO_PKG_VERSION");
+    match option_env!("WHISPERLESS_LOCAL_REVISION") {
+        Some(r)
+            if (1..=3).contains(&r.len())
+                && !r.starts_with('0')
+                && r.bytes().all(|b| b.is_ascii_digit()) =>
+        {
+            format!("{base}+local.{r}")
+        }
+        _ => base.to_owned(),
+    }
+}
+
 static APP: OnceLock<Engine> = OnceLock::new();
-const UNAVAILABLE: &str = "Whisperless ist noch nicht eingerichtet.";
+const UNAVAILABLE: &str = "Spokello ist noch nicht eingerichtet.";
 const INVALID: &str = "Ungültige Anfrage an die lokale App.";
 type ApiResult = Result<Value, String>;
 
@@ -44,7 +65,10 @@ fn app() -> Result<&'static Engine, String> {
 fn reply(action: impl FnOnce() -> ApiResult) -> *mut c_char {
     let response = match catch_unwind(AssertUnwindSafe(action)) {
         Ok(Ok(value)) => json!({"value":value}),
-        Ok(Err(error)) => json!({"error":error}),
+        Ok(Err(error)) => {
+            let code = whisperless_speech::failure_code(&error);
+            json!({"error":error,"failureCode":code})
+        }
         Err(_) => {
             json!({"error":"Die Aktion wurde sicherheitshalber abgebrochen. Bitte neu starten."})
         }
@@ -105,6 +129,28 @@ pub unsafe extern "C" fn wl_validate_key(key: *const c_char, model: *const c_cha
         validate_and_save_key(token, model)?;
         Ok(json!(true))
     })
+}
+
+/// # Safety
+/// Both pointers borrow their respective byte counts for this call only.
+/// A zero result preserves the original boundary on malformed input.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wl_meeting_tail_bytes(
+    before: *const u8,
+    left: usize,
+    after: *const u8,
+    right: usize,
+) -> usize {
+    if before.is_null() || after.is_null() || left.max(right) > safety::MAX_SAMPLES * 2 {
+        return 0;
+    }
+    catch_unwind(|| unsafe {
+        meeting_tail_bytes(
+            slice::from_raw_parts(before, left),
+            slice::from_raw_parts(after, right),
+        )
+    })
+    .unwrap_or(0)
 }
 
 /// # Safety

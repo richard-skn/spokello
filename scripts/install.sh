@@ -3,13 +3,13 @@
 set -euo pipefail
 unset CDPATH
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
-stop() { printf 'Whisperless: %s\n' "$1" >&2; exit 1; }
+stop() { printf 'Spokello: %s\n' "$1" >&2; exit 1; }
 usage() {
     printf '%s\n' 'Aufruf: ./scripts/install.sh [--update] [--system] [--from-dmg DATEI]' \
-        'macOS: ~/Applications/Whisperless.app, mit --system in /Applications.' \
+        'macOS: ~/Applications/Spokello.app, mit --system in /Applications.' \
         'Ohne --from-dmg wird das lokale Projekt gebaut. Ein Abbild benötigt DATEI.sha256.' \
         'Arch Linux x86_64: ./scripts/install.sh baut die GTK-App. Pacman fragt vor der Installation.' \
-        'Nur die Kommandozeile unter ~/.local/bin/whisperless: --cli oder --prebuilt [--update].' \
+        'Nur die Kommandozeile unter ~/.local/bin/spokello: --cli oder --prebuilt [--update].' \
         'Das Skript als normaler Benutzer starten.'
 }
 bad_option() { usage >&2; exit 64; }
@@ -46,31 +46,31 @@ check_tree() {
 check_bundle() {
     local bundle=$1 plist="$1/Contents/Info.plist" build="$1/Contents/Resources/Build.txt"
     check_tree "$bundle"
-    [[ -f $plist && -f $build && -f $bundle/Contents/MacOS/Whisperless && -x $bundle/Contents/MacOS/Whisperless &&
+    [[ -f $plist && -f $build && -f $bundle/Contents/MacOS/Spokello && -x $bundle/Contents/MacOS/Spokello &&
        $(plutil -extract CFBundleIdentifier raw "$plist") == app.whisperless.macos &&
-       $(plutil -extract CFBundleExecutable raw "$plist") == Whisperless &&
-       $(head -1 "$build") == "Whisperless $(plutil -extract WhisperlessVersion raw "$plist") (release)" ]] ||
-        stop 'Unbekannte oder unvollständige Whisperless-App. Die Installation wurde nicht ersetzt.'
+       $(plutil -extract CFBundleExecutable raw "$plist") == Spokello &&
+       $(head -1 "$build") == "Spokello $(plutil -extract WhisperlessVersion raw "$plist") (release)" ]] ||
+        stop 'Unbekannte oder unvollständige Spokello-App. Die Installation wurde nicht ersetzt.'
     codesign --verify --deep --strict "$bundle" || stop 'Die App-Signatur ist ungültig.'
-    [[ $(lipo -archs "$bundle/Contents/MacOS/Whisperless") == arm64 ]] || stop 'Die App ist nicht für Apple Silicon gebaut.'
+    [[ $(lipo -archs "$bundle/Contents/MacOS/Spokello") == arm64 ]] || stop 'Die App ist nicht für Apple Silicon gebaut.'
 }
 select_image_app() {
-    local installer="$mountdir/Whisperless installieren.app" plist
+    local installer="$mountdir/Spokello installieren.app" plist
     local entries=("$mountdir"/*)
     if [[ ${#entries[@]} == 1 && ${entries[0]} == "$installer" ]]; then
         # Validate every parent of the nested app before reading from it.
         check_tree "$installer"
         plist="$installer/Contents/Info.plist"
-        [[ -f $plist && -f $installer/Contents/MacOS/WhisperlessInstaller && -x $installer/Contents/MacOS/WhisperlessInstaller &&
+        [[ -f $plist && -f $installer/Contents/MacOS/SpokelloInstaller && -x $installer/Contents/MacOS/SpokelloInstaller &&
            $(plutil -extract CFBundleIdentifier raw "$plist") == app.whisperless.installer &&
-           $(plutil -extract CFBundleExecutable raw "$plist") == WhisperlessInstaller &&
-           $name == "Whisperless-$(plutil -extract WhisperlessVersion raw "$plist").dmg" ]] ||
-            stop 'Falscher oder unvollständiger Whisperless-Installer.'
+           $(plutil -extract CFBundleExecutable raw "$plist") == SpokelloInstaller &&
+           $name == "Spokello-$(plutil -extract WhisperlessVersion raw "$plist").dmg" ]] ||
+            stop 'Falscher oder unvollständiger Spokello-Installer.'
         codesign --verify --deep --strict "$installer" || stop 'Die Installer-Signatur ist ungültig.'
-        source_app="$installer/Contents/Helpers/Whisperless.app"
+        source_app="$installer/Contents/Helpers/Spokello.app"
     elif [[ ${#entries[@]} == 2 && -L $mountdir/Applications &&
-            $(readlink "$mountdir/Applications") == /Applications && -d $mountdir/Whisperless.app ]]; then
-        source_app="$mountdir/Whisperless.app"
+            $(readlink "$mountdir/Applications") == /Applications && -d $mountdir/Spokello.app ]]; then
+        source_app="$mountdir/Spokello.app"
     else
         stop 'Unbekannter oder mehrdeutiger Aufbau des Installationsabbilds.'
     fi
@@ -81,16 +81,16 @@ case $os in
         [[ $prebuilt == 0 && $cli == 0 ]] || bad_option
         if [[ $system == 1 ]]; then
             dir=/Applications
-            other="$HOME/Applications/Whisperless.app"
+            other="$HOME/Applications/Spokello.app"
         else
             dir="$HOME/Applications"
-            other=/Applications/Whisperless.app
+            other=/Applications/Spokello.app
         fi
-        target="$dir/Whisperless.app"
+        target="$dir/Spokello.app"
         if [[ -n $image ]]; then
             name=${image##*/}
-            [[ -f $image && ! -L $image && $name =~ ^Whisperless-[0-9A-Za-z.+-]+\.dmg$ ]] ||
-                stop 'Die lokale Whisperless-DMG-Datei fehlt oder ist ungültig.'
+            [[ -f $image && ! -L $image && $name =~ ^Spokello-[0-9A-Za-z.+-]+\.dmg$ ]] ||
+                stop 'Die lokale Spokello-DMG-Datei fehlt oder ist ungültig.'
             [[ -s $image.sha256 && -f $image.sha256 && ! -L $image.sha256 ]] &&
                 (cd "${image%/*}" && shasum -a 256 "$name" | cmp -s - "$image.sha256") ||
                 stop 'Die SHA-256-Prüfsumme fehlt oder stimmt nicht überein.'
@@ -120,16 +120,16 @@ case $os in
             if [[ -x /usr/bin/rustup ]]; then
                 # Resolve rust-toolchain.toml as the current user before the locked build.
                 RUSTUP_AUTO_INSTALL=1 /usr/bin/cargo --version >/dev/null ||
-                    stop 'Rustup konnte die Rust-Version für Whisperless nicht bereitstellen.'
+                    stop 'Rustup konnte die Rust-Version für Spokello nicht bereitstellen.'
             fi
             mkdir -p target
             desktop_work=$(mktemp -d "$PWD/target/.arch-install.XXXXXXXX")
             trap 'rm -rf -- "$desktop_work"' EXIT
             /usr/bin/python3 -I scripts/package-desktop-arch.py --out "$desktop_work"
-            packages=("$desktop_work"/whisperless-*-x86_64.pkg.tar.zst)
+            packages=("$desktop_work"/spokello-*-x86_64.pkg.tar.zst)
             [[ ${#packages[@]} == 1 && -f ${packages[0]} && ! -L ${packages[0]} ]] || stop 'Kein eindeutiges GTK-Paket.'
             /usr/bin/sudo /usr/bin/pacman -U "${packages[0]}"
-            printf '%s\n' 'Installiert. Öffne Whisperless im App-Menü oder mit /usr/bin/whisperless-gtk.'
+            printf '%s\n' 'Installiert. Öffne Spokello im App-Menü oder mit /usr/bin/whisperless-gtk.'
             exit 0
         fi
         [[ ! -L $HOME/.local ]] || stop '~/.local ist ein symbolischer Link.'
@@ -159,13 +159,17 @@ check_arch_sum() {
 check_target() {
     [[ ! -L $dir && ! -L $target ]] || stop 'Ein symbolischer Link am Installationsziel wird nicht ersetzt.'
     if [[ $os == 'Darwin arm64' ]]; then
+        for legacy in /Applications/Whisperless.app "$HOME/Applications/Whisperless.app"; do
+            [[ ! -e $legacy && ! -L $legacy ]] ||
+                stop 'Whisperless gefunden. Verwende für den Wechsel den grafischen Spokello-Installer.'
+        done
         if [[ -e $target ]]; then
             [[ $update == 1 ]] || stop 'Die App existiert bereits. Für ein Update --update verwenden.'
             check_bundle "$target"
         elif [[ -e $other || -L $other ]]; then
             stop "Eine weitere Kopie liegt unter $other. Wähle deren Ziel mit --update, bei /Applications zusätzlich --system."
         fi
-        if pgrep -x Whisperless >/dev/null; then stop 'Bitte Whisperless vor dem Installieren mit ⌘Q beenden.'; fi
+        if pgrep -x Spokello >/dev/null || pgrep -x Whisperless >/dev/null; then stop 'Bitte Spokello vor dem Installieren mit ⌘Q beenden.'; fi
     else
         [[ ! -L $stamp ]] || stop 'Die lokale Prüfsumme ist ein Link.'
         if [[ -e $target || -e $stamp ]]; then
@@ -211,7 +215,7 @@ trap 'exit 130' INT TERM HUP
 if [[ $os == 'Darwin arm64' ]]; then
     if [[ -z $image ]]; then
         ./scripts/build.sh release
-        source_app="$PWD/dist/release/Whisperless.app"
+        source_app="$PWD/dist/release/Spokello.app"
     else
         hdiutil verify -quiet "$image"
         mkdir "$mountdir"
@@ -225,10 +229,10 @@ if [[ $os == 'Darwin arm64' ]]; then
     fi
     check_bundle "$source_app"
     if [[ -n $image ]]; then
-        [[ $name == "Whisperless-$(plutil -extract WhisperlessVersion raw "$source_app/Contents/Info.plist").dmg" ]] ||
+        [[ $name == "Spokello-$(plutil -extract WhisperlessVersion raw "$source_app/Contents/Info.plist").dmg" ]] ||
             stop 'Die App-Version passt nicht zum Abbild.'
     fi
-    staged="$work/Whisperless.app"
+    staged="$work/Spokello.app"
     ditto "$source_app" "$staged"
     check_bundle "$staged"
     diff -qr "$source_app/Contents" "$staged/Contents" >/dev/null || stop 'Die kopierte App weicht vom Original ab.'
@@ -270,4 +274,14 @@ if [[ $os == 'Linux x86_64' ]] && ! mv "$work/checksum" "$stamp"; then
     stop 'Die Installationsprüfung konnte nicht gespeichert werden.'
 fi
 complete=1
+if [[ $os == 'Linux x86_64' ]]; then
+    # Keep the verified file and its existing ownership receipt in place.
+    # Never overwrite another program or follow a destination directory.
+    if [[ -L $dir/spokello && $(readlink "$dir/spokello") == whisperless ]] ||
+        ln -sT -- whisperless "$dir/spokello" 2>/dev/null; then
+        printf 'Installiert · %s/spokello\n' "$dir"
+        exit 0
+    fi
+    printf 'Spokello: Der Kurzname ist nicht verfügbar. Verwende den bisherigen Programmpfad.\n' >&2
+fi
 printf 'Installiert · %s\n' "$target"

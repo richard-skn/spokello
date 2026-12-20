@@ -28,9 +28,17 @@ const BUSY: &str = "Eine Update-Prüfung läuft bereits.";
 pub(super) struct Cache {
     pub platform: Platform,
     path: PathBuf,
-    _guard: File,
+    guard: File,
     #[cfg(windows)]
     _directory: File,
+}
+
+impl Drop for Cache {
+    fn drop(&mut self) {
+        // A concurrent child process can briefly inherit a handle across fork.
+        // Release the lock at the end of this operation, before the last handle closes.
+        let _ = self.guard.unlock();
+    }
 }
 
 fn location() -> Result<PathBuf> {
@@ -227,18 +235,19 @@ impl Cache {
             file
         };
         guard.try_lock().map_err(|_| BUSY)?;
-        let partial = path.join(PART);
+        let cache = Self {
+            platform,
+            path,
+            guard,
+            #[cfg(windows)]
+            _directory: folder,
+        };
+        let partial = cache.path.join(PART);
         if let Some(file) = existing(&partial)? {
             same(&file, &partial)?;
             fs::remove_file(partial).map_err(|_| STORAGE)?;
         }
-        Ok(Some(Self {
-            platform,
-            path,
-            _guard: guard,
-            #[cfg(windows)]
-            _directory: folder,
-        }))
+        Ok(Some(cache))
     }
 
     pub fn create_part(&self) -> Result<Part> {

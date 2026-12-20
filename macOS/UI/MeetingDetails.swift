@@ -27,22 +27,23 @@ struct CapturePreparation: View {
 
     private var audioSources: String {
         if session.sourceName != nil {
-            return "Mikrofon und alle Töne der gewählten App werden aufgenommen, auch aus weiteren Tabs."
+            return tr("Mikrofon und alle Töne der gewählten App werden aufgenommen, auch aus weiteren Tabs.")
         }
         if #available(macOS 15.2, *) {
-            return "Nur dein Mikrofon wird aufgenommen. Für die Stimmen der anderen wähle zusätzlich die Anruf-App."
+            return tr(
+                "Nur dein Mikrofon wird aufgenommen. Für die Stimmen der anderen wähle zusätzlich die Anruf-App.")
         }
-        return "Nur dein Mikrofon wird aufgenommen. App-Ton ist ab macOS 15.2 verfügbar."
+        return tr("Nur dein Mikrofon wird aufgenommen. App-Ton ist ab macOS 15.2 verfügbar.")
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(automatic ? "Nächsten Anruf aufnehmen" : "Aufnahme starten").font(.title2.bold())
+            Text(automatic ? tr("Nächsten Anruf aufnehmen") : tr("Aufnahme starten")).font(.title2.bold())
             if automatic {
                 HStack {
-                    Text("Anruf-App")
+                    Text(tr("Anruf-App"))
                     Spacer()
-                    SettingMenu("Anruf-App", selected?.app ?? "App wählen") {
+                    SettingMenu(tr("Anruf-App"), selected?.app ?? tr("App wählen")) {
                         ForEach(apps, id: \.self) { hint in
                             Button(hint.app) {
                                 chosen = hint
@@ -52,24 +53,26 @@ struct CapturePreparation: View {
                     }.disabled(session.sourceName != nil)
                 }
                 Text(
-                    "Gilt einmal für die nächsten 30 Minuten. Der Start folgt auf Mikrofonaktivität dieser App. Endet sie, stoppt auch die Aufnahme."
+                    tr(
+                        "Gilt einmal für die nächsten 30 Minuten. Der Start folgt auf Mikrofonaktivität dieser App. Endet sie, stoppt auch die Aufnahme."
+                    )
                 )
                 .foregroundStyle(Color.supportingText).font(.callout).fixedSize(horizontal: false, vertical: true)
             }
             if #available(macOS 15.2, *) {
                 HStack {
-                    Text("App-Ton").font(.headline)
+                    Text(tr("App-Ton")).font(.headline)
                     Spacer()
                     if session.phase == .choosing {
-                        Button("Auswahl abbrechen") { session.removeSource() }
+                        Button(tr("Auswahl abbrechen")) { session.removeSource() }
                     } else if let name = session.sourceName {
                         Text(name).lineLimit(1)
-                        Button("Entfernen") {
+                        Button(tr("Entfernen")) {
                             session.removeSource()
                             consent = false
                         }
                     } else {
-                        Button("App wählen …") {
+                        Button(tr("App wählen …")) {
                             consent = false
                             session.chooseSource(model)
                         }
@@ -77,12 +80,13 @@ struct CapturePreparation: View {
                 }
                 if automatic && session.sourceID != nil && selected == nil {
                     HelpLine(
-                        "Für Browser und unbekannte Apps ist nur der manuelle Start verfügbar.", icon: "info.circle")
+                        tr("Für Browser und unbekannte Apps ist nur der manuelle Start verfügbar."),
+                        icon: "info.circle")
                 }
             }
             if let issue = session.issue { Text(issue).foregroundStyle(.red) }
             if !model.hasMic || !model.microphoneAvailable {
-                Button("Mikrofon unter „Audio & Sprache“ einrichten") {
+                Button(tr("Mikrofon unter „Audio & Sprache“ einrichten")) {
                     dismiss()
                     model.navigate(.audio)
                 }
@@ -90,11 +94,11 @@ struct CapturePreparation: View {
                 Text(audioSources)
                     .font(.callout).foregroundStyle(Color.supportingText).fixedSize(horizontal: false, vertical: true)
             }
-            Toggle("Alle Beteiligten stimmen der Aufnahme zu.", isOn: $consent).toggleStyle(.checkbox)
+            Toggle(tr("Alle Beteiligten stimmen der Aufnahme zu."), isOn: $consent).toggleStyle(.checkbox)
             HStack {
-                Button("Abbrechen", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(tr("Abbrechen"), role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
                 Spacer()
-                Button(automatic ? "Einmal aktivieren" : "Jetzt aufnehmen") {
+                Button(automatic ? tr("Einmal aktivieren") : tr("Jetzt aufnehmen")) {
                     guard consent, session.available(model), model.hasMic, model.microphoneAvailable else { return }
                     if automatic, let selected {
                         model.prefs.detectsMeetings = true
@@ -147,7 +151,7 @@ struct MeetingIdentity: View {
                         : hint?.app == "Microsoft Teams" ? "person.2.fill" : id.isEmpty ? "mic.fill" : "phone.fill"
                 MiniIcon(name: fallback)
             }
-        }.accessibilityElement().accessibilityLabel(hint?.app ?? "Meeting").help(hint?.app ?? "Meeting")
+        }.accessibilityElement().accessibilityLabel(hint?.app ?? tr("Meeting")).help(hint?.app ?? tr("Meeting"))
     }
 }
 
@@ -157,18 +161,20 @@ struct ReportView: View {
     @ObservedObject var analysis: MeetingAnalysis
     let accept: (MeetingReport) -> Void
     var saveCopy = false
+    var title = ""
     @UIState private var consentFor: String?
     private var id: String { model.prefs.textChoice(for: .meeting) }
     private var service: String { SpeechCatalog.name(SpeechCatalog.provider(id)) }
     var body: some View {
         PanelGroup {
             PreferenceRow(
-                "Analyse", id.isEmpty ? "Lokal" : "\(service) · \(SpeechCatalog.title(id))", icon: "list.bullet"
+                tr("Analyse"), id.isEmpty ? tr("Lokal") : "\(service) · \(SpeechCatalog.title(id))",
+                icon: "list.bullet"
             ) {
                 if analysis.loading {
-                    ProgressView().controlSize(.small).accessibilityLabel("Analysieren")
+                    ProgressView().controlSize(.small).accessibilityLabel(tr("Analysieren"))
                 } else {
-                    Button(analysis.report == nil ? "Analysieren" : "Erneut analysieren") {
+                    Button(analysis.report == nil ? tr("Analysieren") : tr("Erneut analysieren")) {
                         if id.isEmpty { analysis.analyze(source, using: id, model: model) } else { consentFor = id }
                     }.disabled(source.isEmpty || model.transformBusy || model.busy || model.isLocked || model.keyBusy)
                 }
@@ -180,24 +186,28 @@ struct ReportView: View {
                     Text(verbatim: report.text).textSelection(.enabled).lineSpacing(3).fixedSize(
                         horizontal: false, vertical: true)
                     HStack {
-                        Button("Schließen") { analysis.clear() }
+                        Button(tr("Schließen")) { analysis.clear() }
                         Spacer()
-                        Button("Kopieren") { model.copy(report.text) }
-                        Button(saveCopy ? "Als neue Notiz" : "Übernehmen") { accept(report) }
+                        if !saveCopy { AppointmentButton(title: title, summary: report.text, transcript: source) }
+                        Button(tr("Kopieren")) { model.copy(report.text) }
+                        Button(saveCopy ? tr("Als neue Notiz") : tr("Übernehmen")) { accept(report) }
                             .buttonStyle(PrimaryButton())
                     }.disabled(model.isLocked || model.busy || analysis.loading)
                 }.padding(16)
             }
         }.alert(
-            "Text zur Analyse senden?",
+            tr("Text zur Analyse senden?"),
             isPresented: Binding(get: { consentFor != nil }, set: { if !$0 { consentFor = nil } }),
             presenting: consentFor
         ) { selected in
-            Button("Abbrechen", role: .cancel) {}
-            Button("Senden") { analysis.analyze(source, using: selected, model: model) }
+            Button(tr("Abbrechen"), role: .cancel) {}
+            Button(tr("Senden")) { analysis.analyze(source, using: selected, model: model) }
         } message: { selected in
             Text(
-                "Der \(saveCopy ? "gespeicherte Meetingtext" : "Transkripttext") geht an \(SpeechCatalog.name(SpeechCatalog.provider(selected))). Dafür können Kosten entstehen. Stimmen alle Beteiligten zu?"
+                tr(
+                    "Der {0} geht an {1}. Dafür können Kosten entstehen. Stimmen alle Beteiligten zu?",
+                    saveCopy ? tr("gespeicherte Meetingtext") : tr("Transkripttext"),
+                    SpeechCatalog.name(SpeechCatalog.provider(selected)))
             )
         }
     }
@@ -216,7 +226,7 @@ struct SavedMeeting: View {
                 MeetingIdentity(id: record.value.string("sourceId"))
                 Text(verbatim: record.title).font(.title2.bold()).lineLimit(2)
                 Spacer()
-                Button("Schließen") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(tr("Schließen")) { dismiss() }.keyboardShortcut(.cancelAction)
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
@@ -227,9 +237,11 @@ struct SavedMeeting: View {
             }
             if !issue.isEmpty { Text(issue).foregroundStyle(.red) }
             HStack {
-                Button("Kopieren") { model.copy(record.text) }
+                Button(tr("Kopieren")) { model.copy(record.text) }
+                AppointmentButton(
+                    title: record.title, summary: analysis.report?.text, transcript: record.text, stored: true)
                 Spacer()
-                Button("In Notizen öffnen") {
+                Button(tr("In Notizen öffnen")) {
                     model.noteToOpen = record.id
                     dismiss()
                     model.navigate(.notes)
@@ -246,12 +258,12 @@ struct SavedMeeting: View {
                 "saveNote",
                 [
                     "origin": "summary", "sourceId": record.id,
-                    "title": "Analyse · " + String(record.title.prefix(110)), "text": report.text,
+                    "title": tr("Analyse · ") + String(record.title.prefix(110)), "text": report.text,
                 ])
             model.refreshAfterWrite(model.reloadNotes)
             model.noteToOpen = saved.string("id")
             dismiss()
             model.navigate(.notes)
-        } catch { issue = error.localizedDescription }
+        } catch { issue = model.failureText(error, fallback: "WL-STORE-01") }
     }
 }

@@ -24,8 +24,8 @@ private struct SegmentedWave: View {
             }
         }.frame(height: 26)
             .animation(reduce ? nil : .easeOut(duration: 0.075), value: level)
-            .accessibilityElement().accessibilityLabel("Mikrofonpegel").accessibilityValue(
-                enabled ? "\(Int(level * 100)) Prozent" : "Aus")
+            .accessibilityElement().accessibilityLabel(tr("Mikrofonpegel")).accessibilityValue(
+                enabled ? tr("{0} Prozent", Int(level * 100)) : tr("Aus"))
     }
 }
 
@@ -34,26 +34,26 @@ struct MicrophoneControl: View {
 
     private var device: String {
         if !model.microphoneAvailable {
-            return model.devices.isEmpty ? "Kein Gerät verbunden" : "Bitte wähle ein anderes Gerät."
+            return model.devices.isEmpty ? tr("Kein Gerät verbunden") : tr("Bitte wähle ein anderes Gerät.")
         }
         return model.prefs.microphone.isEmpty ? model.defaultMicrophoneName : ""
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            PreferenceRow("Mikrofon", device, icon: "mic") {
+            PreferenceRow(tr("Mikrofon"), device, icon: "mic") {
                 HStack(spacing: 9) {
                     let selected = model.prefs.microphone
                     let name =
                         selected.isEmpty
-                        ? "Systemstandard"
-                        : model.devices.first(where: { $0.uid == selected })?.name ?? "Nicht verbunden"
-                    SettingMenu("Mikrofon", name, width: 222) {
-                        Picker("Mikrofon", selection: $model.prefs.microphone) {
-                            Text("Systemstandard").tag("")
+                        ? tr("Systemstandard")
+                        : model.devices.first(where: { $0.uid == selected })?.name ?? tr("Nicht verbunden")
+                    SettingMenu(tr("Mikrofon"), name, width: 222) {
+                        Picker(tr("Mikrofon"), selection: $model.prefs.microphone) {
+                            Text(tr("Systemstandard")).tag("")
                             ForEach(model.devices, id: \.uid) { device in Text(device.name).tag(device.uid) }
                             if !model.prefs.microphone.isEmpty && !model.microphoneAvailable {
-                                Text("Nicht verbunden").tag(model.prefs.microphone)
+                                Text(tr("Nicht verbunden")).tag(model.prefs.microphone)
                             }
                         }.labelsHidden().pickerStyle(.inline)
                     }
@@ -63,33 +63,35 @@ struct MicrophoneControl: View {
                     } label: {
                         Image(systemName: "arrow.clockwise")
                     }
-                    .buttonStyle(.borderless).help("Mikrofone aktualisieren")
-                    .accessibilityLabel("Mikrofone aktualisieren")
+                    .buttonStyle(.borderless).help(tr("Mikrofone aktualisieren"))
+                    .accessibilityLabel(tr("Mikrofone aktualisieren"))
                 }
             }
             HStack(spacing: 13) {
                 if model.hasMic {
                     let testing = model.phase == .listening && model.active?.probe == true
-                    Text(model.metering || testing ? "Eingangspegel" : "Lokal · 12 Sek.")
+                    Text(model.metering || testing ? tr("Eingangspegel") : tr("Lokal · 12 Sek."))
                         .font(.system(size: 12)).foregroundStyle(Color.supportingText)
                         .fixedSize(horizontal: true, vertical: false)
                     SegmentedWave(meter: model.levels, enabled: model.metering || testing)
-                    Button(model.metering ? "Test beenden" : "Pegel testen") {
+                    Button(model.metering ? tr("Test beenden") : tr("Pegel testen")) {
                         if model.metering { model.stopMeter() } else { model.microphoneAccess(test: true) }
                     }
                     .disabled(!model.microphoneAvailable && !model.metering)
-                    .help("Prüft den Ton auf deinem Mac, ohne ihn zu speichern oder zu senden.")
+                    .help(tr("Prüft den Ton auf deinem Mac, ohne ihn zu speichern oder zu senden."))
                 } else if model.micPermission == .restricted {
-                    InfoBadge(name: "Mikrofonzugriff auf diesem Mac eingeschränkt")
+                    InfoBadge(name: tr("Mikrofonzugriff auf diesem Mac eingeschränkt"))
                     Spacer()
                 } else {
-                    Text("Erlaube den Zugriff für Diktate und den lokalen Pegeltest.")
+                    Text(tr("Erlaube den Zugriff für Diktate und den lokalen Pegeltest."))
                         .font(.system(size: 12)).foregroundStyle(Color.supportingText)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
-                    Button(model.micPermission == .notDetermined ? "Mikrofon erlauben" : "Einstellungen öffnen") {
+                    Button(
+                        model.micPermission == .notDetermined ? tr("Mikrofon erlauben") : tr("Einstellungen öffnen")
+                    ) {
                         model.microphoneAccess(test: false)
-                    }.accessibilityHint("Öffnet die Mikrofonfreigabe in macOS.")
+                    }.accessibilityHint(tr("Öffnet die Mikrofonfreigabe in macOS."))
                 }
             }
             .padding(.horizontal, 16).padding(.bottom, 13)
@@ -104,9 +106,9 @@ struct ProcessingChoice: View {
 
     var body: some View {
         if use != .meeting && route.supportsLive {
-            PreferenceRow("Verarbeitung", icon: "waveform.path") {
+            PreferenceRow(tr("Verarbeitung"), icon: "waveform.path") {
                 ChoiceStrip(
-                    title: "Verarbeitung",
+                    title: tr("Verarbeitung"),
                     selection: Binding(
                         get: { route.liveEnabled },
                         set: { enabled in
@@ -116,15 +118,15 @@ struct ProcessingChoice: View {
                                 model.prefs[use].live = enabled
                             }
                         }),
-                    choices: [(false, "Nach dem Diktat"), (true, "Live")], compact: true
+                    choices: [(false, tr("Nach dem Diktat")), (true, tr("Live"))], compact: true
                 )
                 .frame(width: 248)
-                .help("Live überträgt die Stimme schon beim Sprechen an OpenAI.")
+                .help(tr("Live überträgt die Stimme schon beim Sprechen an OpenAI."))
             }
             if route.liveEnabled {
                 FineLine()
-                PreferenceRow("Live-Vorschau", SpeechCatalog.liveModel, icon: "speedometer") {
-                    SettingMenu("Live-Vorschau", route.liveTempo.name, width: 248) {
+                PreferenceRow(tr("Live-Vorschau"), SpeechCatalog.liveModel, icon: "speedometer") {
+                    SettingMenu(tr("Live-Vorschau"), route.liveTempo.name, width: 248) {
                         ForEach(LiveTempo.allCases, id: \.self) { item in
                             Button(item.name) {
                                 if use == .dictation {
@@ -135,6 +137,22 @@ struct ProcessingChoice: View {
                             }
                         }
                     }.help(route.liveTempo.detail)
+                }
+                if !model.privateMode, model.settings.int("historyDays") != 0, model.settings.string("audioMode") == "off" {
+                    FineLine()
+                    PreferenceRow(
+                        tr("Live-Diktat bei Fehler retten"),
+                        tr("Bis zu 2 Minuten im Arbeitsspeicher. Erneutes Senden nur nach Bestätigung."),
+                        icon: "arrow.clockwise"
+                    ) {
+                        Toggle(tr("Live-Diktat bei Fehler retten"), isOn: Binding(
+                            get: { model.prefs.keepLiveForRetry },
+                            set: { active in
+                                model.prefs.keepLiveForRetry = active
+                                if !active { model.discardLiveRecovery() }
+                            }
+                        )).labelsHidden().toggleStyle(WhisperSwitch())
+                    }
                 }
             }
         }
@@ -152,9 +170,9 @@ struct LanguageControl: View {
         }
     }
     private var display: String {
-        if languages.isEmpty || route.usesAutomaticLanguage { return "Automatisch" }
-        if languages.count > 2 { return "\(languages.count) Sprachen" }
-        return languages.map(name).joined(separator: ", ")
+        if languages.isEmpty || route.usesAutomaticLanguage { return tr("Automatisch") }
+        if languages.count > 2 { return tr("{0} Sprachen", languages.count) }
+        return languages.map(name).formatted(.list(type: .and, width: .narrow).locale(AppLanguage.locale))
     }
     @UIState private var custom = ""
     @UIState private var adding = false
@@ -163,18 +181,19 @@ struct LanguageControl: View {
         "hi", "cs", "fi",
     ]
     private func name(_ code: String) -> String {
-        Locale(identifier: "de").localizedString(forLanguageCode: code) ?? code
+        AppLanguage.locale.localizedString(forLanguageCode: code) ?? code
     }
     private var languageHint: String {
         let prefs = route
         if !prefs.languages.isEmpty && prefs.usesAutomaticLanguage {
             if prefs.languages.count > 1 {
-                return "Dieses Modell erkennt die Sprache automatisch. Wähle genau eine Sprache, um sie vorzugeben."
+                return tr(
+                    "Dieses Modell erkennt die Sprache automatisch. Wähle genau eine Sprache, um sie vorzugeben.")
             }
             if prefs.isLocal {
-                return "Lokales Whisper unterstützt dieses Kürzel nicht und erkennt die Sprache automatisch."
+                return tr("Lokales Whisper unterstützt dieses Kürzel nicht und erkennt die Sprache automatisch.")
             }
-            return "Dieses Sprachkürzel wird nicht übermittelt. Die Sprache wird automatisch erkannt."
+            return tr("Dieses Sprachkürzel wird nicht übermittelt. Die Sprache wird automatisch erkannt.")
         }
         return prefs.languages.count > 2 ? prefs.languages.map(name).joined(separator: " · ") : ""
     }
@@ -190,22 +209,22 @@ struct LanguageControl: View {
     var body: some View {
         VStack(spacing: 0) {
             PreferenceRow(
-                "Sprachen",
+                tr("Sprachen"),
                 languageHint,
                 icon: "globe"
             ) {
-                SettingMenu("Sprachen", display, width: 248) {
+                SettingMenu(tr("Sprachen"), display, width: 248) {
                     if use != .dictation {
-                        Button("Wie bei Diktaten") { model.prefs[use].languages = nil }
+                        Button(tr("Wie bei Diktaten")) { model.prefs[use].languages = nil }
                         Divider()
                     }
                     Button {
                         languages = []
                     } label: {
                         if languages.isEmpty {
-                            Label("Automatisch", systemImage: "checkmark")
+                            Label(tr("Automatisch"), systemImage: "checkmark")
                         } else {
-                            Text("Automatisch")
+                            Text(tr("Automatisch"))
                         }
                     }
                     Divider()
@@ -222,25 +241,25 @@ struct LanguageControl: View {
                     }
                     if !model.setup {
                         Divider()
-                        Button("Weitere Sprache hinzufügen …") { adding = true }
+                        Button(tr("Weitere Sprache hinzufügen …")) { adding = true }
                     }
                 }
             }
             if adding {
                 HStack {
-                    Text("Sprachkürzel").font(.system(size: 13, weight: .medium))
+                    Text(tr("Sprachkürzel")).font(.system(size: 13, weight: .medium))
                     Spacer()
-                    TextField("z. B. hu", text: $custom).frame(width: 100).textFieldStyle(.roundedBorder)
-                    Button("Abbrechen") {
+                    TextField(tr("z. B. hu"), text: $custom).frame(width: 100).textFieldStyle(.roundedBorder)
+                    Button(tr("Abbrechen")) {
                         custom = ""
                         adding = false
                     }
-                    Button("Hinzufügen") {
+                    Button(tr("Hinzufügen")) {
                         let code = custom.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                         guard code.range(of: "^[a-z]{2,3}$", options: .regularExpression) != nil,
                             Locale(identifier: "de").localizedString(forLanguageCode: code) != nil
                         else {
-                            model.report("Bitte gib ein gültiges Sprachkürzel ein.", error: true)
+                            model.report(tr("Bitte gib ein gültiges Sprachkürzel ein."), error: true)
                             return
                         }
                         if !languages.contains(code) { toggle(code) }
@@ -254,34 +273,41 @@ struct LanguageControl: View {
 }
 
 struct TaskProcessing: View {
+    @Environment(\.accessibilityReduceMotion) private var reduced
     @EnvironmentObject private var model: AppModel
     let use: SpeechUse
     private var route: Preferences { model.prefs.forUse(use) }
     private var selected: String {
-        if use != .dictation && model.prefs[use].speech == nil { return "Wie bei Diktaten" }
+        if use != .dictation && model.prefs[use].speech == nil { return tr("Wie bei Diktaten") }
         return model.local.rows.first { $0.id == route.batchModel }?.name ?? SpeechCatalog.title(route.batchModel)
     }
     private var status: String {
         let name =
             route.isLocal
-            ? (model.local.rows.first { $0.id == route.batchModel }?.name ?? "Lokal") : route.providerName
-        if !model.speechReady(for: use) { return route.isLocal ? "Modell prüfen" : "\(name) · Schlüssel fehlt" }
+            ? (model.local.rows.first { $0.id == route.batchModel }?.name ?? tr("Lokal")) : route.providerName
+        if !model.speechReady(for: use) {
+            return route.isLocal ? tr("Modell prüfen") : tr("{0} · Schlüssel fehlt", name)
+        }
         if use != .dictation && model.prefs[use].speech == nil && !route.isLocal {
             return "\(name) · \(SpeechCatalog.title(route.batchModel))"
         }
-        return route.isLocal ? "Lokal auf diesem Mac" : name
+        return route.isLocal ? tr("Lokal auf diesem Mac") : name
     }
     var body: some View {
         PanelGroup {
-            PreferenceRow("Sprachmodell", status, icon: use.icon) {
-                SettingMenu("Sprachmodell", selected, width: 248) {
+            PreferenceRow(tr("Sprachmodell"), status, icon: use.icon) {
+                SettingMenu(tr("Sprachmodell"), selected, width: 248) {
                     if use != .dictation {
-                        Button("Wie bei Diktaten") { model.prefs.assignSpeech(nil, to: use) }
+                        Button(tr("Wie bei Diktaten")) { model.prefs.assignSpeech(nil, to: use) }
                         Divider()
                     }
                     ForEach(SpeechCatalog.providers, id: \.self) { service in
                         let available = model.connected(service)
-                        Menu(SpeechCatalog.name(service) + (available ? "" : " · Nicht verbunden")) {
+                        Menu(
+                            available
+                                ? SpeechCatalog.name(service)
+                                : tr("{0} · Nicht verbunden", SpeechCatalog.name(service))
+                        ) {
                             let ids = SpeechCatalog.models.filter { SpeechCatalog.provider($0) == service }
                             let preferred = model.prefs.preferredModel(service)
                             ForEach(ids.contains(preferred) ? ids : [preferred] + ids, id: \.self) { id in
@@ -291,13 +317,13 @@ struct TaskProcessing: View {
                     }
                     let local = model.local.rows.filter { model.local.ready($0.id) }
                     if !local.isEmpty {
-                        Menu("Lokal") {
+                        Menu(tr("Lokal")) {
                             ForEach(local) { item in Button(item.name) { model.prefs.assignSpeech(item.id, to: use) }
                             }
                         }
                     }
                     Divider()
-                    Button("Anbieter und Modelle …") { model.navigate(.account) }
+                    Button(tr("Anbieter und Modelle …")) { model.navigate(.account) }
                 }
             }
             if route.supportsLive && use != .meeting {
@@ -313,16 +339,20 @@ struct TaskProcessing: View {
             if use == .meeting && !model.prefs.textChoice(for: .meeting).isEmpty {
                 FineLine()
                 PreferenceRow(
-                    "Automatisch analysieren",
-                    "Sendet das fertige Transkript nach der Freigabe an \(SpeechCatalog.name(SpeechCatalog.provider(model.prefs.textChoice(for: .meeting)))).",
+                    tr("Automatisch analysieren"),
+                    tr(
+                        "Sendet das fertige Transkript nach der Freigabe an {0}.",
+                        SpeechCatalog.name(SpeechCatalog.provider(model.prefs.textChoice(for: .meeting)))),
                     icon: "text.badge.checkmark"
                 ) {
-                    Toggle("Automatisch analysieren", isOn: $model.prefs.automaticMeetingAnalysis)
-                        .toggleStyle(.switch).labelsHidden().controlSize(.small)
+                    Toggle(tr("Automatisch analysieren"), isOn: $model.prefs.automaticMeetingAnalysis)
+                        .toggleStyle(WhisperSwitch()).labelsHidden().controlSize(.small)
                         .disabled(!model.canUseText(.meeting))
                 }
             }
-        }.disabled(model.busy || model.keyBusy || model.transformBusy)
+        }
+        .animation(reduced || ControlMotion.keyboard ? nil : ControlMotion.reveal, value: route.liveEnabled)
+        .disabled(model.busy || model.keyBusy || model.transformBusy)
     }
 }
 
@@ -331,24 +361,28 @@ struct TextModelChoice: View {
     let use: SpeechUse
     private var title: String {
         switch use {
-        case .meeting: "Analyse"
-        case .note: "Zusammenfassung"
-        case .dictation: "Textkorrektur"
+        case .meeting: tr("Analyse")
+        case .note: tr("Zusammenfassung")
+        case .dictation: tr("Textkorrektur")
         }
     }
     var body: some View {
         let active = model.prefs.textChoice(for: use)
         let provider = SpeechCatalog.provider(active)
-        let previous = active.isEmpty ? "Lokal" : SpeechCatalog.name(provider)
-        let service = !active.isEmpty && !model.connected(provider) ? "\(previous) · Schlüssel fehlt" : previous
-        let local = use == .dictation ? "Schnell" : use == .meeting ? "Lokale Vorschläge" : "Lokale Stichpunkte"
+        let previous = active.isEmpty ? tr("Lokal") : SpeechCatalog.name(provider)
+        let service = !active.isEmpty && !model.connected(provider) ? tr("{0} · Schlüssel fehlt", previous) : previous
+        let local =
+            use == .dictation ? tr("Schnell") : use == .meeting ? tr("Lokale Vorschläge") : tr("Lokale Stichpunkte")
         PreferenceRow(title, service, icon: "text.badge.checkmark") {
             SettingMenu(title, active.isEmpty ? local : SpeechCatalog.title(active), width: 248) {
                 Button(local) { model.prefs.assignText("", to: use) }
                 Divider()
-                ForEach(["openai", "groq", "mistral"], id: \.self) { service in
+                ForEach(SpeechCatalog.textProviders, id: \.self) { service in
                     let available = model.connected(service)
-                    Menu(SpeechCatalog.name(service) + (available ? "" : " · Nicht verbunden")) {
+                    Menu(
+                        available
+                            ? SpeechCatalog.name(service) : tr("{0} · Nicht verbunden", SpeechCatalog.name(service))
+                    ) {
                         let models = SpeechCatalog.textModels + SpeechCatalog.chatModels
                         let custom = model.prefs.textModel
                         ForEach(
@@ -361,12 +395,12 @@ struct TextModelChoice: View {
                     }.disabled(!available)
                 }
                 Divider()
-                Button("Anbieter einrichten …") { model.navigate(.account) }
+                Button(tr("Anbieter einrichten …")) { model.navigate(.account) }
             }
         }.help(
             use == .dictation
-                ? "Eine zusätzliche Anfrage sendet Text und aktivierte Hinweise an den gewählten Dienst."
-                : "Für diese Aufgabe erhält der gewählte Dienst Text. Es können Kosten entstehen.")
+                ? tr("Eine zusätzliche Anfrage sendet Text und aktivierte Hinweise an den gewählten Dienst.")
+                : tr("Für diese Aufgabe erhält der gewählte Dienst Text. Es können Kosten entstehen."))
     }
 }
 
@@ -378,9 +412,9 @@ struct AudioSettings: View {
             PanelGroup { MicrophoneControl() }
             VStack(spacing: 12) {
                 ChoiceStrip(
-                    title: "Aufgabe", selection: $use, choices: SpeechUse.allCases.map { ($0, $0.title) },
+                    title: tr("Aufgabe"), selection: $use, choices: SpeechUse.allCases.map { ($0, $0.title) },
                     icon: { $0.icon })
-                TaskProcessing(use: use)
+                TaskProcessing(use: use).incomingContent(use)
             }
         }.onAppear {
             model.updateSystem()
@@ -401,12 +435,18 @@ struct ProbeTiming: View {
         let live = result.string("model") == SpeechCatalog.liveModel
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 6) {
-                if duration >= 0 { Text("\(Double(duration) / 1000, specifier: "%.1f") s gesprochen") }
+                if duration >= 0 {
+                    Text(
+                        tr(
+                            "{0} s gesprochen",
+                            (Double(duration) / 1000).formatted(
+                                .number.precision(.fractionLength(1)).locale(AppLanguage.locale))))
+                }
                 if duration >= 0 && total >= 0 { Text("·") }
-                if total >= 0 { Text("\(total) ms nach Aufnahmeende") }
+                if total >= 0 { Text(tr("{0} ms nach Aufnahmeende", total)) }
                 if live, let tempo = LiveTempo(rawValue: result.string("liveDelay")) {
                     Text("·")
-                    Text("Vorschau · " + tempo.name)
+                    Text(tr("Vorschau · ") + tempo.name)
                 }
             }
             if transcript >= 0 || rewrite >= 0 {
@@ -422,11 +462,11 @@ struct ProbeTiming: View {
                         .background(Color.edge).clipShape(Capsule()).accessibilityHidden(true)
                     }
                     if transcript >= 0 {
-                        Text("\(live ? "Live-Transkription (Restzeit)" : "Transkription") \(transcript) ms")
+                        Text("\(live ? tr("Live-Transkription (Restzeit)") : tr("Transkription")) \(transcript) ms")
                             .foregroundStyle(Color.whisper)
                     }
                     if transcript >= 0 && rewrite >= 0 { Text("·") }
-                    if rewrite >= 0 { Text("Textbearbeitung \(rewrite) ms") }
+                    if rewrite >= 0 { Text(tr("Textbearbeitung {0} ms", rewrite)) }
                 }
             }
         }
@@ -443,22 +483,22 @@ struct ProbeControl: View {
     private var processing: Bool { model.active?.probe == true && model.phase == .processing }
     private var ready: Bool { model.speechReady && model.hasMic && model.microphoneAvailable }
     private var processingInfo: String {
-        if model.prefs.isLocal { return "Lokale Probe auf diesem Mac, ohne Übertragung und ohne Verlauf." }
-        let start = model.prefs.liveEnabled ? "ab dem Start" : "nach dem Loslassen"
-        var detail = "Erkennung \(start) über \(model.prefs.providerName). "
+        if model.prefs.isLocal { return tr("Lokale Probe auf diesem Mac, ohne Übertragung und ohne Verlauf.") }
+        let start = model.prefs.liveEnabled ? tr("ab dem Start") : tr("nach dem Loslassen")
+        var detail = tr("Erkennung {0} über {1}. ", start, model.prefs.providerName)
         if !model.prefs.advancedModes, let id = model.correctionModel(for: .dictation) {
-            detail += "Textkorrektur über \(SpeechCatalog.name(SpeechCatalog.provider(id))). "
+            detail += tr("Textkorrektur über {0}. ", SpeechCatalog.name(SpeechCatalog.provider(id)))
         }
-        return detail + "Kostenpflichtig, ohne Verlauf."
+        return detail + tr("Kostenpflichtig, ohne Verlauf.")
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
             HStack(spacing: 15) {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(model.prefs.advancedModes ? "Zum Vorlesen · Originalgetreu" : "Zum Vorlesen")
+                    Text(model.prefs.advancedModes ? tr("Zum Vorlesen · Originalgetreu") : tr("Zum Vorlesen"))
                         .font(.system(size: 13, weight: .semibold)).accessibilityAddTraits(.isHeader)
-                    Text("„Hast du morgen Zeit für einen Kaffee?“")
+                    Text(tr("„Hast du morgen Zeit für einen Kaffee?“"))
                         .font(.system(size: 15, weight: .medium, design: .rounded))
                         .fixedSize(horizontal: false, vertical: true)
                 }.frame(maxWidth: .infinity, alignment: .leading)
@@ -484,14 +524,14 @@ struct ProbeControl: View {
 
     @ViewBuilder private var action: some View {
         if !model.speechReady {
-            Button(model.prefs.isLocal ? "Modell wählen" : "Schlüssel einrichten") {
+            Button(model.prefs.isLocal ? tr("Modell wählen") : tr("Schlüssel einrichten")) {
                 if model.setup { model.goToStep(2) } else { model.navigate(.account) }
             }.buttonStyle(PrimaryButton()).disabled(model.busy || model.keyBusy)
         } else if !ready && model.setup {
-            Button("Mikrofon einrichten") { model.goToStep(1) }.buttonStyle(PrimaryButton()).disabled(model.busy)
+            Button(tr("Mikrofon einrichten")) { model.goToStep(1) }.buttonStyle(PrimaryButton()).disabled(model.busy)
         } else {
             PressPad(
-                label: listening ? "Probediktat beenden" : "Probediktat aufnehmen",
+                label: listening ? tr("Probediktat beenden") : tr("Probediktat aufnehmen"),
                 changed: { down in
                     if down { start() } else { end(cancelled: false) }
                 },
@@ -506,14 +546,16 @@ struct ProbeControl: View {
                     } else {
                         Image(systemName: listening ? "waveform" : "mic.fill")
                     }
-                    Text(processing ? "Wird verarbeitet …" : listening ? "Aufnahme läuft" : "Zum Sprechen halten")
+                    Text(
+                        processing
+                            ? tr("Wird verarbeitet …") : listening ? tr("Aufnahme läuft") : tr("Zum Sprechen halten"))
                 }
                 .font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.actionLabel)
                 .frame(width: 188, height: 38)
                 .background(Color.whisperAction, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
             }
             .disabled(!ready || model.keyBusy || (model.busy && !listening))
-            .help("Gedrückt halten, sprechen und loslassen. Mit Esc brichst du ab.")
+            .help(tr("Gedrückt halten, sprechen und loslassen. Mit Esc brichst du ab."))
         }
     }
 
@@ -533,22 +575,27 @@ struct ProbeControl: View {
     @ViewBuilder private func feedback(_ result: Fields) -> some View {
         let text = result.string("text")
         if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            HelpLine("Kein Text erkannt. Prüfe den Pegel und sprich noch einmal.", icon: "exclamationmark.circle")
+            HelpLine(tr("Kein Text erkannt. Prüfe den Pegel und sprich noch einmal."), icon: "exclamationmark.circle")
         } else {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     let mode = model.prefs.key(for: result.string("mode"))?.name
-                    Label(mode.map { "Text erkannt · " + $0 } ?? "Text erkannt", systemImage: "checkmark.circle.fill")
-                        .font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.whisper)
+                    Label(
+                        mode.map { tr("Text erkannt · ") + $0 } ?? tr("Text erkannt"),
+                        systemImage: "checkmark.circle.fill"
+                    )
+                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.whisper)
                     Spacer()
-                    Button("Entfernen") { model.probeResults = [] }.buttonStyle(TextAction())
-                        .accessibilityLabel("Testergebnis entfernen")
+                    Button(tr("Entfernen")) { model.probeResults = [] }.buttonStyle(TextAction())
+                        .accessibilityLabel(tr("Testergebnis entfernen"))
                 }
                 Text(text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 if !result.string("warning").isEmpty {
-                    HelpLine(result.string("warning"), icon: "exclamationmark.triangle")
+                    HelpLine(AppLanguage.coreMessage(result.string("warning")), icon: "exclamationmark.triangle")
                 } else if !result.string("rewriteWarning").isEmpty {
-                    HelpLine("Ausgangstext verwendet. " + result.string("rewriteWarning"), icon: "info.circle")
+                    HelpLine(
+                        tr("Ausgangstext verwendet. ") + AppLanguage.coreMessage(result.string("rewriteWarning")),
+                        icon: "info.circle")
                 }
                 ProbeTiming(result: result)
                 let models = [
@@ -560,7 +607,7 @@ struct ProbeControl: View {
                 }
                 let original = result.string("rawText")
                 if !original.isEmpty && original != text {
-                    DisclosureGroup("Original vergleichen") {
+                    DisclosureGroup(tr("Original vergleichen")) {
                         Text(original).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                     }.disclosureGroupStyle(DetailButton())
                 }

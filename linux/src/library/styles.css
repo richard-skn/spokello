@@ -8,13 +8,17 @@
     background: transparent; box-shadow: none;
 }
 .wl-notebook button.wl-note-row:hover { background: alpha(@wl_accent, 0.06); }
-.wl-notebook button.wl-note-row.current { background: @wl_selected; }
+.wl-notebook .wl-note-wrap.current button.wl-note-row { background: @wl_selected; }
+.wl-note-menu { opacity: 0; margin: 5px; }
+.wl-note-wrap:hover .wl-note-menu, .wl-note-wrap:focus-within .wl-note-menu { opacity: 1; }
+.whisperless .wl-note-menu > button { min-height: 22px; min-width: 22px; padding: 1px; }
 .wl-note-caption { font-size: 13.5px; font-weight: 600; }
 .current .wl-note-caption { color: @wl_accent; }
-.wl-notebook entry.wl-note-title {
+.wl-notebook .wl-note-title, .wl-notebook .wl-note-title text {
     background: transparent; border: 0; padding: 0; box-shadow: none;
     color: @wl_text; font-size: 22px; font-weight: 700;
 }
+.wl-notebook label.wl-note-title { color: alpha(@wl_text, 0.55); }
 .wl-editor-body, .wl-editor-body text {
     color: @wl_text; background: transparent; font-size: 15px; padding: 0;
 }

@@ -31,16 +31,16 @@ final class MacMicrophone {
     var onError: (String) -> Void = { _ in }
     var isRunning: Bool { recording != nil }
 
-    private let control = DispatchQueue(label: "Whisperless.mic.control", qos: .userInitiated)
+    private let control = DispatchQueue(label: "Spokello.mic.control", qos: .userInitiated)
     private var recording: MicRecording?
     private var timer: Timer?
     private var deadline: TimeInterval = 0
     private var checkDeviceAt: TimeInterval = 0
 
     func start(uid: String? = nil, meterOnly: Bool = false) throws {
-        guard !isRunning else { throw MicError("Das Mikrofon wird bereits verwendet.") }
+        guard !isRunning else { throw MicError(tr("Das Mikrofon wird bereits verwendet.")) }
         guard Self.permission == .authorized else {
-            throw MicError("Bitte erlaube Whisperless den Zugriff auf das Mikrofon.")
+            throw MicError(tr("Bitte erlaube Spokello den Zugriff auf das Mikrofon."))
         }
         let useDefault = uid?.isEmpty ?? true
         let input =
@@ -48,7 +48,7 @@ final class MacMicrophone {
             ? AVCaptureDevice.default(for: .audio)
             : uid.flatMap { AVCaptureDevice(uniqueID: $0) }
         guard let device = input, device.isConnected, device.hasMediaType(.audio) else {
-            throw MicError("Das ausgewählte Mikrofon ist nicht verfügbar.")
+            throw MicError(tr("Das ausgewählte Mikrofon ist nicht verfügbar."))
         }
         let active = MicRecording(device: device, useDefault: useDefault, meterOnly: meterOnly)
         recording = active
@@ -62,9 +62,16 @@ final class MacMicrophone {
     }
 
     func stop() throws {
-        guard let active = detach() else { throw MicError("Es läuft keine Mikrofonaufnahme.") }
+        guard let active = detach() else { throw MicError(tr("Es läuft keine Mikrofonaufnahme.")) }
         defer { control.async { active.shutdown() } }
-        try checkAuthorization()
+        do {
+            try checkAuthorization()
+        } catch {
+            // Shutdown may still be queued behind a slow device startup.
+            // Stop accepting samples as soon as permission has been revoked.
+            _ = try? active.take(closing: true)
+            throw error
+        }
         let last = try active.take(closing: true, checkSource: true, deadline: deadline)
         if !active.meterOnly, !last.isEmpty { onPCM(last) }
     }
@@ -87,7 +94,7 @@ final class MacMicrophone {
 
     private func checkAuthorization() throws {
         guard Self.permission == .authorized else {
-            throw MicError("Der Mikrofonzugriff fehlt. Die Aufnahme wurde verworfen.")
+            throw MicError(tr("Der Mikrofonzugriff fehlt. Die Aufnahme wurde verworfen."))
         }
     }
 
@@ -118,7 +125,7 @@ private struct MicError: LocalizedError {
 
 /// Used exclusively on the sample queue. An error stays terminal even after a successful earlier drain.
 struct MicPackets {
-    static let sourceChanged = "Die Mikrofoneingabe hat sich geändert. Bitte prüfe die Geräteauswahl."
+    static var sourceChanged: String { tr("Die Mikrofoneingabe hat sich geändert. Bitte prüfe die Geräteauswahl.") }
     private var bytes = Data()
     private var received = false
     private var error: MicError?
@@ -134,11 +141,11 @@ struct MicPackets {
     mutating func append(_ pcm: Data?) {
         guard acceptsAudio else { return }
         guard let pcm, !pcm.isEmpty else {
-            fail("Das Mikrofon liefert ein nicht unterstütztes Audioformat.")
+            fail(tr("Das Mikrofon liefert ein nicht unterstütztes Audioformat."))
             return
         }
         guard pcm.count <= 480_000 - bytes.count else {
-            fail("Die Aufnahme konnte nicht rechtzeitig verarbeitet werden.")
+            fail(tr("Die Aufnahme konnte nicht rechtzeitig verarbeitet werden."))
             return
         }
         received = true
@@ -146,14 +153,16 @@ struct MicPackets {
     }
 
     mutating func take(closing: Bool = false, sourceValid: Bool = true, timedOut: Bool = false) throws -> Data {
-        guard !closed else { throw MicError("Die Aufnahme wurde bereits beendet.") }
+        guard !closed else { throw MicError(tr("Die Aufnahme wurde bereits beendet.")) }
         if !sourceValid { fail(Self.sourceChanged) }
-        if timedOut && bytes.isEmpty { fail("Vom Mikrofon kommen keine Audiodaten. Bitte prüfe das Eingabegerät.") }
+        if timedOut && bytes.isEmpty {
+            fail(tr("Vom Mikrofon kommen keine Audiodaten. Bitte prüfe das Eingabegerät."))
+        }
         if closing { closed = true }
         defer { bytes = Data() }
         if let error { throw error }
         guard !closing || received else {
-            throw MicError("Das Mikrofon war noch nicht bereit. Bitte halte das Kürzel etwas länger.")
+            throw MicError(tr("Das Mikrofon war noch nicht bereit. Bitte halte das Kürzel etwas länger."))
         }
         return bytes
     }
@@ -166,7 +175,7 @@ private final class MicRecording: NSObject, AVCaptureAudioDataOutputSampleBuffer
     let meterOnly: Bool
     private let session = AVCaptureSession()
     private let output = AVCaptureAudioDataOutput()
-    private let samples = DispatchQueue(label: "Whisperless.mic.samples", qos: .userInitiated)
+    private let samples = DispatchQueue(label: "Spokello.mic.samples", qos: .userInitiated)
     private var packets = MicPackets()
     private var startRequested = false
     private var observers: [NSObjectProtocol] = []
@@ -185,11 +194,11 @@ private final class MicRecording: NSObject, AVCaptureAudioDataOutputSampleBuffer
         guard samples.sync(execute: { packets.acceptsAudio }) else { return }
         do {
             let input = try AVCaptureDeviceInput(device: device)
-            guard session.canAddInput(input) else { throw MicError("Eingabe nicht verfügbar") }
+            guard session.canAddInput(input) else { throw MicError(tr("Eingabe nicht verfügbar")) }
             session.addInput(input)
             output.audioSettings = MicPCM.settings
             output.setSampleBufferDelegate(self, queue: samples)
-            guard session.canAddOutput(output) else { throw MicError("Ausgabe nicht verfügbar") }
+            guard session.canAddOutput(output) else { throw MicError(tr("Ausgabe nicht verfügbar")) }
             session.addOutput(output)
             observeFailures()
             guard sourceIsCurrent else {
@@ -199,9 +208,11 @@ private final class MicRecording: NSObject, AVCaptureAudioDataOutputSampleBuffer
             guard samples.sync(execute: { packets.acceptsAudio }) else { return }
             startRequested = true
             session.startRunning()
-            if !session.isRunning { throw MicError("Aufnahme konnte nicht starten") }
+            if !session.isRunning { throw MicError(tr("Aufnahme konnte nicht starten")) }
         } catch {
-            samples.sync { packets.fail("Die Aufnahme konnte nicht starten. Prüfe das Mikrofon und die Freigabe.") }
+            samples.sync {
+                packets.fail(tr("Die Aufnahme konnte nicht starten. Prüfe das Mikrofon und die Freigabe."))
+            }
         }
     }
 
@@ -220,7 +231,7 @@ private final class MicRecording: NSObject, AVCaptureAudioDataOutputSampleBuffer
             let token = NotificationCenter.default.addObserver(forName: event, object: sender, queue: nil) {
                 [weak self] _ in
                 self?.samples.async { [weak self] in
-                    self?.packets.fail("Die Mikrofonaufnahme wurde unterbrochen. Bitte starte sie erneut.")
+                    self?.packets.fail(tr("Die Mikrofonaufnahme wurde unterbrochen. Bitte starte sie erneut."))
                 }
             }
             observers.append(token)

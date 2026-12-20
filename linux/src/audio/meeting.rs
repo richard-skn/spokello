@@ -9,7 +9,7 @@ use std::{
     thread,
     time::Duration,
 };
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 const SECOND: usize = HZ * 2;
 const SECTION: usize = 180 * SECOND;
@@ -19,7 +19,7 @@ const INVALID: &str = "Wähle ein Modell für die Erkennung nach der Aufnahme.";
 
 pub(super) fn check_privacy(engine: &Engine) -> Result<()> {
     if engine.call("settings", Value::Null)?["privateMode"] != false {
-        return Err("Meetings sind im Privatmodus nicht verfügbar.".into());
+        return Err(tr!("Meetings sind im Privatmodus nicht verfügbar.").into());
     }
     Ok(())
 }
@@ -29,7 +29,7 @@ pub(super) struct Recording {
     request: Value,
     parts: VecDeque<Zeroizing<Vec<u8>>>,
     offsets: [usize; 2],
-    seconds: usize,
+    processed_bytes: usize,
     text: String,
 }
 
@@ -48,7 +48,7 @@ impl Recording {
             system_audio,
             offsets: [0; 2],
             parts: VecDeque::new(),
-            seconds: 0,
+            processed_bytes: 0,
             text: String::new(),
         })
     }
@@ -87,7 +87,7 @@ impl Recording {
             *offset += n;
         }
         if self.system_audio && self.offsets[0].abs_diff(self.offsets[1]) > 2 * SECOND {
-            return Err("Mikrofon und Systemton sind nicht mehr synchron.".into());
+            return Err(tr!("Mikrofon und Systemton sind nicht mehr synchron.").into());
         }
         Ok(())
     }
@@ -107,8 +107,32 @@ impl Recording {
         }
     }
 
+    // Called once after approval. Retries use the exact same remaining parts.
+    fn prepare_local_parts(&mut self) {
+        if !self.request["model"]
+            .as_str()
+            .is_some_and(|m| m.starts_with("local/"))
+        {
+            return;
+        }
+        let parts = self.parts.make_contiguous();
+        for index in 1..parts.len() {
+            let (before, after) = parts.split_at_mut(index);
+            let left = &mut before[index - 1];
+            let right = &mut after[0];
+            let carry = whisperless_core::meeting_tail_bytes(left, right);
+            if carry > 0 {
+                let cut = left.len() - carry;
+                right.splice(..0, left[cut..].iter().copied());
+                left[cut..].zeroize();
+                left.truncate(cut);
+            }
+        }
+    }
+
     pub(super) fn review(mut self, session: &mut Session, engine: &Arc<Engine>) -> Result<Value> {
         self.join_tail();
+        let mut prepared = false;
         let mut next = Event::Recorded(Duration::from_secs_f64(
             self.offsets[0] as f64 / SECOND as f64,
         ));
@@ -126,7 +150,11 @@ impl Recording {
             }
             session.check(true)?;
             check_privacy(engine)?;
-            session.emit(Event::Processing(None))?;
+            session.emit(Event::Processing)?;
+            if !prepared {
+                self.prepare_local_parts();
+                prepared = true;
+            }
             match self.process(session, engine) {
                 Ok(()) if self.text.is_empty() => return Err(SILENT.into()),
                 Ok(()) => return Ok(json!({"text":self.text})),
@@ -148,26 +176,26 @@ impl Recording {
                     checked_model = true;
                 }
                 check_privacy(engine)?;
-                let mut job = Job::begin(engine.clone(), self.request.clone())?;
+                let mut job = Job::begin(session, engine.clone(), self.request.clone(), false)?;
                 if engine.feed(&job.id, part) != 0 {
-                    return Err("Ein Tonabschnitt war unvollständig.".into());
+                    return Err(tr!("Ein Tonabschnitt war unvollständig.").into());
                 }
                 let value = job.finish(session)?;
                 session.check(true)?;
                 let text = value["text"].as_str().ok_or(FAILED)?.trim();
                 if !text.is_empty() {
-                    let line =
-                        format!("[{:02}:{:02}] {text}", self.seconds / 60, self.seconds % 60);
+                    let seconds = self.processed_bytes / SECOND;
+                    let line = format!("[{:02}:{:02}] {text}", seconds / 60, seconds % 60);
                     if !self.text.is_empty() {
                         self.text.push_str("\n\n");
                     }
                     self.text.push_str(&line);
                     session.emit(Event::Segment(line))?;
                 } else if value["noSpeech"] != true {
-                    return Err("Der Abschnitt hat keinen Text geliefert.".into());
+                    return Err(tr!("Der Abschnitt hat keinen Text geliefert.").into());
                 }
             }
-            self.seconds += part.len() / SECOND;
+            self.processed_bytes += part.len();
             self.parts.pop_front();
         }
         Ok(())

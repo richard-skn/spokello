@@ -26,7 +26,7 @@ struct LocalModelsPanel: View {
         VStack(alignment: .leading, spacing: 12) {
             if setup {
                 if let item = model.local.rows.first(where: { $0.id == setupChoice }) {
-                    SettingMenu("Modell auswählen", item.name, width: 248) {
+                    SettingMenu(tr("Modell auswählen"), item.name, width: 248) {
                         ForEach(model.local.rows) { row in
                             Button(row.name) { setupChoice = row.id }
                         }
@@ -35,7 +35,7 @@ struct LocalModelsPanel: View {
                 }
             } else {
                 HStack(spacing: 8) {
-                    SearchBox(hint: "Modell auf Hugging Face suchen", text: $query)
+                    SearchBox(hint: tr("Modell auf Hugging Face suchen"), text: $query)
                         .onSubmit(search)
                     Button(action: search) {
                         HStack(spacing: 6) {
@@ -44,38 +44,45 @@ struct LocalModelsPanel: View {
                             } else {
                                 ProviderLogo(id: "huggingface", size: 17)
                             }
-                            Text("Suchen")
+                            Text(tr("Suchen"))
                         }
                     }.buttonStyle(SecondaryButton()).disabled(term.count < 2 || lookup != nil)
-                        .help("Nur beim Suchen wird der Modellname an Hugging Face übermittelt.")
+                        .help(tr("Nur beim Suchen wird der Modellname an Hugging Face übermittelt."))
                 }
                 HStack(spacing: 6) {
-                    Text("\(capacity.memory / 1024) GB RAM · \(capacity.cores) Kerne")
+                    Text(tr("{0} GB RAM · {1} Kerne", capacity.memory / 1024, capacity.cores))
                     if let bytes = capacity.disk {
-                        Text("· \(ByteCountFormatter.string(fromByteCount:Int64(bytes), countStyle:.file)) frei")
+                        Text(
+                            tr(
+                                "· {0} frei",
+                                Int64(bytes).formatted(.byteCount(style: .file).locale(AppLanguage.locale))))
                     }
                     Spacer(minLength: 0)
                     if term.isEmpty {
-                        Button(expanded ? "Empfehlungen" : "Alle \(model.local.rows.count) Modelle") {
+                        Button(expanded ? tr("Empfehlungen") : tr("Alle {0} Modelle", model.local.rows.count)) {
                             expanded.toggle()
                         }
                         .buttonStyle(.plain).foregroundStyle(Color.whisper)
                     }
-                    HelpButton(title: "Geräteeignung") {
+                    HelpButton(title: tr("Geräteeignung")) {
                         Text(
-                            "Die Einschätzung nutzt Arbeitsspeicher, Kernzahl und freien Platz. Die tatsächliche Geschwindigkeit hängt auch von der Auslastung und der Aufnahme ab."
+                            tr(
+                                "Die Einschätzung nutzt Arbeitsspeicher, Kernzahl und freien Platz. Die tatsächliche Geschwindigkeit hängt auch von der Auslastung und der Aufnahme ab."
+                            )
                         )
                         Text(
-                            "Whisperless unterstützt die geprüften mehrsprachigen GGML-Dateien von whisper.cpp. Andere Formate lassen sich auf Hugging Face ansehen."
+                            tr(
+                                "Spokello unterstützt die geprüften mehrsprachigen GGML-Dateien von whisper.cpp. Andere Formate lassen sich auf Hugging Face ansehen."
+                            )
                         )
                         Link(
-                            "Modelldateien und Lizenz",
+                            tr("Modelldateien und Lizenz"),
                             destination: URL(string: "https://huggingface.co/ggerganov/whisper.cpp")!)
                     }
                 }.font(.system(size: 12)).foregroundStyle(Color.supportingText)
                 if !failure.isEmpty { HelpLine(failure, icon: "exclamationmark.circle") }
                 if rows.isEmpty && model.local.error.isEmpty {
-                    Text("Kein passendes Whisper-Modell im Katalog.").foregroundStyle(Color.supportingText)
+                    Text(tr("Kein passendes Whisper-Modell im Katalog.")).foregroundStyle(Color.supportingText)
                 }
                 if let hubResults, !hubResults.isEmpty { hubCards(hubResults) }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 242, maximum: 450), spacing: 12)], spacing: 12) {
@@ -86,7 +93,7 @@ struct LocalModelsPanel: View {
                 HelpLine(model.local.error, icon: "exclamationmark.triangle")
             } else if !model.local.runtime && !model.local.rows.isEmpty {
                 HelpLine(
-                    "Die lokale Erkennung fehlt. Installiere die vollständige Mac-App.",
+                    tr("Die lokale Erkennung fehlt. Installiere die vollständige Mac-App."),
                     icon: "exclamationmark.triangle")
             }
         }
@@ -113,14 +120,14 @@ struct LocalModelsPanel: View {
             }
         }
         .alert(
-            "Lokales Modell entfernen?",
+            tr("Lokales Modell entfernen?"),
             isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
             presenting: removing
         ) { item in
-            Button("Abbrechen", role: .cancel) {}
-            Button("Entfernen", role: .destructive) { model.changeLocalModel(item, remove: true) }
+            Button(tr("Abbrechen"), role: .cancel) {}
+            Button(tr("Entfernen"), role: .destructive) { model.changeLocalModel(item, remove: true) }
         } message: { item in
-            Text("Nur \(item.name) wird entfernt. Deine Notizen bleiben erhalten.")
+            Text(tr("Nur {0} wird entfernt. Deine Notizen bleiben erhalten.", item.name))
         }
     }
 
@@ -147,7 +154,7 @@ struct LocalModelsPanel: View {
                     Text(model.local.progress, format: .percent.precision(.fractionLength(0))).font(
                         .caption.monospacedDigit())
                     Spacer()
-                    Button("Abbrechen") { model.stopDownload() }.disabled(model.local.shouldStop)
+                    Button(tr("Abbrechen")) { model.stopDownload() }.disabled(model.local.shouldStop)
                 } else if item.installed {
                     if !ready || uses.isEmpty {
                         Button {
@@ -156,14 +163,14 @@ struct LocalModelsPanel: View {
                             Image(systemName: "trash")
                         }
                         .buttonStyle(.borderless).disabled(locked || model.local.checking.contains(item.id))
-                        .accessibilityLabel(item.name + " entfernen").help("Modell entfernen")
+                        .accessibilityLabel(tr("{0} entfernen", item.name)).help(tr("Modell entfernen"))
                     }
                     Spacer()
                     if model.local.checking.contains(item.id) {
-                        ProgressView().controlSize(.small).accessibilityLabel("Datei prüfen")
+                        ProgressView().controlSize(.small).accessibilityLabel(tr("Datei prüfen"))
                     } else if ready {
                         if setup {
-                            Button(uses.contains(.dictation) ? "Aktiv" : "Verwenden") {
+                            Button(uses.contains(.dictation) ? tr("Aktiv") : tr("Verwenden")) {
                                 model.prefs.assignSpeech(item.id, to: .dictation)
                             }
                             .disabled(locked || uses.contains(.dictation))
@@ -171,27 +178,27 @@ struct LocalModelsPanel: View {
                             AssignModelMenu(id: item.id).disabled(locked)
                         }
                     } else {
-                        Button("Prüfen") { model.checkLocalModel(item.id) }.disabled(locked || !item.sizeOK)
+                        Button(tr("Prüfen")) { model.checkLocalModel(item.id) }.disabled(locked || !item.sizeOK)
                     }
                 } else {
                     Text("Whisper").font(.caption).foregroundStyle(Color.supportingText)
                     Spacer()
-                    Button(setup ? "Laden & nutzen" : "Laden") {
+                    Button(setup ? tr("Laden & nutzen") : tr("Laden")) {
                         model.changeLocalModel(item, remove: false, useAfterDownload: setup)
                     }.disabled(locked || !model.local.runtime || !capacity.fits(item))
-                        .accessibilityLabel(item.name + " laden, " + item.size)
+                        .accessibilityLabel(tr("{0} laden, {1}", item.name, item.size))
                 }
             }.frame(height: 25)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16).padding(.vertical, 13)
         .panelSurface()
-        .help("\(item.file) · geschätzter RAM-Bedarf bis etwa \(item.estimatedMemoryMB) MB für das Modell")
+        .help(tr("{0} · geschätzter RAM-Bedarf bis etwa {1} MB für das Modell", item.file, item.estimatedMemoryMB))
     }
 
     private func hubCards(_ results: [LocalItem]) -> some View {
         DisclosureGroup(
-            "Hugging Face · \(results.count) Treffer",
+            tr("Hugging Face · {0} Treffer", results.count),
             isExpanded: $hubExpanded
         ) {
             VStack(spacing: 10) {
@@ -204,16 +211,16 @@ struct LocalModelsPanel: View {
                                 "openai/whisper-" + $0.family == row.id && $0.featured
                             }) {
                                 if item.installed {
-                                    Text("Installiert")
+                                    Text(tr("Installiert"))
                                 } else {
-                                    Button("GGML laden · " + item.size) {
+                                    Button(tr("GGML laden · ") + item.size) {
                                         model.changeLocalModel(item, remove: false)
                                     }
                                     .disabled(locked || !model.local.runtime || !capacity.fits(item))
-                                    .help("Die geprüfte Whisper.cpp-Version von \(item.name) laden.")
+                                    .help(tr("Die geprüfte Whisper.cpp-Version von {0} laden.", item.name))
                                 }
                             } else {
-                                Text("Anderes Format").foregroundStyle(Color.supportingText)
+                                Text(tr("Anderes Format")).foregroundStyle(Color.supportingText)
                             }
                         }
                     }
@@ -237,7 +244,7 @@ struct LocalModelsPanel: View {
                 case .success(let matches):
                     hubResults = matches
                     hubExpanded = true
-                    if matches.isEmpty { failure = "Keine weiteren Treffer auf Hugging Face." }
+                    if matches.isEmpty { failure = tr("Keine weiteren Treffer auf Hugging Face.") }
                 case .failure(let error): failure = error.localizedDescription
                 }
             }

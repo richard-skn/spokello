@@ -13,7 +13,7 @@ import javax.net.ssl.HttpsURLConnection;
 
 /** Read-only GitHub API. Never follow an API-provided URL with credentials attached. */
 final class UpdateHttp {
-    private static final String API = "https://api.github.com/repos/richard-skn/whisperless/releases";
+    private static final String API = "https://api.github.com/repos/richard-skn/spokello/releases";
     private final String token;
     private final Open network;
     private final long started = System.nanoTime();
@@ -81,7 +81,7 @@ final class UpdateHttp {
             request.setUseCaches(false);
             request.setConnectTimeout(10_000);
             request.setReadTimeout(20_000);
-            request.setRequestProperty("User-Agent", "Whisperless-Android");
+            request.setRequestProperty("User-Agent", "Spokello-Android");
             request.setRequestProperty("Accept-Encoding", "identity");
             request.setRequestProperty("Accept", asset ? "application/octet-stream" : "application/vnd.github+json");
             if (!redirected) {

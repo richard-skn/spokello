@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 184" width="960" height="184" role="img" aria-labelledby="title desc">
-  <title id="title">Diktieren mit Whisperless</title>
+  <title id="title">Diktieren mit Spokello</title>
   <desc id="desc">Halte Control, Option und 2 gedrückt und sprich. Beim Loslassen wird der Text eingefügt. Du sendest ihn selbst ab.</desc>
   <style>
     svg { color-scheme: light dark; --page:#F8F8F9; --paper:white; --ink:#18181B; --edge:#E2E1E5; --key:#D6D5DB; --accent:#6244A8; }

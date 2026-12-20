@@ -1,6 +1,6 @@
 //! Direct insertion targets an AT-SPI EditableText object, never a keyboard.
 //! Only metadata is queried. Neither the field's text nor a clipboard is read.
-use super::{Target, hypr, hyprland};
+use super::{Target, UNCERTAIN, hypr, hyprland};
 use crate::{Result, system};
 use gtk::{
     gio,
@@ -19,7 +19,6 @@ const ACCESSIBLE: &str = "org.a11y.atspi.Accessible";
 const TEXT: &str = "org.a11y.atspi.Text";
 const EDITABLE: &str = "org.a11y.atspi.EditableText";
 const MANUAL: &str = "Kein eindeutiges, bearbeitbares Textfeld. Du kannst das Diktat kopieren.";
-const UNCERTAIN: &str = "Einfügen nicht bestätigt. Prüfe das Feld vor dem Kopieren.";
 const MAX_NODES: usize = 256;
 
 // AT-SPI StateType, represented by GetState as a pair of uint32 words.
@@ -245,7 +244,7 @@ pub(super) fn active_app() -> Option<Target> {
 
 #[derive(Debug, Eq, PartialEq)]
 pub struct Editor {
-    target: Target,
+    pub(crate) target: Target,
     node: Node,
     caret: (i32, i32),
 }
@@ -278,7 +277,12 @@ pub fn editor_at_stop() -> Option<Editor> {
     editor(&at, "").map(|(field, _)| field)
 }
 
-pub fn insert(text: &str, session: &str, expected: &Editor) -> Result<()> {
+pub fn insert(
+    text: &str,
+    session: &str,
+    expected: &Editor,
+    permitted: impl Fn() -> bool,
+) -> Result<()> {
     if text.trim().is_empty()
         || text.len() > 1024 * 1024
         || text.contains('\0')
@@ -314,6 +318,9 @@ pub fn insert(text: &str, session: &str, expected: &Editor) -> Result<()> {
     // Position is a Unicode character offset. AT-SPI specifies UTF-8 bytes for length.
     // Never retry a possibly executed method, even if the reply was lost.
     let args = (offset, text, text.len() as i32).to_variant();
+    if !permitted() {
+        return Err(MANUAL.into());
+    }
     if at.read::<bool>(&node, EDITABLE, "InsertText", Some(&args)) != Some(true)
         || at.integer(&node, "CharacterCount") != Some(after)
     {

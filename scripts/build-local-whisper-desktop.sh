@@ -4,7 +4,7 @@ set -euo pipefail
 unset CDPATH
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 umask 077
-stop() { printf 'Whisperless: %s\n' "$1" >&2; exit 1; }
+stop() { printf 'Spokello: %s\n' "$1" >&2; exit 1; }
 [[ $(uname -sm) == 'Darwin arm64' ]] || stop 'Dieser Cross-Build benötigt einen Mac mit Apple Silicon.'
 [[ $# == 2 ]] || stop 'Aufruf: ./scripts/build-local-whisper-desktop.sh linux|windows NEUER_AUSGABEORDNER'
 platform=$1

@@ -9,6 +9,7 @@ INPUTS = (
     "crates/*/Cargo.toml", "crates/*/src/**/*.rs", "crates/*/build.rs", "crates/*/src/**/*.sql",
     "updates/publisher.b64", "macOS/Bridge.h", "macOS/*/*.swift", "macOS/Resources/Info.plist",
     "macOS/Resources/Providers/*.svg", "macOS/Resources/Providers/LICENSE.txt",
+    "macOS/Resources/Localization/*.json", "macOS/Resources/*.lproj/InfoPlist.strings", "locales/errors/*.json",
     "scripts/build.sh", "scripts/mac-build-id.py", "scripts/build-local-whisper.sh",
     "scripts/icon.swift", "scripts/installer-copy.swift", "scripts/dependency-report.py",
 )

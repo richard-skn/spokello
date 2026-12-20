@@ -14,6 +14,14 @@ pub const MODES: [(&str, &str); 5] = [
     ("prompt", "KI-Prompt"),
     ("note", "Schnelle Notiz"),
 ];
+// Before the language picker, the desktop always spoke German. Only an actual
+// saved profile without this key inherits German. New profiles follow the OS.
+fn legacy_language() -> String {
+    "de".into()
+}
+fn is_legacy_language(code: &str) -> bool {
+    code == "de"
+}
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default, deny_unknown_fields)]
 pub struct Prefs {
@@ -23,8 +31,15 @@ pub struct Prefs {
     pub correction: bool,
     pub share_text: bool,
     pub live_delay: String,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub disable_live_recovery: bool,
     pub input: String,
     pub languages: Vec<String>,
+    #[serde(
+        default = "legacy_language",
+        skip_serializing_if = "is_legacy_language"
+    )]
+    pub ui_language: String,
     pub theme: String,
     pub style: String,
     pub advanced: bool,
@@ -37,6 +52,8 @@ pub struct Prefs {
     pub updates: bool,
     pub private_github: bool,
     pub detect_meetings: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub identify_meeting_site: bool,
     pub copy_dictations: bool,
     pub note_settings: TaskSettings,
     pub meeting_settings: TaskSettings,
@@ -53,7 +70,9 @@ impl Default for Prefs {
             share_text: false,
             input: String::new(),
             live_delay: "medium".into(),
+            disable_live_recovery: false,
             languages: vec!["de".into(), "en".into()],
+            ui_language: "system".into(),
             theme: "system".into(),
             style: "hold".into(),
             advanced: false,
@@ -66,6 +85,7 @@ impl Default for Prefs {
             updates: true,
             private_github: false,
             detect_meetings: false,
+            identify_meeting_site: false,
             copy_dictations: false,
             note_settings: TaskSettings::default(),
             meeting_settings: TaskSettings::default(),
@@ -129,6 +149,7 @@ pub fn provider(id: &str) -> &'static str {
         Some("elevenlabs") => "ElevenLabs",
         Some("groq") => "Groq",
         Some("mistral") => "Mistral",
+        Some("anthropic") => "Anthropic",
         Some("deepgram") => "Deepgram",
         Some("xai") => "xAI",
         _ => "OpenAI",
@@ -320,6 +341,7 @@ impl Prefs {
                 .as_deref()
                 .is_none_or(|id| BATCH_MODELS.contains(&id) && provider(id) == "OpenAI")
             && matches!(self.theme.as_str(), "system" | "dark" | "light")
+            && crate::i18n::supported(&self.ui_language)
             && matches!(self.style.as_str(), "hold" | "toggle" | "hybrid")
             && matches!(self.live_delay.as_str(), "low" | "medium" | "high")
             && self
@@ -332,7 +354,9 @@ impl Prefs {
     }
     fn load(dir: &Path) -> Result<Self> {
         let path = dir.join("desktop.json");
-        let unsafe_file = "Die Einstellungen lassen sich nicht sicher öffnen. Die Datei desktop.json bleibt erhalten.";
+        let unsafe_file = tr!(
+            "Die Einstellungen lassen sich nicht sicher öffnen. Die Datei desktop.json bleibt erhalten."
+        );
         let mut file = fs::OpenOptions::new();
         file.read(true);
         #[cfg(unix)]
@@ -384,9 +408,9 @@ impl Prefs {
             .ok_or_else(|| unsafe_file.into())
     }
     pub fn save(&self, dir: &Path) -> Result<()> {
-        let error = "Die Einstellungen konnten nicht gespeichert werden.";
+        let error = tr!("Die Einstellungen konnten nicht gespeichert werden.");
         if !self.valid() {
-            return Err("Prüfe Modell, Sprache und Tastenkürzel.".into());
+            return Err(tr!("Prüfe Modell, Sprache und Tastenkürzel.").into());
         }
         let bytes = serde_json::to_vec(self).map_err(|_| error)?;
         let temp = dir.join(format!(".settings-{}.tmp", gtk::glib::uuid_string_random()));
@@ -417,11 +441,11 @@ pub fn open() -> Result<(Engine, PathBuf, Prefs)> {
     let dir = gtk::glib::user_data_dir().join("whisperless");
     #[cfg(windows)]
     let dir = PathBuf::from(
-        std::env::var_os("LOCALAPPDATA").ok_or("Das lokale Benutzerverzeichnis fehlt.")?,
+        std::env::var_os("LOCALAPPDATA").ok_or(tr!("Das lokale Benutzerverzeichnis fehlt."))?,
     )
     .join("Whisperless");
     if !dir.is_absolute() || dir.is_symlink() {
-        return Err("Das Datenverzeichnis ist nicht sicher.".into());
+        return Err(tr!("Das Datenverzeichnis ist nicht sicher.").into());
     }
     let path = dir.join("library.sqlite3");
     #[cfg(target_os = "linux")]

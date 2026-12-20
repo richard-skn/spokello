@@ -24,7 +24,7 @@ def main():
     scope = ["--desktop-only"] if args.desktop_only else []
     subprocess.run([sys.executable, "-I", "-B", ROOT / "scripts/sign-updates.py",
                     args.packages, "--verify", *scope], check=True)
-    catalog = json.loads((args.packages / "Whisperless-Update-v1.json").read_bytes())
+    catalog = json.loads((args.packages / "Spokello-Update-v1.json").read_bytes())
     version = catalog["version"]
     guide = (ROOT / "docs/INSTALLATION.md").read_bytes()
     terms = (ROOT / "LICENSE").read_bytes()
@@ -56,13 +56,13 @@ def main():
         if system == "macOS":
             # Manual installers are outside the signed update catalog.
             for suffix in (".dmg", "-Installer.zip"):
-                name = f"Whisperless-{version}{suffix}"
+                name = f"Spokello-{version}{suffix}"
                 data = (args.packages / name).read_bytes()
                 if (args.packages / (name + ".sha256")).read_text() != f"{digest(data)}  {name}\n":
                     parser.error(f"Falsche Prüfsumme für {name}.")
                 files[name] = data
         files["SHA256SUMS"] = "".join(f"{digest(data)}  {name}\n" for name, data in files.items()).encode()
-        folder = f"Whisperless-{version}-{system}"
+        folder = f"Spokello-{version}-{system}"
         target = args.output / (folder + ".zip")
         with ZipFile(target, "x") as archive:
             for name, data in files.items():

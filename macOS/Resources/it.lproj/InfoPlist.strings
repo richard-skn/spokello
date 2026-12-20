@@ -1,0 +1,2 @@
+"NSMicrophoneUsageDescription" = "Spokello usa il microfono per verificare il livello audio, dettare e registrare le riunioni che avvii. Il riconoscimento vocale avviene sul Mac o tramite il fornitore che scegli.";
+"NSAudioCaptureUsageDescription" = "Spokello registra anche l’audio di un’app condivisa solo se la selezioni per una riunione.";

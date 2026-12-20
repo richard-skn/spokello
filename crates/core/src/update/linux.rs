@@ -86,9 +86,9 @@ impl Format {
         // GitHub may normalize punctuation. Keep the internal DEB/RPM version separate.
         let pkgver = self.version(v).replace('~', "-");
         match self {
-            Self::Arch => format!("whisperless-{pkgver}-x86_64.pkg.tar.zst"),
-            Self::Deb => format!("whisperless_{pkgver}_amd64.deb"),
-            Self::Rpm => format!("whisperless-{pkgver}.x86_64.rpm"),
+            Self::Arch => format!("spokello-{pkgver}-x86_64.pkg.tar.zst"),
+            Self::Deb => format!("spokello_{pkgver}_amd64.deb"),
+            Self::Rpm => format!("spokello-{pkgver}.x86_64.rpm"),
         }
     }
 

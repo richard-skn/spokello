@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Verify the Finder metadata of a read-only Whisperless disk image."""
+"""Verify the Finder metadata of a read-only Spokello disk image."""
 import argparse
 import plistlib
 import stat
@@ -10,12 +10,12 @@ from pathlib import Path
 
 def require(valid, field):
     if not valid:
-        raise SystemExit("Whisperless · Ungültiges Installationsabbild: " + field)
+        raise SystemExit("Spokello · Ungültiges Installationsabbild: " + field)
 
 
 def verify(volume, classic):
     info = plistlib.loads(subprocess.check_output(["/usr/sbin/diskutil", "info", "-plist", volume]))
-    require(info.get("VolumeName") == "Whisperless Setup" and info.get("WritableVolume") is False, "Volume")
+    require(info.get("VolumeName") == "Spokello Setup" and info.get("WritableVolume") is False, "Volume")
     background = volume / ".background.tiff"
     store = volume / ".DS_Store"
     require(stat.S_ISREG(background.lstat().st_mode) and stat.S_ISREG(store.lstat().st_mode), "Dateityp")
@@ -25,7 +25,7 @@ def verify(volume, classic):
     require([row.strip() for row in dimensions[-2:]] == ["pixelWidth: 1280", "pixelHeight: 988"], "Hintergrund")
 
     # The writer in dmg-art.swift uses one directory block and one leaf.
-    positions = {"Applications": 474, "Whisperless.app": 151} if classic else {"Whisperless installieren.app": 320}
+    positions = {"Applications": 474, "Spokello.app": 151} if classic else {"Spokello installieren.app": 320}
     count = len(positions) + 4
     require(store.stat().st_size == 16388, "Dateigröße")
     data = store.read_bytes()
@@ -74,4 +74,4 @@ if __name__ == "__main__":
     try:
         verify(args.volume, args.classic)
     except (OSError, ValueError, AttributeError, subprocess.CalledProcessError, plistlib.InvalidFileException):
-        raise SystemExit("Whisperless · Die Finder-Metadaten sind nicht lesbar.") from None
+        raise SystemExit("Spokello · Die Finder-Metadaten sind nicht lesbar.") from None

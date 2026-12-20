@@ -1,21 +1,25 @@
-[Whisperless](../README.md) · [Download](https://github.com/richard-skn/whisperless/releases/tag/v0.1.0-alpha.9) · [Release notes](../CHANGELOG.md)
+[Spokello](../README.md) · [Download](https://github.com/richard-skn/spokello/releases/tag/v0.1.0) · [Release notes](../CHANGELOG.md)
 
-# Whisperless documentation
+# Spokello documentation
 
 **[Get started](GETTING-STARTED.md)** to install the app, choose a model and dictate your first message. **[Watch the Mac walkthrough](FILM.md)** to see how to turn that message into a note and assign your own keys.
 
 Die deutschsprachigen Anleitungen findest du jeweils rechts.
 
-## Use Whisperless
+## Use Spokello
 
 | English | Deutsch |
 | --- | --- |
 | [Download, verify and install](en/INSTALLATION.md) | [Herunterladen, prüfen und installieren](INSTALLATION.md) |
 | [Install from GitHub with the command line](en/GITHUB-INSTALLATION.md) | [Über die Kommandozeile installieren](GITHUB-INSTALLATION.md) |
 | [Dictation, history, notes and shortcuts](en/OBERFLAECHE.md) | [Diktieren, Verlauf, Notizen und Tastenkürzel](OBERFLAECHE.md) |
+| [Text insertion, recovery, diagnostics and MCP](en/UEBERGABE.md) | [Einfügen, Wiederherstellen, Fehlerberichte und MCP](UEBERGABE.md) |
+| [Dictionary, project lists and MCP](en/WOERTERBUCH.md) | [Wörterbuch, Projektlisten und MCP](WOERTERBUCH.md) |
 | [Record and review meetings](en/MEETINGS.md) | [Meetings aufnehmen und auswerten](MEETINGS.md) |
 | [Mac permissions and text insertion](en/MAC-SYSTEM.md) | [Mac-Berechtigungen und Text einfügen](MAC-SYSTEM.md) |
 | [Update an installed copy](en/UPDATES.md) | [Installierte App aktualisieren](UPDATES.md) |
+
+Weitere Anleitungen erklären die [Übergabe pro App](UEBERGABESTATUS.md), den [Tipptest](TIPPTEST.md), die [erste Meetingprobe](MEETINGTEST.md), die [Anrufdiagnose](ANRUFDIAGNOSE.md) und [Terminvorschläge aus Meetings](VEREINBARUNGEN.md).
 
 ## Decide where processing happens
 
@@ -39,7 +43,7 @@ Die deutschsprachigen Anleitungen findest du jeweils rechts.
 
 ## Understand the code
 
-Start with [Inside Whisperless](INSIDE.md) for the desktop architecture, data flow and build entry points.
+Start with [Inside Spokello](INSIDE.md) for the desktop architecture, data flow and build entry points.
 
 | English | Deutsch |
 | --- | --- |

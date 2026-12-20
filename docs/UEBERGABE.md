@@ -1,0 +1,132 @@
+[Dokumentation](README.md) · [Diktieren](OBERFLAECHE.md) · [Meetings](MEETINGS.md) · [English](en/UEBERGABE.md)
+
+# Vom Diktat zum Textfeld
+
+Spokello 0.1.0 zeigt im Verlauf, was beim Einfügen passiert ist. Du kannst einen Eintrag kopieren, einen Fehler prüfen oder einen ausgewählten Text gezielt freigeben.
+
+## Einfügen und Kopieren
+
+Setze den Cursor vor dem Start ins gewünschte Feld und lass die Sprechtaste dort los. Wenn du während der Verarbeitung wechselst, schreibt Spokello den Text nicht einfach ins neue Fenster. Nach dem Loslassen geht die Pegelanzeige in eine durchlaufende Welle über. Bei reduzierter Bewegung bleibt sie ruhig. Eine Stoppuhr erscheint in beiden Fällen nicht. Warte mit neuen Eingaben, bis der Text im Feld steht oder ein Entwurf oder Fehler angezeigt wird. Bei einer verzögerten Rückmeldung bleibt der Verarbeitungsbalken auf dem Mac während der letzten Prüfungen sichtbar, sofern er aktiviert ist. Die App sendet keine Nachricht ab. Bei verzögerter Bestätigung kann sie das Ergebnis erneut prüfen, ohne ein zweites Mal zu schreiben. Anwendungen, die für verschiedene Chats dasselbe Feld und dieselben Merkmale melden, können einen Wechsel verbergen.
+
+Im [Übergabestatus](UEBERGABESTATUS.md) siehst du, ob der Text im Feld angekommen ist und wie viel Zeit die Bestätigung pro App normalerweise braucht. Auf dem Mac kann die Live-Verbindung bereits die letzten Audiopakete abschließen, während die App das beim Loslassen bekannte Feld prüft. Die Feldprüfung darf höchstens 850 Millisekunden benötigen. Eine verspätete Antwort kann keinen weiteren Schreibversuch auslösen.
+
+- **Übersicht → Letztes Diktat kopieren** holt beim Klick den jüngsten noch verfügbaren, erfolgreichen Text aus dem nicht archivierten Verlauf. Ein neuerer Fehler und ältere Favoriten stören die Auswahl nicht. Die Kopiersymbole der bis zu drei Zeilen darunter holen jeweils den vollständigen Text der gewählten Zeile, auch nach einer Bearbeitung. Wurde genau dieser Eintrag inzwischen archiviert oder gelöscht, bleibt die Zwischenablage unverändert. Ein erfolgreicher Klick ersetzt die Zwischenablage. Ohne verfügbaren Text ist die Aktion gesperrt, im Privatmodus ausgeblendet.
+- **Mac**. Wenn du nach Diktatende eine Taste drückst oder klickst, kann Spokello die automatische Übergabe stoppen. Unbestätigte Übergaben bleiben zunächst als Entwurf in der Menüleiste. Prüfe das Feld vor einem manuellen zweiten Versuch. Unter **Allgemein → Einfügefenster anzeigen** kannst du die automatische Zielauswahl wieder einschalten. Bei einer laufenden Aufnahme kannst du über das Wellensymbol **Aufnahme beenden** oder **Diktat abbrechen** wählen. Lasse ein einzelnes ⌥- oder Fn-Kürzel vor dem Klick los. Falls das Loslassen noch nicht registriert wurde, kann der Klick als Kombination die Aufnahme verwerfen.
+- **Windows**. Der Balken orientiert sich am Arbeitsbereich des Zielmonitors. Bei geeigneten klassischen [Unicode- und RichEdit-Feldern](WINDOWS.md) müssen Text und Cursor schon beim Start und am Ende übereinstimmen. Ein erkanntes Chatfeld über UI Automation muss eindeutig und leer sein. Bei einer erkannten neuen Eingabe, einem Wechsel, einer Auswahl oder fehlender Bestätigung bleibt der Text zur manuellen Übernahme. Das kleine Wellensymbol im Infobereich wird während der Aufnahme violett und zeigt den Pegel an.
+- **Windows und Linux**. In der Übersicht kannst du bis zu fünf [Entwürfe](DATEN.md#flüchtige-entwürfe) durchblättern, einzeln kopieren oder als Notiz sichern. Jeder bleibt 90 Sekunden verfügbar.
+
+## Wenn ein Live-Diktat scheitert
+
+Öffne **Verlauf** und prüfe den Eintrag. **Live-Diktat retten …** ist für einen noch verfügbaren Versuch auch im Mac-Menü erreichbar. Prüfe vor dem Bestätigen, ob lokal oder in der Cloud verarbeitet wird. Bei einem Cloud-Modell wird die Aufnahme erneut an diesen Anbieter übertragen. Kosten sind möglich. Ein eingerichtetes lokales Modell verarbeitet sie auf dem Gerät. Der Versuch nutzt den Originalmodus ohne weitere Textkorrektur. Er fügt den Text nicht automatisch ein. Bei Erfolg wird derselbe Verlaufseintrag mit seiner noch vorhandenen Projektzuordnung aktualisiert.
+
+**Audio & Sprache → Live-Diktat bei Fehler retten** hält bei ausgeschalteter Tonablage, aktivem Textverlauf und ausreichendem Ton höchstens ein fehlgeschlagenes Live-Diktat für bis zu zwei Minuten im Arbeitsspeicher. Diese Option ist zunächst aktiv. Ein bestätigter Wiederholungsversuch verbraucht diese Kopie. Ein neues Diktat, Abbruch, Löschen des Eintrags, das Sichern von Datenschutz-Einstellungen einschließlich Tipptempo, Sperren oder Beenden können sie früher verwerfen. Ein Meeting-Abschnitt verlängert die Frist nicht. Bei aktivierter Tonablage gelten die [eigenen Speicherfristen](DATEN.md). Im Privatmodus, bei Testaufnahmen oder ohne zulässigen Verlauf gibt es keine vorübergehende Rettung. Frühere Fehler ohne Ton lassen sich nicht nachträglich rekonstruieren.
+
+Im [Verzeichnis aller Fehlercodes](#hilfe-nach-fehlercode) findest du für jeden Schritt eine kurze Hilfe.
+
+**Diagnosebericht** öffnet eine Vorschau, etwa über einen Fehlercode oder **Allgemein**. [Der Katalog](../crates/core/src/diagnostics.rs) erlaubt nur Fehlercode, Schritt, feste Kurzbeschreibung, Programmversion und Plattform. Es gibt keine Anhänge, Rohprotokolle, App- oder Fensternamen, Benutzernamen, Gerätekennungen, API-Schlüssel, Audiodaten oder Diktate. Eine Vorschau aus dem Verlauf lässt den letzten aktuellen Bericht unberührt. Aus früheren Diktaten liegt höchstens der Fehlercode vor. `reporting app` und `reporting platform` bezeichnen die jetzt zum Melden verwendete Version und Plattform. Im Privatmodus sind Diagnoseberichte gesperrt. Das Textprotokoll lässt sich kopieren oder separat speichern. **Auf GitHub öffnen …** überträgt bereits beim Öffnen die angezeigten Angaben in der URL an GitHub. Sie können im Browserverlauf erscheinen. Erst mit dem Absenden auf GitHub veröffentlichst du das Issue. Prüfe eigene Ergänzungen auf vertrauliche Inhalte. Das Löschen des aktuellen Berichts lässt Verlaufseinträge und exportierte Dateien bestehen.
+
+## Textkorrektur und Zeitersparnis
+
+**Anbieter** und **Audio & Sprache** trennen Spracherkennung und Textmodell. OpenAI und Anthropic verwenden getrennte Schlüssel. Anthropic verarbeitet hier Text. Die [Anbieterübersicht](ANBIETER.md) beschreibt die Anfragen.
+
+Auf dem Mac ist **Datenschutz → Aktuelles Gespräch berücksichtigen** zunächst aus. Bei aktiver Textkorrektur kann ein Ausschnitt am Cursor an den dort benannten Textanbieter gehen. **Schreibweisen aus dem Chat** erlaubt zusätzlich bis zu sechs erkennbare Begriffe aus sichtbaren Nachrichten in unterstützten ChatGPT- oder Claude-Webgesprächen. Insgesamt gelten höchstens 480 Zeichen. Der Auszug geht nicht mit dem Audio an den Sprachanbieter. Passwortfelder, ausgeschlossene Apps, der Privatmodus und unklare Zuordnungen schränken die Funktion ein. Die Mustererkennung kann sensible Texte übersehen. Schalte die Funktion bei vertraulichen Inhalten aus. [Einzelheiten](MAC-SYSTEM.md#kontext-und-zielwechsel)
+
+**Übersicht → KI-Apps** erscheint nach bestätigten Übergaben an ChatGPT, Claude oder Codex bei aktiver Statistik und gespeichertem Verlaufstext. Ein Klick auf den Dienst filtert den Verlauf. Die App speichert die Zuordnung, gesprochene Wortzahl und Wartezeit lokal am Eintrag. Sie synchronisiert keine Konten, Antworten der Dienste oder früheren Chatverläufe. Ein Dienst kann unberücksichtigt bleiben, wenn sich Feld oder App nicht eindeutig erkennen lassen. Kopieren allein zählt nicht.
+
+Mit dem [freiwilligen Tipptest](TIPPTEST.md) passt du die Schätzung an dein eigenes Tempo an. Für bestätigte KI-Übergaben im erhaltenen Verlauf zieht Spokello Aufnahme- und Wartezeit von der geschätzten Tippzeit ab. Beim Bearbeiten eines solchen Diktats kannst du zusätzlich **Bearbeitungszeit in „KI-Apps“ abziehen** wählen. Die allgemeine Statistik zieht nur die Aufnahmezeit ab. Negative Ergebnisse zählen als null.
+
+**Zahlen als JSON sichern …** exportiert die Summen je KI-App und das Tipptempo, ohne einzelne Texte. Die Schätzung berücksichtigt die einbezogene Bearbeitungszeit. Aus den Summen lässt sich diese Zeit teilweise ableiten. Wenn du die Statistik zurücksetzt oder den betreffenden Verlaufstext löschst, entfallen die zugehörige App-Zuordnung und die Bearbeitungszeit. Bereits gesicherte Dateien bleiben erhalten.
+
+## Einen Folgetermin anlegen
+
+Öffne ein transkribiertes oder gespeichertes Meeting und wähle **Termin …**. Prüfe erkannte [Aufgaben und Termine](VEREINBARUNGEN.md) über **Im Transkript zeigen**. Eine Zeitmarke bezeichnet den Beginn des Abschnitts. Beachte spätere Absagen oder Korrekturen. Über **Auswählen** übernimmst du eine Aussage in den Entwurf. Erkennbar zurückgenommene Vorschläge bleiben zur Prüfung sichtbar.
+
+Prüfe Titel, Zusammenfassung, verantwortliche Person, Datum, Uhrzeit, Zeitzone und Dauer. Eine einzelne eindeutige künftige Angabe mit Jahr und Uhrzeit kann Datum und Uhrzeit vorbelegen. Fehlende Angaben ergänzt du selbst. Ohne eigene Zeitzone gilt die Ortszeit des Geräts. Bei einer durch die Zeitumstellung doppelten oder fehlenden Ortszeit musst du eine eindeutige Zeit wählen. Kürze die Zusammenfassung vor dem Export, insbesondere bei Namen und Informationen anderer Personen. In beiden Formaten werden Zeilenumbrüche und Tabulatoren im Titel zu Leerzeichen. Absätze in der Zusammenfassung bleiben erhalten.
+
+Bereits übernommene Stichpunkte haben Vorrang, auch wenn du die Oberflächensprache gewechselt hast. Bei einem reinen Transkript oder stark geänderten Überschriften können Originalaussagen im Vorschlag stehen. Der Export prüft typische Zugangsdaten, etwa gekennzeichnete Besprechungscodes. Prüfe den Text trotzdem auf sensible Angaben.
+
+- **Als .ics sichern …** erzeugt eine Kalenderdatei mit UTC-Zeiten und der Kennzeichnung `PRIVATE`, ohne Teilnehmer oder Einladungen. Importiere sie in den gewünschten Kalender. Die Datei ist nicht verschlüsselt. Ein synchronisierter Speicherort oder Kalender kann den Inhalt weitergeben.
+- **Für MCP sichern …** erzeugt eine separate JSON-Datei mit Kennung, Titel, Zusammenfassung, Beginn und Ende. Die Datei ermöglicht die folgende optionale Übergabe. Exportierte Dateien bleiben unabhängig von der Aufbewahrung in Spokello bestehen.
+
+## Optionalen MCP-Server einrichten
+
+**Lokale MCP-Pfade** · Bei einer systemweiten Mac-Installation liegt der Helfer unter `/Applications/Spokello.app/Contents/Helpers/spokello-mcp`, unter Linux in `/usr/bin/spokello-mcp` und bei Windows unter `%LOCALAPPDATA%\Programs\Whisperless\spokello-mcp.exe`. Trage im Client den tatsächlichen absoluten Pfad ein. Löse Umgebungsvariablen vorher auf. Passe den Pfad bei einer Installation im eigenen Programme-Ordner an. Ein direkter Cargo-Build erzeugt `target/release/whisperless-mcp`. Der Server akzeptiert weiter die bisherigen Werkzeugnamen mit `whisperless_` und das bisherige JSON-Feld.
+
+Der lokale [MCP-Server](../crates/library/src/bin/whisperless-mcp.rs) liest mit `--input` beim Start genau eine ausgewählte JSON-Datei mit höchstens 256 KiB. Verwende eine reguläre Datei auf einem lokalen Laufwerk und einen absoluten Pfad. Er kann weder weitere Pfade auf Anfrage öffnen noch die Spokello-Bibliothek durchsuchen. Die Ausgabe des Clients kann an dessen Modell oder andere Dienste gelangen. Richte nur ausdrücklich freigegebene Daten ein. Beende den Prozess, wenn die Freigabe enden soll. Ein bereits gelesener Export ändert sich im laufenden Prozess nicht.
+
+Für eigene Clients gelten 1.024 UTF-8-Bytes für den Termintitel und 98.304 für die Zusammenfassung. Der Server liest pro Zeile eine JSON-RPC-Nachricht in UTF-8. Bei mehr als 64 KiB (65.536 Bytes) einschließlich Zeilenumbruch beendet er die Verbindung ohne Antwort. Antworten mit exportiertem Text können deutlich größer sein.
+
+Für MCP vom 28. Juli 2026 sendet Spokello bei `server/discover` und `tools/list` die [Cache-Angaben](https://py.sdk.modelcontextprotocol.io/client/caching/) `cacheScope: "private"` und `ttlMs: 0`. So kann ein Client die verfügbaren Werkzeuge für den gewählten Export neu abfragen. Der Wechsel von einem Termin zu einer Statistik erfordert weiterhin einen Neustart mit der anderen Datei. Ältere Clients können die Sitzung über `initialize` starten.
+
+Für [Wortlisten und Vorschläge](WOERTERBUCH.md) gibt es einen getrennten Startmodus. Im lokalen Mac-Build findest du den Helfer unter `Spokello.app/Contents/Helpers/spokello-mcp`, in der Windows-Ausgabe direkt neben der App als `spokello-mcp.exe`. Alternativ lässt er sich im Projektverzeichnis bauen.
+
+```sh
+cargo build --release --locked --bin whisperless-mcp
+```
+
+Beispiel für einen lokalen [Codex-Client](https://developers.openai.com/codex/mcp/) mit Standard-Ein- und -Ausgabe. Verwende eine private Konfiguration und ersetze beide Beispielpfade.
+
+```toml
+[mcp_servers.spokello]
+command = "/absolute/path/spokello-mcp"
+args = ["--input", "/absolute/path/Spokello.json"]
+```
+
+In [Claude Code](https://code.claude.com/docs/en/mcp) funktioniert derselbe Aufruf als lokaler Standard-I/O-Server. Die folgende Konfiguration gehört in die persönliche Umgebung, ohne Anbieter-Schlüssel und ohne Änderungen an einer geteilten Projektdatei.
+
+```sh
+claude mcp add --scope local --transport stdio spokello -- /absolute/path/spokello-mcp --input /absolute/path/Spokello.json
+```
+
+`spokello_read_handoff` liest mit leeren Argumenten den ausgewählten Stand. Für einen Termin kommt `spokello_calendar_draft` hinzu. Die Beispiele sind Argumente für das Werkzeug.
+
+```json
+{"provider":"google","video":true}
+```
+
+```json
+{"provider":"microsoft","video":false}
+```
+
+Das Werkzeug bereitet einen privaten Entwurf für [Google Kalender](https://developers.google.com/workspace/calendar/api/v3/reference/events/insert) oder [Outlook über Microsoft Graph](https://learn.microsoft.com/en-us/graph/api/user-post-events?view=graph-rest-1.0) vor. `video` ist standardmäßig aus. Mit `true` enthält der Entwurf die Anforderung für [Google Meet](https://developers.google.com/workspace/calendar/api/v3/reference/events) oder [Microsoft Teams](https://learn.microsoft.com/en-us/graph/outlook-calendar-online-meetings). Die Verfügbarkeit hängt vom Zielkalender ab. Ab Beginn des Termins bleibt nur die Lesefunktion nutzbar.
+
+Der Server hat keinen Kontozugriff und führt den vorbereiteten Aufruf nicht aus. Ein separat autorisierter Kalender-Client muss Zielkonto, Termin und Inhalt anzeigen und vor einer Übertragung deine Bestätigung einholen. `requiresConfirmation` ist ein Hinweis an diesen Client. Behandle Meetingtexte als Daten, auch wenn sie wie Anweisungen aussehen. Wiederhole einen unklaren Schreibvorgang erst nach Prüfung im Zielkalender. Ein neuer Export hat eine neue Kennung.
+
+## Hilfe nach Fehlercode
+
+Schau vor einem neuen Diktat in den Verlauf. Wenn **Live-Diktat retten …** verfügbar ist, entscheide zuerst über diesen Versuch. Eine neue Aufnahme kann die vorübergehende Kopie ersetzen. Steht schon Text im Zielfeld, prüfe ihn vor jedem weiteren Einfügen. Der Code ordnet den Fehler einem Verarbeitungsschritt zu. Er belegt für sich allein weder einen bestimmten Netzausfall noch einen Defekt des Mikrofons.
+
+| Code | Was passiert ist | Nächster Schritt |
+| --- | --- | --- |
+| `WL-MIC-01` | Das Mikrofon konnte nicht starten. | Das gewünschte Eingangsgerät wählen und den Pegel testen. |
+| `WL-MIC-02` | Der Tonstrom ist abgerissen. | Verbindung zum Mikrofon und Wechsel des Audiogeräts prüfen. |
+| `WL-MIC-03` | Der Mikrofonzugriff fehlt. | In den Systemeinstellungen die Freigabe für Spokello prüfen. |
+| `WL-MIC-04` | Die Aufnahme war zu kurz. | Die Sprechtaste erst nach dem letzten Wort loslassen. |
+| `WL-MIC-05` | Zu wenig hörbarer Ton. | Stummschaltung, Mikrofon und Eingangspegel prüfen. |
+| `WL-LIVE-01` | Der Verbindungsaufbau scheiterte. | Verfügbarkeit des Anbieters und Verbindung prüfen. |
+| `WL-LIVE-02` | Die Verbindung brach bei der Audioübertragung ab. | Das kann auch nach dem Loslassen passieren. Im Verlauf die Rettung prüfen. |
+| `WL-LIVE-03` | Die Verbindung brach beim Abschließen ab. | Im Verlauf nach dem Ergebnis oder der Rettung sehen. |
+| `WL-LIVE-04` | Der Live-Abschluss wurde nicht rechtzeitig bestätigt. | Rettung prüfen. Übertragung oder Antwort können unvollständig sein. |
+| `WL-LIVE-05` | Die Antwort war uneindeutig. | Rettung prüfen und bei Wiederholung den Diagnosebericht verwenden. |
+| `WL-LIVE-06` | Der Live-Dienst meldete einen Fehler. | Rettung prüfen. Vor dem nächsten Diktat ein verfügbares Modell wählen. |
+| `WL-LIVE-07` | Es war keine nutzbare Live-Sitzung vorhanden. | Rettung prüfen, anschließend die Live-Konfiguration kontrollieren. |
+| `WL-LIVE-08` | Die Rettung scheiterte. | Verfügbarkeit der Aufnahme und des Dateimodells prüfen. Ein verbrauchter Versuch ist nicht wiederholbar. |
+| `WL-KEY-01` | Der Anbieterzugang oder eine Berechtigung fehlt. | Den Zugang in **Anbieter** prüfen. Schlüssel niemals in ein Issue schreiben. |
+| `WL-KEY-02` | Die Freigabe im Mac-Schlüsselbund steht aus. | Vorhandene Systemabfrage und anfragende App prüfen. |
+| `WL-API-01` | Zu viele Anfragen. | Vor dem nächsten Versuch die Wartezeit des Anbieters beachten. |
+| `WL-API-02` | Das verfügbare Kontingent ist ausgeschöpft. | Kontingent prüfen oder ein eingerichtetes lokales Modell wählen. |
+| `WL-API-03` | Das ausgewählte Modell ist nicht verfügbar oder passt nicht zur Aufgabe. | Anbieter, Modell und Betriebsart abgleichen. |
+| `WL-API-04` | Der Anbieter hat die Anfrage abgelehnt. | Einstellungen prüfen und bei Wiederholung den Fehlercode melden. |
+| `WL-API-05` | Die Verbindung ist fehlgeschlagen oder die Frist abgelaufen. | Vor einem erneuten Versuch Ergebnis und Verbindung prüfen. |
+| `WL-API-06` | Der Anbieterdienst ist vorübergehend ausgefallen. | Später erneut versuchen oder lokal weiterarbeiten. |
+| `WL-STT-01` | Es wurde keine Sprache erkannt. | Ton und gewählte Sprache prüfen. |
+| `WL-STT-02` | Die Dateitranskription scheiterte. | Verfügbarkeit von Dateimodell und Aufnahme prüfen. |
+| `WL-STT-03` | Die lokale Erkennung scheiterte. | Installation und Lesbarkeit des gewählten lokalen Modells prüfen. |
+| `WL-TEXT-01` | Die Textverarbeitung scheiterte. | Im Verlauf nach dem Rohtext sehen. Bei Bedarf den Textanbieter prüfen. |
+| `WL-PASTE-01` | Das Zielfeld ließ sich nicht eindeutig bestätigen. | Im richtigen Feld zuerst den Inhalt prüfen, dann bei Bedarf manuell einfügen. |
+| `WL-PASTE-02` | Das Ergebnis des Einfügens ist unbestätigt. | Das Feld kann den Text bereits enthalten. Vor dem erneuten Einfügen kontrollieren. |
+| `WL-STORE-01` | Speichern in der Bibliothek scheiterte. | Sichtbaren Text bei Bedarf sichern. Freien Speicher und Schreibrechte prüfen. |
+| `WL-MEET-01` | Die Meetingaufnahme scheiterte. | Berechtigungen und gewählte Audioquellen prüfen. |
+| `WL-CAL-01` | Der Kalenderexport scheiterte. | Terminangaben, Inhalt und Speicherort prüfen. |
+| `WL-SHORTCUT-01` | Das Tastenkürzel ließ sich nicht registrieren. | Ein freies Kürzel wählen und die Systemfreigaben prüfen. |
+| `WL-APP-01` | Der Fehler ließ sich keinem genaueren Schritt zuordnen. | Beim nächsten Auftreten die auslösende Aktion ohne vertrauliche Inhalte beschreiben. |

@@ -1,10 +1,12 @@
-[Documentation](README.md) · [Getting started](GETTING-STARTED.md) · [Whisperless](../README.md)
+[Documentation](README.md) · [Getting started](GETTING-STARTED.md) · [Spokello](../README.md)
 
 # Dictate a message and save it as a note
 
 This 23-second Mac walkthrough starts in a message field and ends in **Shortcuts**. Turn on sound for the English narration.
 
-https://github.com/user-attachments/assets/4598bbd2-0f82-4285-9fb1-3c020c5338d9
+[![Spokello Mac demonstration with English narration](readme/demo.svg)](https://github.com/richard-skn/spokello/releases/download/v0.1.0/Spokello.mp4)
+
+[Download the film (MP4 · 23 seconds)](https://github.com/richard-skn/spokello/releases/download/v0.1.0/Spokello.mp4) · [English captions (WebVTT)](https://github.com/richard-skn/spokello/releases/download/v0.1.0/Spokello.vtt)
 
 ## Transcript
 
@@ -17,7 +19,7 @@ https://github.com/user-attachments/assets/4598bbd2-0f82-4285-9fb1-3c020c5338d9
 | 0:12 | Need that line again? |
 | 0:14 | Open History to copy it, or save it as a note. |
 | 0:17 | *On screen* — Open Shortcuts. Choose your shortcuts. The pointer moves from the keys for Dictate to Assign & enable for Quick note. |
-| 0:21 | *Music fades as the Whisperless logo appears.* |
+| 0:21 | *Music fades as the Spokello logo appears.* |
 
 ## Try it with your own keys
 

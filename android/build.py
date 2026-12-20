@@ -51,7 +51,7 @@ def build(work, store, password):
                         re.MULTILINE).group(1)
     code = plistlib.loads((ROOT / "macOS/Resources/Info.plist").read_bytes())["CFBundleVersion"]
     suffix = ".apk" if store else "-debug.apk"
-    name = f"Whisperless-{version}{suffix}"
+    name = f"Spokello-{version}{suffix}"
     dist = ROOT / "dist" if store else TARGET
     if not store:
         store = work / "temporary.p12"
@@ -59,7 +59,7 @@ def build(work, store, password):
         password.write_text(secrets.token_hex(32) + "\n")
         run("keytool", "-genkeypair", "-alias", "temporary", "-storetype", "PKCS12", "-keystore",
             store, "-storepass:file", password, "-keyalg", "RSA", "-keysize", "3072",
-            "-validity", "90", "-dname", "CN=Whisperless Temporary Debug", "-noprompt")
+            "-validity", "90", "-dname", "CN=Spokello Temporary Debug", "-noprompt")
 
     resources = work / "resources.zip"
     base = work / "base.apk"

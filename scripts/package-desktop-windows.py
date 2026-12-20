@@ -1,6 +1,8 @@
 #!/usr/bin/python3 -I
 """Package the native x86_64 GTK application with its MSYS2 UCRT64 runtime."""
 import argparse
+import gettext
+import io
 import os
 from pathlib import Path
 import plistlib
@@ -18,6 +20,8 @@ read_input = DESKTOP["read_input"]
 ARCHIVE = DESKTOP["ARCH"]
 TRIPLE = "x86_64-pc-windows-gnu"
 EXE = "whisperless-gtk.exe"
+MCP = "spokello-mcp.exe"
+LEGACY_MCP = "whisperless-mcp.exe"
 HELPER = "whisper-cli.exe"
 PACKAGING = ROOT / "linux/packaging/windows"
 # Only OS imports are exempt. Never take system DLLs from a build directory.
@@ -25,7 +29,7 @@ SYSTEM = set("""
 advapi32.dll bcrypt.dll bcryptprimitives.dll cfgmgr32.dll combase.dll comctl32.dll comdlg32.dll
 crypt32.dll d3d11.dll d3d12.dll dcomp.dll dnsapi.dll dwmapi.dll dwrite.dll dxgi.dll
 gdi32.dll gdiplus.dll hid.dll imm32.dll iphlpapi.dll kernel32.dll msimg32.dll msvcrt.dll
-ncrypt.dll ntdll.dll ole32.dll oleaut32.dll opengl32.dll rpcrt4.dll secur32.dll setupapi.dll
+ncrypt.dll ntdll.dll ole32.dll oleaut32.dll opengl32.dll propsys.dll rpcrt4.dll secur32.dll setupapi.dll
 shcore.dll shell32.dll shlwapi.dll ucrtbase.dll user32.dll userenv.dll usp10.dll winhttp.dll
 winmm.dll winspool.drv ws2_32.dll wtsapi32.dll
 """.split())
@@ -83,12 +87,20 @@ def local_whisper(folder):
     return files
 
 
-def binaries(exe, runtime, version):
+def binaries(exe, runtime, version, mcp=None):
     files = {EXE: read_input(exe)}
     needed = imports(exe, files[EXE])
-    expected = rb"Whisperless/" + re.escape(version.encode()) + rb"(?![0-9.-])"
+    expected = rb"Spokello/" + re.escape(version.encode()) + rb"(?![0-9.+-])"
     if "libgtk-4-1.dll" not in needed or not re.search(expected, files[EXE]):
         raise SystemExit("Falsche Programmversion oder GTK fehlt.")
+    if mcp:
+        files[MCP] = read_input(mcp)
+        extra = imports(mcp, files[MCP], console=True) - SYSTEM
+        if (b"spokello-mcp " + version.encode() + b"\n" not in files[MCP]
+                or b"spokello_dictionary_propose" not in files[MCP]):
+            raise SystemExit("Falscher MCP-Helfer oder andere Version.")
+        files[LEGACY_MCP] = files[MCP]  # Existing local client configurations.
+        needed.update(n for n in extra if not n.startswith("api-ms-win-"))
     installed = {p.name.lower(): p for p in (runtime / "bin").glob("*.dll")}
     while needed:
         name = needed.pop()
@@ -99,6 +111,17 @@ def binaries(exe, runtime, version):
         files[name] = read_input(installed[name])
         needed.update(imports(installed[name], files[name]))
     return files
+
+
+def product_details(data, version, build):
+    # Reject a cross-build that skipped windres. String values follow each
+    # UTF-16 key at the next DWORD boundary in the VERSIONINFO resource.
+    for key, text in (("ProductName", "Spokello"), ("FileDescription", "Spokello"),
+                      ("FileVersion", f"{version.split('-')[0]}.{build}"), ("ProductVersion", version)):
+        label = (key + "\0").encode("utf-16le")
+        value = (text + "\0").encode("utf-16le")
+        if not any(label + pad + value in data for pad in (b"", b"\0\0")):
+            raise SystemExit(f"Fehlende oder falsche Windows-Dateieigenschaft {key}. WINDRES prüfen.")
 
 
 def notices(path, runtime, tmp):
@@ -112,6 +135,7 @@ def notices(path, runtime, tmp):
     body = bytearray(data)
     body.extend(b"\n\n" + read_input(ROOT / "macOS/Resources/Providers/LICENSE.txt"))
     body.extend(b"\n\nGTK for Windows - MSYS2 UCRT64\nhttps://packages.msys2.org/\n"
+                b"Toolkit translations: GTK, GLib and GdkPixbuf (see gtk4, glib2 and gdk-pixbuf2 below)\n"
                 b"Adwaita icons: GNOME Project https://www.gnome.org/\n"
                 b"GStreamer, gst-plugins-base, gst-plugins-bad-libs: LGPL-2.1-or-later\n"
                 b"https://gstreamer.freedesktop.org/ (see glib2/COPYING for LGPL 2.1)\n")
@@ -137,11 +161,12 @@ def notices(path, runtime, tmp):
 
 def icons(tmp):
     # ICO supports PNG frames. Reuse the same mark as the desktop, including its alpha channel.
-    svg = ROOT / "linux/icons/whisperless.svg"
     sizes = (16, 24, 32, 48, 64, 128, 256)
+    files = {}
     index = bytearray(struct.pack("<HHH", 0, 1, len(sizes)))
     images = bytearray()
     for size in sizes:
+        svg = ROOT / "linux/icons" / ("spokello-mini.svg" if size <= 32 else "whisperless.svg")
         png = tmp / f"{size}.png"
         if sys.platform == "darwin":
             command = ["sips", "-s", "format", "png", svg, "-Z", str(size), "--out", png]
@@ -154,8 +179,48 @@ def icons(tmp):
         index.extend(struct.pack("<BBBBHHII", size % 256, size % 256, 0, 0, 1, 32, len(data),
                                  6 + 16 * len(sizes) + len(images)))
         images.extend(data)
-    return {"Whisperless.ico": bytes(index + images),
-            "share/icons/hicolor/256x256/apps/app.whisperless.Desktop.png": data}
+        if size <= 32 or size == 256:
+            files[f"share/icons/hicolor/{size}x{size}/apps/app.whisperless.Desktop.png"] = data
+    files["Spokello.ico"] = bytes(index + images)
+    files["Whisperless.ico"] = files["Spokello.ico"]  # Previously pinned shortcuts.
+    return files
+
+
+def read_toolkit_catalog(path):
+    # Some upstream GTK translations include the editor's local working directory.
+    # Only replace a unique gettext header, keeping every MO offset intact.
+    if path.is_symlink() or not path.is_file() or not 0 < path.stat().st_size <= 4 * 1024 * 1024:
+        raise SystemExit(f"Fehlender oder ungültiger Sprachkatalog: {path.name}")
+    data = path.read_bytes()
+    if b"X-Poedit-Basepath: /Users/" not in data:
+        return read_input(path)
+    try:
+        catalog = gettext.GNUTranslations(io.BytesIO(data))
+    except (OSError, ValueError, LookupError, struct.error):
+        raise SystemExit(f"Ungültiger Sprachkatalog: {path.name}") from None
+    base = catalog.info().get("x-poedit-basepath", "")
+    line = b"X-Poedit-Basepath: " + base.encode()
+    if (not base.startswith("/Users/") or line not in catalog.gettext("").encode().splitlines()
+            or data.count(line) != 1):
+        raise SystemExit(f"Unerwarteter lokaler Pfad in {path.name}.")
+    with tempfile.TemporaryDirectory() as directory:
+        copy = Path(directory) / path.name
+        copy.write_bytes(data.replace(line, b"X-Poedit-Basepath: .".ljust(len(line))))
+        return read_input(copy)
+
+
+def toolkit_catalogs(runtime):
+    # The application catalogs are compiled into the EXE. GTK's standard text
+    # menus use the system locale and fall back to their built-in English.
+    files = {}
+    for locale in ("de", "es", "fr", "it", "pt", "pt_BR", "zh_CN", "zh_SG", "ja"):
+        for catalog in ("gtk40", "glib20", "gdk-pixbuf"):
+            name = f"share/locale/{locale}/LC_MESSAGES/{catalog}.mo"
+            path = runtime / name
+            # Retain the required Alpha 9 payload. Additional catalogs vary by MSYS2 build.
+            if locale == "de" or path.exists():
+                files[name] = read_toolkit_catalog(path)
+    return files
 
 
 def resources(runtime, tmp):
@@ -172,9 +237,7 @@ def resources(runtime, tmp):
     for name in ("share/icons/Adwaita/index.theme", "share/icons/hicolor/index.theme",
                  "share/libthai/thbrk.tri", "etc/fonts/fonts.conf"):
         files[name] = read_input(runtime / name)
-    for catalog in ("gtk40", "glib20", "gdk-pixbuf"):
-        name = f"share/locale/de/LC_MESSAGES/{catalog}.mo"
-        files[name] = read_input(runtime / name)
+    files.update(toolkit_catalogs(runtime))
     for path in (runtime / "etc/fonts/conf.d").glob("[0-9][0-9]-*.conf"):
         files[path.relative_to(runtime).as_posix()] = read_input(path)
     names = {i for p in (ROOT / "linux/src").rglob("*.rs")
@@ -194,22 +257,43 @@ def resources(runtime, tmp):
 
 def payload(tmp, files):
     # Generate uninstall instructions at build time. Never interpret an installed path list.
+    # Alpha shipped only the German toolkit catalogs, the 256px app icon
+    # and neither MCP name. New paths in its backup can belong to the user.
+    added = {MCP, LEGACY_MCP, "Spokello.ico"} | {
+        f"share/icons/hicolor/{size}x{size}/apps/app.whisperless.Desktop.png" for size in (16, 24, 32)
+    }
+    new_icons = {"accessories-dictionary-symbolic.svg", "edit-find-symbolic.svg",
+                 "go-next-symbolic.svg", "view-more-symbolic.svg", "web-browser-symbolic.svg"}
+    added.update(name for name in files
+                 if (name.startswith("share/locale/") and not name.startswith("share/locale/de/"))
+                 or (name.startswith("share/icons/Adwaita/symbolic/")
+                     and Path(name).name in new_icons))
     folders = {""}
+    alpha_folders = {""}
     for name, data in files.items():
         if not re.fullmatch(r"[A-Za-z0-9_+.-]+(?:/[A-Za-z0-9_+.-]+)*", name) or ".." in name:
             raise SystemExit("Ungültiger Paketpfad.")
         path = tmp / "payload" / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
-        folders.update(str(p).replace("/", "\\") for p in Path(name).parents if p != Path("."))
+        parents = {str(p).replace("/", "\\") for p in Path(name).parents if p != Path(".")}
+        folders.update(parents)
+        if name not in added:
+            alpha_folders.update(parents)
     lines = ["!macro CheckFolders ROOT ERROR"]
     for folder in sorted(folders):
         suffix = "\\" + folder if folder else ""
         lines.append('  !insertmacro CheckFolder "${ROOT}' + suffix + '" ${ERROR}')
     lines.extend(["!macroend", "!macro RemoveFiles ROOT"])
-    for name in sorted(files):
+    for name in sorted(files.keys() - added):
         lines.append('  Delete "${ROOT}\\' + name.replace("/", "\\") + '"')
-    for folder in sorted(folders - {""}, reverse=True):
+    lines.extend(['  ${If} "${ROOT}" != "$Backup"', '  ${OrIf} $OldBuild >= 10'])
+    for name in sorted(files.keys() & added):
+        lines.append('    Delete "${ROOT}\\' + name.replace("/", "\\") + '"')
+    for folder in sorted(folders - alpha_folders, reverse=True):
+        lines.append('    RMDir "${ROOT}\\' + folder + '"')
+    lines.append("  ${EndIf}")
+    for folder in sorted(alpha_folders - {""}, reverse=True):
         lines.append('  RMDir "${ROOT}\\' + folder + '"')
     lines.append("!macroend")
     (tmp / "payload.nsh").write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -218,18 +302,19 @@ def payload(tmp, files):
 def package(tmp, files, version, build):
     payload(tmp, files)
     (tmp / "setup.nsi").write_bytes(read_input(PACKAGING / "setup.nsi"))
+    (tmp / "languages.nsh").write_bytes(read_input(PACKAGING / "languages.nsh"))
     option = "/" if os.name == "nt" else "-"
     subprocess.run(["makensis", option + "NOCONFIG", option + "WX", option + "V2",
                     option + f"DVERSION={version}", option + f"DBUILD={build}",
                     option + f"DNUMERIC={version.split('-')[0]}.{build}", "setup.nsi"],
                    cwd=tmp, check=True)
-    setup = read_input(tmp / "Whisperless.exe")
-    verify_pe(tmp / "Whisperless.exe", setup)
+    setup = read_input(tmp / "Spokello.exe")
+    verify_pe(tmp / "Spokello.exe", setup)
     if b"NullsoftInst" not in setup:
         raise SystemExit("Kein NSIS-Setup.")
     check = tmp / "check"
     tool = shutil.which("7zz") or shutil.which("7z") or "7zz"
-    subprocess.run([tool, "x", "-y", "-o" + str(check), "Whisperless.exe"], cwd=tmp,
+    subprocess.run([tool, "x", "-y", "-o" + str(check), "Spokello.exe"], cwd=tmp,
                    check=True, stdout=subprocess.DEVNULL)
     # 7-Zip names the folder after NSIS's variable slot, e.g. $_40_ for $Stage.
     folders = [p.parent for p in check.rglob(EXE)]
@@ -251,6 +336,7 @@ def package(tmp, files, version, build):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--gtk", required=True, type=Path, help="Vorgebautes whisperless-gtk.exe")
+    parser.add_argument("--mcp", type=Path, help="Vorgebautes whisperless-mcp.exe für lokale Freigaben")
     parser.add_argument("--runtime", type=Path, required=True, help="MSYS2 UCRT64 mit GTK 4")
     parser.add_argument("--notices", type=Path, help="Geprüfte Rust-Hinweise für Windows")
     parser.add_argument("--local-whisper", type=Path, help="Ausgabe von build-local-whisper-windows.sh")
@@ -267,7 +353,8 @@ def main():
         parser.error("Desktop- und Update-Versionen stimmen nicht überein.")
     with tempfile.TemporaryDirectory() as directory:
         tmp = Path(directory)
-        files = binaries(args.gtk, args.runtime, version)
+        files = binaries(args.gtk, args.runtime, version, args.mcp)
+        product_details(files[EXE], version, build)
         if args.local_whisper:
             files.update(local_whisper(args.local_whisper))
         files.update(resources(args.runtime, tmp))
@@ -275,7 +362,7 @@ def main():
         files["LICENSE.txt"] = read_input(ROOT / "LICENSE")
         files["Whisperless.version"] = version.encode("ascii")
         setup = package(tmp, files, version, build)
-    name = f"Whisperless-{version}-windows-x86_64.exe"
+    name = f"Spokello-{version}-windows-x86_64.exe"
     digest = ARCHIVE["checksum"](name, setup)
     args.out.mkdir(parents=True, exist_ok=True)
     ARCHIVE["write_once"](args.out / name, setup)

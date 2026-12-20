@@ -1,4 +1,4 @@
-//! Speech and text requests for the Whisperless background worker.
+//! Speech and text requests for the Spokello background worker.
 //! Destinations are fixed per provider. Streaming uses the OpenAI live adapter.
 #![forbid(unsafe_code)]
 
@@ -9,7 +9,7 @@ mod providers;
 
 pub use http::{Session, check_key, rewrite, transcribe};
 pub use live::Live;
-pub use local::{local_language_codes, local_runtime_available, transcribe_local};
+pub use local::{PreparedLocal, local_language_codes, local_runtime_available, transcribe_local};
 
 use providers::Provider;
 use reqwest::header::HeaderValue;
@@ -51,15 +51,21 @@ pub const BATCH_MODELS: &[&str] = &[
 
 pub const TEXT_MODELS: &[&str] = &["gpt-6-luna", "gpt-6.2-sol", "gpt-6.3-astra"];
 
+const CLAUDE: &str = "anthropic/claude-haiku-5-5";
+
 /// Chat IDs are separate from the speech allowlist. These can never select an audio endpoint.
 pub const CHAT_MODELS: &[&str] = &[
     "groq/openai/gpt-oss-20b",
     "groq/openai/gpt-oss-120b",
     "mistral/mistral-small-2603",
+    CLAUDE,
 ];
 
 /// Only select a provider's existing key slot after validating the full text model ID.
 pub fn text_credential_model(id: &str) -> Result<&'static str, String> {
+    if id == CLAUDE {
+        return Ok(CLAUDE);
+    }
     if CHAT_MODELS.contains(&id) {
         let provider = id.split_once('/').ok_or(MODEL)?.0;
         return BATCH_MODELS
@@ -81,6 +87,9 @@ pub fn check_openai_choice(id: &str, text: bool) -> Result<(), String> {
         .strip_prefix("ft:")
         .and_then(|tail| tail.split(':').next())
         .unwrap_or(id);
+    if base.starts_with("claude-") {
+        return Err(MODEL.into());
+    }
     if base.starts_with("gpt-live-transcribe") {
         return Err("Das Live-Modell ist nur für die Live-Erkennung verfügbar.".into());
     }
@@ -110,6 +119,14 @@ pub fn check_openai_choice(id: &str, text: bool) -> Result<(), String> {
 }
 
 /// Resolve the keychain slot before loading a credential. Never fall back across providers.
+pub fn credential_provider(model: &str) -> Result<&'static str, String> {
+    if model == CLAUDE {
+        return Ok("anthropic");
+    }
+    provider_for_model(model)
+}
+
+/// Audio models remain a separate allowlist even for text-only providers.
 pub fn provider_for_model(model: &str) -> Result<&'static str, String> {
     if !model.contains('/') {
         validate_model(model)?;
@@ -290,6 +307,33 @@ fn api_error(provider: Provider, status: u16, code: Option<&str>) -> String {
             format!("{name} hat die Anfrage abgelehnt. Bitte Modell und Sprachhinweise prüfen.")
         }
         _ => INVALID.into(),
+    }
+}
+
+pub const KEY_WAIT: &str =
+    "Der Schlüsselbund antwortet noch. Prüfe die Freigabe und versuche es erneut.";
+
+/// Only map messages created here. Unknown inputs never become part of a report.
+pub fn failure_code(reason: &str) -> Option<&'static str> {
+    if let Some(code) = Live::failure_code(reason) {
+        return Some(code);
+    }
+    match reason {
+        "Das Mikrofon hat unvollständige Audiodaten geliefert." => Some("WL-MIC-02"),
+        EMPTY => Some("WL-STT-01"),
+        KEY_WAIT => Some("WL-KEY-02"),
+        NETWORK | TIMEOUT => Some("WL-API-05"),
+        WRONG_MODEL | MODEL => Some("WL-API-03"),
+        _ if reason.ends_with("begrenzt gerade die Anfragen. Bitte kurz warten.") => {
+            Some("WL-API-01")
+        }
+        _ if reason.starts_with("Das Kontingent bei ") => Some("WL-API-02"),
+        _ if reason.ends_with("Bitte Modell und Sprachhinweise prüfen.") => Some("WL-API-04"),
+        _ if reason.ends_with("ist vorübergehend nicht verfügbar.") => Some("WL-API-06"),
+        _ if reason.contains("Schlüssel") || reason.starts_with("Keine Berechtigung") => {
+            Some("WL-KEY-01")
+        }
+        _ => None,
     }
 }
 

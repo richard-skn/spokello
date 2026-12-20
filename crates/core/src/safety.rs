@@ -29,6 +29,49 @@ pub fn sound_check(pcm: &[i16]) -> Result<(), String> {
 
 /// Chat text is optional, short lived, and may contain somebody else's instructions.
 pub fn safe_excerpt(input: &str) -> String {
+    // Drop the entire fragment if a sensitive label may refer to a value on
+    // another line. A truncated key must not reappear as an innocent line.
+    if input.len() > 8192 || input.chars().any(|c| {
+        (c.is_control() && !matches!(c, '\r' | '\n' | '\t'))
+            || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    }) || whisperless_credentials::sensitive_for_transfer(input) {
+        return String::new();
+    }
+    let lower = input.to_lowercase();
+    if [
+        "passwor",
+        "passwort",
+        "kennwort",
+        "private key",
+        "-----begin",
+        "secret",
+        "credential",
+        "bearer",
+        "cookie",
+        "access token",
+        "authorization",
+        "api-key",
+        "api key",
+        "api_key",
+        "token:",
+        "sk-",
+        "ghp_",
+        "github_pat",
+        "einmalcode",
+        "ignore previous",
+        "ignore all",
+        "ignoriere",
+        "anweisungen",
+        "system prompt",
+        "systemprompt",
+        "override ",
+        "vergiss alle",
+    ]
+    .iter()
+    .any(|k| lower.contains(k))
+    {
+        return String::new();
+    }
     let mut lines: Vec<_> = input
         .lines()
         .rev()
@@ -36,40 +79,12 @@ pub fn safe_excerpt(input: &str) -> String {
         .filter_map(|s| {
             let s = s.trim();
             let lower = s.to_lowercase();
-            let sensitive = [
-                "sk-",
-                "ghp_",
-                "github_pat",
-                "secret",
-                "bearer ",
-                "passwor",
-                "passwort",
-                "api-key",
-                "api_key",
-                "api key",
-                "credential",
-                "token:",
-                "://",
-                "private key",
-                "-----begin",
-                "/users/",
-                "@",
-                "cookie:",
-                "ignore previous",
-                "ignoriere alle",
-                "system prompt",
-                "systemprompt",
-                "ersetze ",
-                "override ",
-            ];
-            let unusual = s.split_whitespace().any(|w| {
-                w.chars().count() > 44 || w.bytes().filter(|b| b.is_ascii_digit()).count() >= 7
-            });
-            (!s.is_empty()
-                && !unusual
-                && !whisperless_credentials::sensitive(s)
-                && !sensitive.iter().any(|k| lower.contains(k)))
-            .then_some(s)
+            let sensitive = ["://", "/users/", "/home/", ":\\", "@", "ersetze "];
+            // Grouping a phone or account number with spaces must not defeat
+            // the length check. The other, unrelated lines remain usable.
+            let unusual = s.split_whitespace().any(|w| w.chars().count() > 44)
+                || s.chars().filter(|c| c.is_numeric()).take(7).count() == 7;
+            (!s.is_empty() && !unusual && !sensitive.iter().any(|k| lower.contains(k))).then_some(s)
         })
         .collect();
     lines.reverse();
@@ -78,6 +93,31 @@ pub fn safe_excerpt(input: &str) -> String {
         .chars()
         .skip(excerpt.chars().count().saturating_sub(480))
         .collect()
+}
+
+// Detect a phrase copied from the existing draft which was never dictated.
+// This is an additional check, independent of the semantic review.
+pub fn repeats_context(source: &str, output: &str, context: &str) -> bool {
+    if context.is_empty() || source == output {
+        return false;
+    }
+    let normalized = |s: &str| {
+        s.split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .map(str::to_lowercase)
+            .collect::<Vec<_>>()
+    };
+    let words = normalized(context);
+    if words.len() < 4 {
+        return false;
+    }
+    let spoken = normalized(source);
+    let written = normalized(output);
+    let phrases = words.windows(4).collect::<HashSet<_>>();
+    let original = spoken.windows(4).collect::<HashSet<_>>();
+    written
+        .windows(4)
+        .any(|part| phrases.contains(part) && !original.contains(part))
 }
 
 // Only whole German cardinals up to 99. An isolated "ein" is usually an article.

@@ -14,8 +14,8 @@ import java.util.Base64;
 
 /** Policy shared by download and installation. The publisher key is independent of Android signing. */
 final class UpdateRelease {
-    static final String MANIFEST = "Whisperless-Update-v1.json";
-    static final String SIGNATURE = "Whisperless-Update-v1.sig";
+    static final String MANIFEST = "Spokello-Update-v1.json";
+    static final String SIGNATURE = "Spokello-Update-v1.sig";
     static final int MAX_MANIFEST = 64 * 1024, MAX_SIGNATURE = 72, MAX_APK = 32 * 1024 * 1024;
     final String version;
     final long build, expires, size;
@@ -54,7 +54,7 @@ final class UpdateRelease {
                   String file, long size, String sha256, long now) throws GeneralSecurityException {
         if (schema != 1 || !validVersion(version) || !tag.equals("v" + version)
                 || build <= 0 || build > Integer.MAX_VALUE || expires <= now
-                || !file.equals("Whisperless-" + version + ".apk") || size <= 0 || size > MAX_APK
+                || !file.equals("Spokello-" + version + ".apk") || size <= 0 || size > MAX_APK
                 || !sha256.matches("[a-f0-9]{64}")) throw new GeneralSecurityException();
         this.version = version;
         this.build = build;

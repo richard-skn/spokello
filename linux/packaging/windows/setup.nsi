@@ -14,15 +14,15 @@ SetCompressor /SOLID lzma
 SetDatablockOptimize on
 SetDateSave off
 AllowSkipFiles off
-Name "Whisperless"
-OutFile "Whisperless.exe"
+Name "Spokello"
+OutFile "Spokello.exe"
 InstallDir "$LOCALAPPDATA\Programs\Whisperless"
 VIProductVersion "${NUMERIC}"
-VIAddVersionKey "ProductName" "Whisperless"
+VIAddVersionKey "ProductName" "Spokello"
 VIAddVersionKey "ProductVersion" "${VERSION}"
-VIAddVersionKey "FileDescription" "Whisperless für Windows"
+VIAddVersionKey "FileDescription" "Spokello for Windows"
 VIAddVersionKey "FileVersion" "${NUMERIC}"
-VIAddVersionKey "LegalCopyright" "Whisperless"
+VIAddVersionKey "LegalCopyright" "Spokello"
 
 !include "MUI2.nsh"
 !include "FileFunc.nsh"
@@ -34,22 +34,26 @@ VIAddVersionKey "LegalCopyright" "Whisperless"
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\app.whisperless.Desktop"
 !define RUN "Software\Microsoft\Windows\CurrentVersion\Run"
 !define PROGRAM "$INSTDIR\whisperless-gtk.exe"
-!define LINK "$SMPROGRAMS\Whisperless.lnk"
-!define MUI_ICON "payload\Whisperless.ico"
-!define MUI_UNICON "payload\Whisperless.ico"
-!define MUI_WELCOMEPAGE_TITLE "Whisperless ${VERSION}"
-!define MUI_WELCOMEPAGE_TEXT "Whisperless wird für dein Windows-Konto installiert. Du findest die App danach im Startmenü.$\r$\n$\r$\nWenn Whisperless bereits läuft, sichere deine Arbeit und wähle im App-Menü „Whisperless beenden“."
+!define LINK "$SMPROGRAMS\Spokello.lnk"
+!define LEGACY_LINK "$SMPROGRAMS\Whisperless.lnk"
+!define MUI_ICON "payload\Spokello.ico"
+!define MUI_UNICON "payload\Spokello.ico"
+!define MUI_WELCOMEPAGE_TITLE "Spokello ${VERSION}"
+!define MUI_WELCOMEPAGE_TEXT "$(WLWelcome)"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_RUN "${PROGRAM}"
-!define MUI_FINISHPAGE_RUN_TEXT "Whisperless öffnen"
+!define MUI_FINISHPAGE_RUN_TEXT "$(WLRun)"
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
-!insertmacro MUI_LANGUAGE "German"
+!include "languages.nsh"
 
 Var OldVersion
 Var OldBuild
+Var OldDisplayName
+Var OldDisplayIcon
+Var ShortcutOwned
 Var Stage
 Var Backup
 Var InstallingUpdate
@@ -76,13 +80,13 @@ Var StageOwned
   SetRegView 64
   ${IfNot} ${IsNativeAMD64}
   ${OrIfNot} ${AtLeastWin10}
-    !insertmacro Stop "Whisperless benötigt Windows 10 oder 11 für x64."
+    !insertmacro Stop "$(WLRequiresWindows)"
   ${EndIf}
   System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Local\app.whisperless.Desktop.Setup")p.r0 ?e'
   Pop $1
   ${If} $0 P= 0
   ${OrIf} $1 = 183
-    !insertmacro Stop "Eine weitere Installation ist bereits aktiv."
+    !insertmacro Stop "$(WLSetupRunning)"
   ${EndIf}
   StrCmp $LOCALAPPDATA "" unsafe
   StrCmp $SMPROGRAMS "" unsafe
@@ -133,6 +137,8 @@ Function .onInit
   Return
 existing:
   !insertmacro VerifyInstallation
+  ReadRegStr $OldDisplayName HKCU "${KEY}" "DisplayName"
+  ReadRegStr $OldDisplayIcon HKCU "${KEY}" "DisplayIcon"
   IntCmp $OldBuild 1 +1 unsafe +1
   IntCmp $OldBuild ${BUILD} equal done unsafe
 equal:
@@ -141,7 +147,7 @@ equal:
 done:
   Return
 unsafe:
-  !insertmacro Stop "Der Installationsort ist belegt, unsicher oder enthält bereits eine neuere Version. Die vorhandenen Dateien bleiben erhalten."
+  !insertmacro Stop "$(WLUnsafeLocation)"
 FunctionEnd
 
 Function un.onInit
@@ -152,7 +158,7 @@ Function un.onInit
   StrCmp $OldVersion "${VERSION}" 0 unsafe
   Return
 unsafe:
-  !insertmacro Stop "Whisperless kann diese Installation nicht eindeutig zuordnen. Die Dateien bleiben erhalten."
+  !insertmacro Stop "$(WLUnknownInstallation)"
 FunctionEnd
 
 # Request write access without writing. Never terminate a process by name or PID.
@@ -192,6 +198,36 @@ FunctionEnd
   !undef LABEL
 !macroend
 
+# A user may have edited a Start menu link. Only touch a regular shortcut
+# pointing directly at this installation, without command-line arguments.
+!macro CheckShortcut FILE
+  StrCpy $ShortcutOwned 0
+  System::Call 'kernel32::GetFileAttributesW(w "${FILE}")i.r8'
+  IntOp $8 $8 & 0x410
+  ${If} $8 = 0
+    !insertmacro ComHlpr_CreateInProcInstance ${CLSID_ShellLink} ${IID_IShellLink} r0 ""
+    ${If} $0 P<> 0
+      ${IUnknown::QueryInterface} $0 '("${IID_IPersistFile}",.r1)'
+      ${If} $1 P<> 0
+        ${IPersistFile::Load} $1 '("${FILE}",0).r2'
+        ${If} $2 = 0
+          ${IShellLink::GetPath} $0 '(.r3,${NSIS_MAX_STRLEN},0,4).r2'
+          ${If} $2 = 0
+          ${AndIf} $3 == "${PROGRAM}"
+            ${IShellLink::GetArguments} $0 '(.r3,${NSIS_MAX_STRLEN}).r2'
+            ${If} $2 = 0
+            ${AndIf} $3 == ""
+              StrCpy $ShortcutOwned 1
+            ${EndIf}
+          ${EndIf}
+        ${EndIf}
+        ${IUnknown::Release} $1 ""
+      ${EndIf}
+      ${IUnknown::Release} $0 ""
+    ${EndIf}
+  ${EndIf}
+!macroend
+
 # File extraction can abort before control returns to the section.
 Function .onInstFailed
   ${If} $StageOwned = 1
@@ -200,7 +236,7 @@ Function .onInstFailed
   ${EndIf}
 FunctionEnd
 
-Section "Whisperless"
+Section "Spokello"
   SetOutPath "$LOCALAPPDATA\Programs"
   StrCpy $Stage "$INSTDIR.new"
   StrCpy $Backup "$INSTDIR.previous.$OldBuild"
@@ -232,21 +268,32 @@ Section "Whisperless"
   ${If} $OldVersion == ""
     SetOutPath "$INSTDIR"
     IfFileExists "${LINK}" rollback
-    CreateShortcut "${LINK}" "${PROGRAM}" "" "$INSTDIR\Whisperless.ico"
+    CreateShortcut "${LINK}" "${PROGRAM}" "" "$INSTDIR\Spokello.ico"
     IfErrors rollback
     StrCpy $CreatedLink 1
-    WriteRegStr HKCU "${KEY}" "DisplayName" "Whisperless"
-    WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\Whisperless.ico"
     WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"
     WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
     WriteRegStr HKCU "${KEY}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
     WriteRegDWORD HKCU "${KEY}" "NoModify" 1
     WriteRegDWORD HKCU "${KEY}" "NoRepair" 1
   ${EndIf}
+  WriteRegStr HKCU "${KEY}" "DisplayName" "Spokello"
+  WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\Spokello.ico"
   WriteRegStr HKCU "${KEY}" "DisplayVersion" "${VERSION}"
   WriteRegDWORD HKCU "${KEY}" "Build" ${BUILD}
   IfErrors rollback
   ${If} $OldVersion != ""
+    # Commit the shortcut name last. A missing, changed or conflicting
+    # shortcut stays untouched. Pinned old shortcuts retain their icon.
+    ${If} $OldBuild < 10
+    ${AndIfNot} ${FileExists} "${LINK}"
+      !insertmacro CheckShortcut "${LEGACY_LINK}"
+      ${If} $ShortcutOwned = 1
+        ClearErrors
+        Rename "${LEGACY_LINK}" "${LINK}"
+        IfErrors rollback
+      ${EndIf}
+    ${EndIf}
     !insertmacro Clean "$Backup"
   ${EndIf}
   SetOutPath "$INSTDIR"
@@ -255,6 +302,8 @@ Section "Whisperless"
 
 rollback:
   ${If} $OldVersion != ""
+    WriteRegStr HKCU "${KEY}" "DisplayName" "$OldDisplayName"
+    WriteRegStr HKCU "${KEY}" "DisplayIcon" "$OldDisplayIcon"
     WriteRegStr HKCU "${KEY}" "DisplayVersion" "$OldVersion"
     WriteRegDWORD HKCU "${KEY}" "Build" $OldBuild
   ${Else}
@@ -274,34 +323,15 @@ restore:
     IfErrors recovery
   ${EndIf}
 failed:
-  !insertmacro Stop "Die Installation ist fehlgeschlagen. Prüfe den freien Speicher und die Schreibrechte."
+  !insertmacro Stop "$(WLFailed)"
 busy:
-  !insertmacro Stop "Whisperless ist noch aktiv. Wähle im App-Menü „Whisperless beenden“ und versuche es erneut."
+  !insertmacro Stop "$(WLBusy)"
 occupied:
-  !insertmacro Stop "Der temporäre Installationsordner ist bereits belegt."
+  !insertmacro Stop "$(WLStageOccupied)"
 recovery:
-  !insertmacro Stop "Windows konnte den Austausch nicht abschließen. Die vorhandenen Ordner bleiben für die Wiederherstellung erhalten."
+  !insertmacro Stop "$(WLRecovery)"
 done:
 SectionEnd
-
-Function un.RemoveShortcut
-  !insertmacro ComHlpr_CreateInProcInstance ${CLSID_ShellLink} ${IID_IShellLink} r0 ""
-  ${If} $0 P<> 0
-    ${IUnknown::QueryInterface} $0 '("${IID_IPersistFile}",.r1)'
-    ${If} $1 P<> 0
-      ${IPersistFile::Load} $1 '("${LINK}",0).r2'
-      ${If} $2 = 0
-        ${IShellLink::GetPath} $0 '(.r3,${NSIS_MAX_STRLEN},0,4).r2'
-        ${If} $2 = 0
-        ${AndIf} $3 == "${PROGRAM}"
-          Delete "${LINK}"
-        ${EndIf}
-      ${EndIf}
-      ${IUnknown::Release} $1 ""
-    ${EndIf}
-    ${IUnknown::Release} $0 ""
-  ${EndIf}
-FunctionEnd
 
 Section "Uninstall"
   SetOutPath "$LOCALAPPDATA\Programs"
@@ -309,7 +339,14 @@ Section "Uninstall"
   ClearErrors
   Delete "${PROGRAM}"
   IfErrors busy
-  Call un.RemoveShortcut
+  !insertmacro CheckShortcut "${LINK}"
+  ${If} $ShortcutOwned = 1
+    Delete "${LINK}"
+  ${EndIf}
+  ReadRegStr $0 HKCU "${RUN}" "Spokello"
+  ${If} $0 == '"${PROGRAM}" --background'
+    DeleteRegValue HKCU "${RUN}" "Spokello"
+  ${EndIf}
   ReadRegStr $0 HKCU "${RUN}" "Whisperless"
   ${If} $0 == '"${PROGRAM}" --background'
     DeleteRegValue HKCU "${RUN}" "Whisperless"
@@ -321,6 +358,6 @@ Section "Uninstall"
   SetErrorLevel 0
   Goto done
 busy:
-  !insertmacro Stop "Beende Whisperless über das App-Menü und starte die Deinstallation erneut."
+  !insertmacro Stop "$(WLUninstallBusy)"
 done:
 SectionEnd

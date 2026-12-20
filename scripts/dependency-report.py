@@ -89,7 +89,7 @@ def crate_notices(manifest, name, version, lock, supplement=None):
 def notices(report, metadata, lock, supplements=None):
     manifests = {(p["name"], p["version"]): p["manifest_path"]
                  for p in metadata["packages"] if p["source"] == REGISTRY}
-    output = bytearray(f"Whisperless · {report['target']}\nLizenzen und Hinweise der Rust-Pakete\n".encode())
+    output = bytearray(f"Spokello · {report['target']}\nLizenzen und Hinweise der Rust-Pakete\n".encode())
     count = 0
     for row in report["dependencies"]:
         if row["missing"]:

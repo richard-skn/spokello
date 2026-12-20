@@ -70,10 +70,12 @@ struct Wordmark: View {
     var body: some View {
         HStack(spacing: 9) {
             WhisperMark(size: size * 1.78, animated: animated)
-            Text("Whisperless").font(.system(size: size, weight: .bold)).tracking(-0.55)
+            Text("Spokello").font(.system(size: size, weight: .bold))
         }.accessibilityElement(children: .combine)
     }
 }
+
+private let compactWave: [CGFloat] = [0.32, 1, 0.50, 1, 0.32]
 
 /// One short wave when the mark appears. It never starts a repeating timer.
 struct WhisperMark: View {
@@ -84,11 +86,17 @@ struct WhisperMark: View {
 
     var body: some View {
         let tile = RoundedRectangle(cornerRadius: size * 0.267, style: .continuous)
-        HStack(spacing: size * 0.035) {
-            ForEach(0..<7, id: \.self) { index in
-                let arch = 1 - CGFloat(abs(index - 3)) * 0.263
-                let height = pulse ? (index.isMultiple(of: 2) ? 0.97 : 0.45) : 1.0
-                Capsule().fill(Color.white).frame(width: size * 0.069, height: size * 0.56 * arch * height)
+        // The icon artwork spans 824 units, excluding the transparent outer margin.
+        let unit = size / 824
+        let small = size <= 32
+        let bars: [CGFloat] = small ? compactWave.map { $0 * 440 } : [108, 236, 448, 202, 448, 236, 108]
+        let iris = Color(red: 229 / 255, green: 219 / 255, blue: 1)
+        HStack(spacing: (small ? 46 : 30) * unit) {
+            ForEach(bars.indices, id: \.self) { index in
+                let offset = abs(index - bars.count / 2)
+                let height: CGFloat = pulse ? (offset.isMultiple(of: 2) ? 0.45 : 0.97) : 1
+                Capsule().fill(offset == 1 ? iris : Color.white)
+                    .frame(width: (small ? 70 : 56) * unit, height: bars[index] * unit * height)
                     .animation(
                         reduced || !animated ? nil : .easeInOut(duration: 0.2).delay(Double(index) * 0.038),
                         value: pulse)
@@ -98,7 +106,8 @@ struct WhisperMark: View {
         .background(
             LinearGradient(
                 colors: [
-                    Color(white: 0.29), Color(white: 0.125), Color(white: 0.04),
+                    Color(red: 73 / 255, green: 64 / 255, blue: 89 / 255),
+                    Color(red: 15 / 255, green: 13 / 255, blue: 25 / 255),
                 ], startPoint: .topLeading, endPoint: .bottomTrailing), in: tile
         )
         .overlay(tile.stroke(.white.opacity(0.27), lineWidth: 0.7))
@@ -121,11 +130,10 @@ struct WhisperMark: View {
 
 struct SoundSymbol: Shape {
     func path(in rect: CGRect) -> Path {
-        let heights: [CGFloat] = [0.22, 0.47, 0.72, 1, 0.72, 0.47, 0.22]
         var path = Path()
-        let width = rect.width / 10.7
-        for (idx, h) in heights.enumerated() {
-            let x = rect.midX + CGFloat(idx - 3) * rect.width / 6.7
+        let width = rect.width * 70 / 534
+        for (idx, h) in compactWave.enumerated() {
+            let x = rect.midX + CGFloat(idx - 2) * rect.width * 116 / 534
             let bar = CGRect(
                 x: x - width / 2, y: rect.midY - h * rect.height / 2, width: width, height: h * rect.height)
             path.addRoundedRect(in: bar, cornerSize: CGSize(width: width / 2, height: width / 2))
@@ -253,6 +261,7 @@ struct SettingMenu<Content: View>: View {
                 Text(verbatim: value).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 2)
                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .medium))
+                    .accessibilityHidden(true)
             }
             .foregroundStyle(.primary).font(.system(size: 13))
             .padding(.horizontal, 10).frame(width: width, height: 29)
@@ -288,6 +297,8 @@ struct ChoiceStrip<Value: Hashable>: View {
     var icon: (Value) -> String? = { _ in nil }
     var compact = false
     @FocusState private var focus: Value?
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Namespace private var marker
     @Environment(\.colorScheme) private var scheme
     @Environment(\.isEnabled) private var enabled
 
@@ -297,19 +308,25 @@ struct ChoiceStrip<Value: Hashable>: View {
                 let selected = selection == value
                 Button {
                     selection = value
+                    focus = value
                 } label: {
                     HStack(spacing: 6) {
                         if let symbol = icon(value) { Image(systemName: symbol).accessibilityHidden(true) }
-                        Text(name).lineLimit(1).underline(focus == value, color: .primary)
+                        Text(name).lineLimit(1)
                     }
                     .font(.system(size: compact ? 12 : 13, weight: selected ? .semibold : .medium))
                     .foregroundStyle(selected ? Color.whisper : Color.supportingText)
                     .frame(maxWidth: .infinity, minHeight: compact ? 26 : 32)
                     .background {
+                        let shape = RoundedRectangle(cornerRadius: compact ? 7 : 9, style: .continuous)
                         if selected {
-                            RoundedRectangle(cornerRadius: compact ? 7 : 9, style: .continuous)
-                                .fill(scheme == .dark ? Color.selectedRow : Color.surface)
+                            shape.fill(scheme == .dark ? Color.selectedRow : Color.surface)
                                 .shadow(color: .black.opacity(0.10), radius: 2, y: 1)
+                                .matchedGeometryEffect(id: "choice", in: marker)
+                                .transition(.identity)
+                        }
+                        if focus == value {
+                            shape.fill(selected ? Color.whisper.opacity(0.08) : Color.primary.opacity(0.10))
                         }
                     }
                     .contentShape(Rectangle())
@@ -319,6 +336,7 @@ struct ChoiceStrip<Value: Hashable>: View {
                 .accessibilityLabel(name).accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
+        .animation(reduced || ControlMotion.keyboard ? nil : ControlMotion.selection, value: selection)
         .padding(3)
         .background(Color.quiet, in: RoundedRectangle(cornerRadius: compact ? 10 : 12, style: .continuous))
         .accessibilityElement(children: .contain).accessibilityLabel(title)
@@ -348,9 +366,9 @@ struct HelpButton<Content: View>: View {
         Button {
             open = true
         } label: {
-            Label("Hilfe", systemImage: "questionmark.circle")
+            Label(tr("Hilfe"), systemImage: "questionmark.circle")
         }
-        .buttonStyle(SecondaryButton()).fixedSize().accessibilityLabel("Hilfe zu " + title)
+        .buttonStyle(SecondaryButton()).fixedSize().accessibilityLabel(tr("Hilfe zu {0}", title))
         .popover(isPresented: $open, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 13) {
                 HStack {
@@ -360,7 +378,7 @@ struct HelpButton<Content: View>: View {
                         open = false
                     } label: {
                         Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                    }.buttonStyle(.plain).accessibilityLabel("Hilfe schließen").keyboardShortcut(.cancelAction)
+                    }.buttonStyle(.plain).accessibilityLabel(tr("Hilfe schließen")).keyboardShortcut(.cancelAction)
                 }
                 content()
             }
@@ -382,7 +400,8 @@ struct SecondaryButton: ButtonStyle {
             .padding(.horizontal, 13).frame(minHeight: 34)
             .background(Color.surface, in: outline)
             .overlay(outline.strokeBorder(Color.edge))
-            .opacity(enabled ? (configuration.isPressed ? 0.62 : 1) : 0.48)
+            .opacity(enabled ? 1 : 0.48)
+            .controlPress(configuration.isPressed && enabled, opacity: 0.62)
             .contentShape(Rectangle())
     }
 }
@@ -410,7 +429,7 @@ struct SearchBox: View {
                 } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                 }
-                .buttonStyle(.plain).accessibilityLabel("Suche löschen")
+                .buttonStyle(.plain).accessibilityLabel(tr("Suche löschen"))
             }
         }
         .padding(.horizontal, 11).frame(height: 33)
@@ -457,19 +476,25 @@ struct HelpLine: View {
 }
 
 struct DetailButton: DisclosureGroupStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduced
     func makeBody(configuration: Configuration) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Button {
                 configuration.isExpanded.toggle()
             } label: {
                 HStack(spacing: 5) {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .semibold)).frame(width: 12)
+                        .rotationEffect(.degrees(configuration.isExpanded ? 90 : 0)).accessibilityHidden(true)
                     configuration.label
-                    if configuration.isExpanded { Image(systemName: "minus").accessibilityHidden(true) }
                 }
             }.buttonStyle(TextAction())
-                .accessibilityValue(configuration.isExpanded ? "Geöffnet" : "Geschlossen")
-            if configuration.isExpanded { configuration.content }
+                .accessibilityValue(configuration.isExpanded ? tr("Geöffnet") : tr("Geschlossen"))
+            if configuration.isExpanded {
+                configuration.content.transition(.asymmetric(insertion: .opacity, removal: .identity))
+            }
         }
+        .animation(reduced || ControlMotion.keyboard ? nil : ControlMotion.reveal, value: configuration.isExpanded)
     }
 }
 
@@ -482,7 +507,8 @@ struct TextAction: ButtonStyle {
             .foregroundStyle(configuration.role == .destructive ? Color.red : Color.primary)
             .padding(.horizontal, 10).frame(minHeight: 26)
             .background(Color.quiet, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .opacity(enabled ? (configuration.isPressed ? 0.62 : 1) : 0.5)
+            .opacity(enabled ? 1 : 0.5)
+            .controlPress(configuration.isPressed && enabled, opacity: 0.62)
             .contentShape(Rectangle())
     }
 }
@@ -494,7 +520,8 @@ struct PrimaryButton: ButtonStyle {
             .padding(.horizontal, 17).frame(minHeight: 36)
             .foregroundStyle(Color.actionLabel)
             .background(Color.whisperAction, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .opacity(enabled ? (configuration.isPressed ? 0.79 : 1) : 0.45).contentShape(Rectangle())
+            .opacity(enabled ? 1 : 0.45)
+            .controlPress(configuration.isPressed && enabled, opacity: 0.79).contentShape(Rectangle())
     }
 }
 
@@ -551,24 +578,27 @@ private struct Frost: NSViewRepresentable {
     }
 }
 
-func durationText(_ seconds: Int) -> String {
+func durationText(_ seconds: Int, compact: Bool = false) -> String {
     let s = max(0, seconds)
-    if s < 60 { return "\(s) Sek." }
-    if s < 3600 { return "\(s/60) Min." }
-    return "\(s/3600) Std. \((s/60)%60) Min."
+    if s < 60 { return tr("{0} Sek.", s) }
+    if s < 3600 {
+        let minutes = tr("{0} Min.", s / 60)
+        if compact || s % 60 == 0 { return minutes }
+        return minutes + " " + tr("{0} Sek.", s % 60)
+    }
+    return tr("{0} Std. {1} Min.", s / 3600, (s / 60) % 60)
 }
 
 func whenText(_ date: Date) -> String {
     let cal = Calendar.current
-    let f = DateFormatter()
-    f.locale = Locale(identifier: "de_DE")
-    f.dateFormat =
-        cal.isDateInToday(date)
-        ? "'Heute,' HH:mm" : cal.isDateInYesterday(date) ? "'Gestern,' HH:mm" : "d. MMM, HH:mm"
-    return f.string(from: date)
+    let time = date.formatted(.dateTime.hour().minute().locale(AppLanguage.locale))
+    let separator = [.chinese, .japanese].contains(AppLanguage.current) ? " " : ", "
+    if cal.isDateInToday(date) { return tr("Heute") + separator + time }
+    if cal.isDateInYesterday(date) { return tr("Gestern") + separator + time }
+    return date.formatted(.dateTime.day().month(.abbreviated).hour().minute().locale(AppLanguage.locale))
 }
 
-func countText(_ value: Int) -> String { value.formatted(.number.locale(Locale(identifier: "de_DE"))) }
+func countText(_ value: Int) -> String { value.formatted(.number.locale(AppLanguage.locale)) }
 
 extension LocalItem {
     var monthKey: String {
@@ -577,16 +607,16 @@ extension LocalItem {
     }
 
     var monthLabel: String {
-        time.formatted(.dateTime.month(.wide).year().locale(Locale(identifier: "de_DE")))
+        time.formatted(.dateTime.month(.wide).year().locale(AppLanguage.locale))
     }
 }
 
 struct SortChoices: View {
     @Binding var oldest: Bool
     var body: some View {
-        Picker("Sortierung", selection: $oldest) {
-            Text("Neueste zuerst").tag(false)
-            Text("Älteste zuerst").tag(true)
+        Picker(tr("Sortierung"), selection: $oldest) {
+            Text(tr("Neueste zuerst")).tag(false)
+            Text(tr("Älteste zuerst")).tag(true)
         }.pickerStyle(.inline)
     }
 }

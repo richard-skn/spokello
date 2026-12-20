@@ -4,7 +4,7 @@ import SwiftUI
 
 @main
 @MainActor
-enum WhisperlessApplication {
+enum SpokelloApplication {
     static func main() {
         let app = NSApplication.shared
         let delegate = MacDelegate()
@@ -18,23 +18,15 @@ final class MacDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let model = AppModel()
     private var window: NSWindow?
     private var item: NSStatusItem?
-    static let idleIcon: NSImage = {
-        let icon = NSImage(size: NSSize(width: 19, height: 18), flipped: false) { rect in
-            guard let context = NSGraphicsContext.current?.cgContext else { return false }
-            context.setFillColor(NSColor.black.cgColor)
-            context.addPath(SoundSymbol().path(in: rect.insetBy(dx: 0.5, dy: 1)).cgPath)
-            context.fillPath()
-            return true
-        }
-        icon.isTemplate = true
-        icon.accessibilityDescription = "Whisperless"
-        return icon
-    }()
+    static let idleIcon = MenuMark.idle
+    private var mark = MenuMark()
     private var locked = false
     private var sleeping = false
     private var displayAsleep = false
     private var sessionInactive = false
     private var loginStart = false
+    private var deferredLaunch = false
+    private var paused: Bool { locked || sleeping || displayAsleep || sessionInactive }
     private var accessWatch: Task<Void, Never>?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
@@ -51,13 +43,23 @@ final class MacDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             let other = NSRunningApplication.runningApplications(withBundleIdentifier: id)
                 .first(where: { $0.processIdentifier != getpid() && !$0.isTerminated && $0.isFinishedLaunching })
         {
-            if let url = other.bundleURL {
+            // The previous product name intentionally shares our bundle ID. Never ask
+            // Launch Services to open a different bundle solely because its ID matches.
+            if let url = other.bundleURL, let binary = other.executableURL,
+                url.standardizedFileURL == Bundle.main.bundleURL.standardizedFileURL,
+                binary.standardizedFileURL == Bundle.main.executableURL?.standardizedFileURL
+            {
                 NSWorkspace.shared.openApplication(at: url, configuration: .init(), completionHandler: nil)
+            } else if !loginStart {
+                AppLanguage.system.activate()
+                let alert = NSAlert()
+                alert.messageText = tr("Eine andere Kopie läuft bereits.")
+                alert.informativeText = tr("Beende sie über die Menüleiste und öffne Spokello erneut.")
+                alert.runModal()
             }
             NSApp.terminate(nil)
             return
         }
-        setMainMenu()
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         self.item = item
         let menu = NSMenu()
@@ -66,13 +68,47 @@ final class MacDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         item.menu = menu
         model.showApp = { [weak self] in self?.show() }
         model.refreshMenu = { [weak self] in self?.updateStatus() }
+        model.menuLevel = { [weak self] sample in
+            guard let self, let button = self.item?.button, !self.model.isLocked, !self.model.closing,
+                self.model.phase == .listening || self.model.meeting.recording
+            else { return }
+            let frame = self.mark.next(
+                sample, reduced: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+                meeting: self.model.meeting.recording)
+            if button.image !== frame { button.image = frame }
+        }
+        watchSession()
+        // When a login item or update starts in an already suspended session we
+        // will not receive the earlier sleep/lock notifications. Observe first.
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+        sessionInactive = session?[kCGSessionOnConsoleKey as String] as? Bool == false
+        // Supplemental lock hint only. This entry is not guaranteed by CoreGraphics.
+        locked = session?["CGSSessionScreenIsLocked"] as? Bool == true
+        let screens = NSScreen.screens.compactMap {
+            $0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
+        }
+        displayAsleep = !screens.isEmpty && screens.allSatisfy { CGDisplayIsAsleep($0) != 0 }
+        if paused {
+            deferredLaunch = true
+            loginStart = true
+            model.isLocked = true
+            NSApp.setActivationPolicy(.accessory)
+            updateStatus()
+            return
+        }
+        startModel()
+    }
+
+    private func startModel() {
+        // The on-disk library is shared with previous releases, including Whisperless.
         let data = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
             .appendingPathComponent("Whisperless", isDirectory: true)
         if loginStart { model.releaseWindowRows() }
         model.start(directory: data)
+        setMainMenu()
+        model.languageChanged = { [weak self] in self?.setMainMenu() }
         if model.startupError.isEmpty && !model.isolated { MacUpdates.shared.start() }
         updateStatus()
-        watchSession()
         if loginStart && model.startupError.isEmpty {
             NSApp.setActivationPolicy(.accessory)
         } else {
@@ -89,40 +125,41 @@ final class MacDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             item.submenu = child
             return child
         }
-        let app = menu("Whisperless")
+        let app = menu("Spokello")
         app.addItem(
-            withTitle: "Über Whisperless", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
+            withTitle: tr("Über Spokello"), action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
             keyEquivalent: "")
         if Self.notices != nil {
             app.addItem(
-                withTitle: "Hinweise zu den Rust-Paketen …", action: #selector(showNotices), keyEquivalent: ""
+                withTitle: tr("Hinweise zu den Rust-Paketen …"), action: #selector(showNotices), keyEquivalent: ""
             )
             .target = self
         }
         app.addItem(.separator())
-        app.addItem(withTitle: "Einstellungen …", action: #selector(settings), keyEquivalent: ",").target = self
+        app.addItem(withTitle: tr("Einstellungen …"), action: #selector(settings), keyEquivalent: ",").target = self
         app.addItem(.separator())
         app.addItem(
-            withTitle: "Whisperless ausblenden", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+            withTitle: tr("Spokello ausblenden"), action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         app.addItem(
-            withTitle: "Whisperless beenden", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        let file = menu("Ablage")
-        file.addItem(withTitle: "Neue Notiz", action: #selector(newNote), keyEquivalent: "n").target = self
-        file.addItem(withTitle: "Fenster schließen", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-        let edit = menu("Bearbeiten")
-        edit.addItem(withTitle: "Widerrufen", action: Selector(("undo:")), keyEquivalent: "z")
-        edit.addItem(withTitle: "Wiederholen", action: Selector(("redo:")), keyEquivalent: "Z")
+            withTitle: tr("Spokello beenden"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let file = menu(tr("Ablage"))
+        file.addItem(withTitle: tr("Neue Notiz"), action: #selector(newNote), keyEquivalent: "n").target = self
+        file.addItem(
+            withTitle: tr("Fenster schließen"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        let edit = menu(tr("Bearbeiten"))
+        edit.addItem(withTitle: tr("Widerrufen"), action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: tr("Wiederholen"), action: Selector(("redo:")), keyEquivalent: "Z")
         edit.addItem(.separator())
-        edit.addItem(withTitle: "Ausschneiden", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        edit.addItem(withTitle: "Kopieren", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        edit.addItem(withTitle: "Einsetzen", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        edit.addItem(withTitle: "Alles auswählen", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        edit.addItem(withTitle: tr("Ausschneiden"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: tr("Kopieren"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: tr("Einsetzen"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: tr("Alles auswählen"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         edit.addItem(.separator())
-        edit.addItem(withTitle: "Suchen …", action: #selector(focusSearch), keyEquivalent: "f").target = self
-        let windowMenu = menu("Fenster")
+        edit.addItem(withTitle: tr("Suchen …"), action: #selector(focusSearch), keyEquivalent: "f").target = self
+        let windowMenu = menu(tr("Fenster"))
         windowMenu.addItem(
-            withTitle: "Im Dock ablegen", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
-        windowMenu.addItem(withTitle: "Zoomen", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+            withTitle: tr("Im Dock ablegen"), action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windowMenu.addItem(withTitle: tr("Zoomen"), action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
         NSApp.windowsMenu = windowMenu
         NSApp.mainMenu = bar
     }
@@ -131,7 +168,7 @@ final class MacDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard let window, window.isKeyWindow, window.attachedSheet == nil, !model.isLocked, !model.setup,
             model.startupError.isEmpty
         else { return false }
-        return [.history, .notes].contains(model.selected)
+        return [.history, .notes, .dictionary].contains(model.selected)
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
@@ -156,33 +193,43 @@ final class MacDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         } else if !model.startupError.isEmpty {
             systemName = "exclamationmark.triangle"
         } else if model.meeting.active {
-            systemName = model.meeting.recording ? "record.circle.fill" : "ellipsis.circle"
+            systemName = model.meeting.recording ? "listening" : "ellipsis.circle"
         } else if model.phase == .listening {
-            systemName = "waveform.circle.fill"
-        } else if model.phase == .processing {
+            systemName = "listening"
+        } else if model.processingDictation {
             systemName = "ellipsis.circle"
         } else if !model.pending.isEmpty {
-            systemName = "text.bubble.fill"
+            systemName = "pending"
         } else {
             systemName = model.privateMode ? "lock.fill" : "waveform"
         }
-        let image =
-            systemName == "waveform"
-            ? Self.idleIcon : NSImage(systemSymbolName: systemName, accessibilityDescription: "Whisperless")
+        let image: NSImage?
+        if systemName == "listening" {
+            image = mark.next(
+                Float(mark.level), reduced: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+                meeting: model.meeting.recording)
+        } else {
+            mark = MenuMark()
+            switch systemName {
+            case "waveform": image = Self.idleIcon
+            case "pending": image = MenuMark.pending
+            default: image = NSImage(systemSymbolName: systemName, accessibilityDescription: "Spokello")
+            }
+        }
         image?.isTemplate = true
         button.image = image
         let detail: String
         if model.isLocked {
-            detail = "Gesperrt"
+            detail = tr("Gesperrt")
         } else if !model.startupError.isEmpty {
-            detail = "Start prüfen"
+            detail = tr("Start prüfen")
         } else if model.busy, let take = model.active {
-            detail = model.status + " · " + (take.probe ? "Probediktat" : take.shortcut.name)
+            detail = model.status + " · " + (take.probe ? tr("Probediktat") : take.shortcut.name)
         } else {
             detail = model.status
         }
-        button.toolTip = "Whisperless · " + detail
-        button.setAccessibilityLabel("Whisperless, " + detail)
+        button.toolTip = "Spokello · " + detail
+        button.setAccessibilityLabel("Spokello, " + detail)
     }
 
     private static var notices: URL? {
@@ -192,7 +239,7 @@ final class MacDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc private func showNotices() {
         guard !model.isLocked, let url = Self.notices else { return }
         if !NSWorkspace.shared.open(url) {
-            model.report("Die Lizenzhinweise konnten nicht geöffnet werden.", error: true)
+            model.report(tr("Die Lizenzhinweise konnten nicht geöffnet werden."), error: true)
         }
     }
 
@@ -215,7 +262,7 @@ final class MacDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.titled, .resizable, .closable, .miniaturizable, .fullSizeContentView], backing: .buffered,
             defer: false)
-        window.title = "Whisperless"
+        window.title = "Spokello"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none
@@ -262,7 +309,7 @@ final class MacDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // When Settings is beside our window, reflect grants and revocations without polling at idle.
         accessWatch?.cancel()
         guard !model.isolated, model.startupError.isEmpty,
-            model.setup || [.home, .permissions, .general, .audio].contains(model.selected)
+            model.setup || [.home, .general, .audio].contains(model.selected)
         else { return }
         accessWatch = Task { @MainActor [weak self] in
             for _ in 0..<60 {
@@ -297,7 +344,7 @@ final class MacDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard !model.noteSession.flush() else { return true }
         model.navigate(.notes)
         model.report(
-            "Die Notiz konnte nicht gesichert werden. Prüfe deine Änderungen vor dem Schließen.", error: true)
+            tr("Die Notiz konnte nicht gesichert werden. Prüfe deine Änderungen vor dem Schließen."), error: true)
         return false
     }
 
@@ -310,12 +357,12 @@ final class MacDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard flush() else { return .terminateCancel }
         guard model.meeting.hasUnsavedContent && !model.isLocked else { return .terminateNow }
         let alert = NSAlert()
-        alert.messageText = "Meeting vor dem Beenden sichern?"
+        alert.messageText = tr("Meeting vor dem Beenden sichern?")
         alert.informativeText =
-            "Beim Beenden gehen die ungesicherte Aufnahme und alle Einträge dieses Meetings verloren."
-        alert.addButton(withTitle: "Zum Meeting")
-        alert.addButton(withTitle: "Verwerfen und beenden").hasDestructiveAction = true
-        alert.addButton(withTitle: "Abbrechen")
+            tr("Beim Beenden gehen die ungesicherte Aufnahme und alle Einträge dieses Meetings verloren.")
+        alert.addButton(withTitle: tr("Zum Meeting"))
+        alert.addButton(withTitle: tr("Verwerfen und beenden")).hasDestructiveAction = true
+        alert.addButton(withTitle: tr("Abbrechen"))
         switch alert.runModal() {
         case .alertSecondButtonReturn: return .terminateNow
         case .alertFirstButtonReturn: if !model.isLocked { model.navigate(.meetings) }
@@ -325,7 +372,7 @@ final class MacDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     func applicationWillTerminate(_ notification: Notification) {
         accessWatch?.cancel()
-        model.close()
+        if !deferredLaunch { model.close() }
         DistributedNotificationCenter.default().removeObserver(self)
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         if let item { NSStatusBar.system.removeStatusItem(item) }
@@ -352,7 +399,7 @@ final class MacDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc private func sessionChanged(_ note: Notification) {
         switch note.name {
         case NSWorkspace.didActivateApplicationNotification:
-            model.applicationActivated()
+            if !paused && !deferredLaunch { model.applicationActivated() }
             return
         case NSWorkspace.willSleepNotification: sleeping = true
         case NSWorkspace.didWakeNotification: sleeping = false
@@ -364,12 +411,19 @@ final class MacDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case .init("com.apple.screenIsUnlocked"): locked = false
         default: return
         }
-        let pause = locked || sleeping || displayAsleep || sessionInactive
+        let pause = paused
         guard model.isLocked != pause else { return }
+        // A modifier press can still be waiting for its chord timer when
+        // the session becomes active. Require a fresh press after wake.
+        if !pause { model.shortcuts.resetInput() }
         model.isLocked = pause
         if pause {
             model.suspend()
             _ = model.noteSession.flush()
+        } else if deferredLaunch {
+            deferredLaunch = false
+            startModel()
+            return
         } else {
             model.updateSystem()
             if model.startupError.isEmpty {

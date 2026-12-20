@@ -14,7 +14,7 @@ fn punctuation(c: char) -> bool {
 
 pub fn code_like(text: &str) -> bool {
     text.contains(['=', '{', '}'])
-        || ["()", " :: ", " --", "$(", "->", "&&", "||"]
+        || ["()", " :: ", " --", "$(", "->", "&&", "||", "```", "~~~"]
             .iter()
             .any(|pattern| text.contains(pattern))
         || text.lines().any(|line| {
@@ -76,7 +76,7 @@ pub fn replace<'a>(source: &'a str, rules: &[Alias]) -> Cow<'a, str> {
     let mut result = String::new();
     let mut cursor = 0;
     let mut copied = 0;
-    let mut code = false;
+    let mut backticks = 0;
     while cursor < source.len() {
         let tail = source[cursor..].trim_start();
         let Some(first) = tail.split_whitespace().next() else {
@@ -85,10 +85,18 @@ pub fn replace<'a>(source: &'a str, rules: &[Alias]) -> Cow<'a, str> {
         let start = source.len() - tail.len();
         cursor = start + first.len();
         if first.contains('`') {
-            code ^= first.bytes().filter(|&b| b == b'`').count() % 2 == 1;
+            // Markdown spans can use two delimiters to quote a literal single
+            // backtick. Only a run of the original length closes the span.
+            for run in first.split(|ch| ch != '`').filter(|run| !run.is_empty()) {
+                if backticks == 0 {
+                    backticks = run.len();
+                } else if backticks == run.len() {
+                    backticks = 0;
+                }
+            }
             continue;
         }
-        if code || first.contains(['/', '@', '\\']) {
+        if backticks != 0 || first.contains(['/', '@', '\\']) {
             continue;
         }
         let word = first.trim_start_matches(['„', '“', '«', '(', '[', '"']);

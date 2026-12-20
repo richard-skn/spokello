@@ -22,7 +22,9 @@ const MISSING: &str =
 const UNAVAILABLE: &str = "Mikrofon nicht verfügbar. Prüfe in Windows unter „Datenschutz und Sicherheit“ die Mikrofonfreigabe für Desktop-Apps.";
 const FAILED: &str = "Die Aufnahme wurde unterbrochen. Prüfe das Eingabegerät.";
 
-pub(super) fn session() -> Option<String> {
+/// A recognised lock must also suspend a newly started app. An unavailable
+/// WTS service can still permit offline library access, never audio or input.
+pub(super) fn session() -> Result<Option<String>> {
     let mut data = ptr::null_mut();
     let mut bytes = 0;
     // SAFETY: WTS owns the returned record until WTSFreeMemory. Check its size
@@ -37,17 +39,19 @@ pub(super) fn session() -> Option<String> {
         ) == 0
             || data.is_null()
         {
-            return None;
+            return Err(SESSION.into());
         }
-        let mut result = None;
+        let mut result = Err(SESSION.into());
         if bytes as usize >= size_of::<WTSINFOEXW>() {
             let record = &*data.cast::<WTSINFOEXW>();
             if record.Level == 1 {
                 let info = &record.Data.WTSInfoExLevel1;
-                if info.SessionState == WTSActive
-                    && info.SessionFlags == WTS_SESSIONSTATE_UNLOCK as i32
+                if info.SessionState != WTSActive
+                    || info.SessionFlags == WTS_SESSIONSTATE_LOCK as i32
                 {
-                    result = Some(format!("{}-{}", info.SessionId, info.LogonTime));
+                    result = Ok(None);
+                } else if info.SessionFlags == WTS_SESSIONSTATE_UNLOCK as i32 {
+                    result = Ok(Some(format!("{}-{}", info.SessionId, info.LogonTime)));
                 }
             }
         }
@@ -130,12 +134,12 @@ pub fn resolve_mic(input: &str) -> Result<(String, String)> {
     {
         return Ok(d);
     }
-    Err("Wähle unter „Audio & Sprache“ ein festes Mikrofon.".into())
+    Err(tr!("Wähle unter „Audio & Sprache“ ein festes Mikrofon.").into())
 }
 
 #[path = "wasapi.rs"]
 mod wasapi;
-pub use wasapi::active_capture;
+pub use wasapi::{active_capture, capture_pid};
 
 pub(super) enum Prepared {
     Mic { index: u32, selected: String },

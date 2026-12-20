@@ -19,8 +19,8 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
 PUBLIC = ROOT / "updates/publisher.b64"
-MANIFEST = "Whisperless-Update-v1.json"
-SIGNATURE = "Whisperless-Update-v1.sig"
+MANIFEST = "Spokello-Update-v1.json"
+SIGNATURE = "Spokello-Update-v1.sig"
 MAX_AGE = 90 * 86400
 
 
@@ -42,12 +42,12 @@ def release():
 
 def names(version):
     return {
-        "macos-arm64": f"Whisperless-{version}-macos-arm64.zip",
-        "arch-x86_64": f"whisperless-{version.replace('-', '')}-1-x86_64.pkg.tar.zst",
-        "debian-x86_64": f"whisperless_{version}-1_amd64.deb",
-        "fedora-x86_64": f"whisperless-{version}-1.x86_64.rpm",
-        "windows-x86_64": f"Whisperless-{version}-windows-x86_64.exe",
-        "android": f"Whisperless-{version}.apk",
+        "macos-arm64": f"Spokello-{version}-macos-arm64.zip",
+        "arch-x86_64": f"spokello-{version.replace('-', '')}-1-x86_64.pkg.tar.zst",
+        "debian-x86_64": f"spokello_{version}-1_amd64.deb",
+        "fedora-x86_64": f"spokello-{version}-1.x86_64.rpm",
+        "windows-x86_64": f"Spokello-{version}-windows-x86_64.exe",
+        "android": f"Spokello-{version}.apk",
     }
 
 
@@ -72,14 +72,16 @@ def package(path, version, build):
                     if not {"AndroidManifest.xml", "classes.dex"} <= files:
                         raise ValueError("Android-Paket unvollständig.")
                 else:
-                    main = "Whisperless.app/Contents/"
-                    if (not all(f.startswith("Whisperless.app/") for f in files)
-                            or main + "MacOS/Whisperless" not in files
+                    main = "Spokello.app/Contents/"
+                    if (not all(f.startswith("Spokello.app/") for f in files)
+                            or main + "MacOS/Spokello" not in files
                             or archive.getinfo(main + "Info.plist").file_size > 65536):
                         raise ValueError("Mac-Paket darf nur die App enthalten.")
                     meta = plistlib.loads(archive.read(main + "Info.plist"))
                     if (meta["WhisperlessVersion"] != version or int(meta["CFBundleVersion"]) != build
-                            or meta["CFBundleIdentifier"] != "app.whisperless.macos"):
+                            or meta["CFBundleIdentifier"] != "app.whisperless.macos"
+                            or meta.get("CFBundleExecutable") != "Spokello"
+                            or meta.get("CFBundleDisplayName") != "Spokello"):
                         raise ValueError("Mac-Build unterscheidet sich vom Quellstand.")
         file.seek(0)
         sha = hashlib.sha256()
@@ -98,7 +100,7 @@ def check_linux(data, kind, version):
     desktop = "app.whisperless.Desktop.desktop"
     expected = {
         "usr/share/whisperless/package-format": (kind + "\n").encode("ascii"),
-        "usr/share/doc/whisperless/Build.txt": f"Whisperless {version}\nGTK 4 + CLI\nx86_64-unknown-linux-gnu\n".encode(),
+        "usr/share/doc/whisperless/Build.txt": f"Spokello {version}\nGTK 4 + CLI\nx86_64-unknown-linux-gnu\n".encode(),
         "usr/bin/whisperless": (common / "whisperless").read_bytes(),
         f"usr/share/applications/{desktop}": (common / desktop).read_bytes(),
         "usr/lib/systemd/user/whisperless.service": (common / "whisperless.service").read_bytes(),
@@ -132,7 +134,7 @@ def check_build(path, data, version, build):
         verify_pe(path, data)
         numeric = f"{version.split('-')[0]}.{build}"
         if b"NullsoftInst" not in data or any(
-                (v + "\0").encode("utf-16le") not in data for v in ("Whisperless", version, numeric)):
+                (v + "\0").encode("utf-16le") not in data for v in ("Spokello", version, numeric)):
             raise ValueError("Falsches Windows-Setup.")
     elif path.suffix == ".apk":
         tools = Path(os.environ["ANDROID_HOME"]) / "build-tools/36.0.0"
@@ -147,7 +149,7 @@ def check_build(path, data, version, build):
         if (not re.fullmatch(r"[0-9a-f]{64}", expected)
                 or re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([0-9a-f]+)$", cert, re.M) != [expected]
                 or f"package: name='app.whisperless.android' versionCode='{build}' versionName='{version}'" not in metadata
-                or "application-debuggable" in metadata):
+                or "application-label:'Spokello'" not in metadata or "application-debuggable" in metadata):
             raise ValueError("Unerwartete Android-Signatur oder Paketdaten.")
     elif path.suffix in {".zst", ".deb", ".rpm"}:
         kind = {".zst": "arch", ".deb": "deb", ".rpm": "rpm"}[path.suffix]

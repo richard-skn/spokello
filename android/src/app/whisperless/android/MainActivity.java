@@ -164,7 +164,7 @@ public final class MainActivity extends Activity {
     @Override protected void onPause() {
         UpdateInstaller.foreground(this, false);
         if (state != State.IDLE && state != State.SAVING) {
-            discard("Abgebrochen, weil Whisperless den Vordergrund verlassen hat.");
+            discard("Abgebrochen, weil Spokello den Vordergrund verlassen hat.");
         }
         super.onPause();
     }
@@ -554,7 +554,7 @@ public final class MainActivity extends Activity {
 
     private void copyDraft() {
         if (!fitsTransfer()) return;
-        ClipData clip = ClipData.newPlainText("Whisperless", draft.getText().toString());
+        ClipData clip = ClipData.newPlainText("Spokello", draft.getText().toString());
         PersistableBundle metadata = new PersistableBundle();
         metadata.putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true);
         clip.getDescription().setExtras(metadata);

@@ -1,5 +1,7 @@
 //! Shared native GTK desktop. Only the OS adapters differ between Linux and Windows.
 #![cfg_attr(windows, windows_subsystem = "windows")]
+#[macro_use]
+mod i18n;
 mod analysis;
 mod audio;
 mod capture;
@@ -11,6 +13,7 @@ mod desktop;
 #[cfg(windows)]
 #[path = "windows/instance.rs"]
 mod instance;
+mod issue;
 mod keys;
 mod library;
 mod preferences;
@@ -41,14 +44,14 @@ use ui::*;
 use whisperless_core::Engine;
 type Result<T> = std::result::Result<T, String>;
 const ID: &str = "app.whisperless.Desktop";
-const VERSION: &str = env!("CARGO_PKG_VERSION");
-const BUILD: u32 = 9;
+const BUILD: u32 = 10;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Page {
     Home,
     History,
     Notes,
     Meetings,
+    Dictionary,
     Shortcuts,
     Audio,
     Account,
@@ -61,6 +64,11 @@ const NAV: &[(Page, &str, &str)] = &[
     (Page::History, "Verlauf", "document-open-recent-symbolic"),
     (Page::Notes, "Notizen", "document-edit-symbolic"),
     (Page::Meetings, "Meetings", "system-users-symbolic"),
+    (
+        Page::Dictionary,
+        "Wörterbuch",
+        "accessories-dictionary-symbolic",
+    ),
     (Page::Shortcuts, "Tastenkürzel", "input-keyboard-symbolic"),
     (
         Page::Audio,
@@ -71,11 +79,21 @@ const NAV: &[(Page, &str, &str)] = &[
     (Page::Privacy, "Datenschutz", "changes-prevent-symbolic"),
     (Page::General, "Allgemein", "preferences-system-symbolic"),
 ];
+const SHELL_ACTIONS: &[(&str, &str, Page)] = &[
+    ("home", "Spokello öffnen", Page::Home),
+    ("notes", "Neue Notiz", Page::Notes),
+    ("meetings", "Meetings", Page::Meetings),
+    ("audio", "Mikrofon testen", Page::Audio),
+    ("settings", "Einstellungen", Page::General),
+];
 
 #[derive(Clone)]
 struct App(Rc<State>);
 struct State {
     window: gtk::ApplicationWindow,
+    menu: gio::Menu,
+    issue_badge: gtk::Button,
+    issue_serial: Cell<u64>,
     engine: Arc<Engine>,
     dir: PathBuf,
     prefs: RefCell<Prefs>,
@@ -89,7 +107,9 @@ struct State {
     notice_id: Cell<u32>,
     status: gtk::Label,
     locked: Cell<bool>,
-    observed_session: Cell<bool>,
+    observed_session: RefCell<Option<String>>,
+    checking_session: Cell<bool>,
+    recheck_session: Cell<bool>,
     session_unknown: Cell<bool>,
     local_issue: Cell<Option<&'static str>>,
     before: RefCell<Option<Box<dyn Fn() -> bool>>>,
@@ -100,6 +120,7 @@ struct State {
     registering: Cell<bool>,
     key_error: RefCell<String>,
     key_active: Cell<bool>,
+    local_key: Cell<Option<(u32, usize)>>,
     task: Cell<Task>,
     browse_provider: Cell<Option<&'static str>>,
     browse_local: Cell<Option<bool>>,
@@ -108,7 +129,7 @@ struct State {
     checking_key: Cell<bool>,
     key_info: RefCell<(String, String)>,
     update: updates::Updater,
-    starting: Instant,
+    starting: Cell<Instant>,
     terminating: Cell<bool>,
     practice: RefCell<Option<gtk::Label>>,
     bind_editor: Cell<Option<usize>>,
@@ -116,6 +137,14 @@ struct State {
 // Return results to GTK as soon as the I/O worker completes, without
 // polling an extra channel throughout a long model download.
 fn work<T: Send + 'static>(
+    task: impl FnOnce() -> Result<T> + Send + 'static,
+    done: impl FnOnce(Result<T>) + 'static,
+) {
+    work_raw(task, move |result| done(result.map_err(i18n::error)));
+}
+
+// A cached diagnostic is rendered in the language selected when its page opens.
+fn work_raw<T: Send + 'static>(
     task: impl FnOnce() -> Result<T> + Send + 'static,
     done: impl FnOnce(Result<T>) + 'static,
 ) {
@@ -130,23 +159,26 @@ fn work<T: Send + 'static>(
 impl App {
     fn new(gtk_app: &gtk::Application) -> Result<Self> {
         let (engine, dir, prefs) = preferences::open()?;
+        i18n::set(&prefs.ui_language, &glib::language_names());
         let theme = gtk::CssProvider::new();
-        theme.connect_parsing_error(|_, _, e| eprintln!("Oberfläche: {e}"));
+        theme.connect_parsing_error(|_, _, e| eprintln!("GTK: {e}"));
         ui::theme(&theme, &prefs.theme);
         gtk::style_context_add_provider_for_display(
-            &gtk::gdk::Display::default().ok_or("Keine Anzeige.")?,
+            &gtk::gdk::Display::default().ok_or(tr!("Keine Anzeige."))?,
             &theme,
             gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
         );
         let window = gtk::ApplicationWindow::builder()
             .application(gtk_app)
-            .title("Whisperless")
+            .title("Spokello")
             .icon_name(ID)
             .default_width(1090)
             .default_height(760)
             .build();
         window.add_css_class("whisperless");
         window.set_size_request(790, 520);
+        #[cfg(windows)]
+        window.connect_realize(desktop::fit_start_window);
         let header = gtk::HeaderBar::new();
         header.set_title_widget(Some(&gtk::Box::new(gtk::Orientation::Horizontal, 0)));
         window.set_titlebar(Some(&header));
@@ -180,6 +212,12 @@ impl App {
         };
         let app = App(Rc::new(State {
             window,
+            menu: gio::Menu::new(),
+            issue_badge: gtk::Button::builder()
+                .action_name("win.issue")
+                .visible(false)
+                .build(),
+            issue_serial: Cell::default(),
             engine: Arc::new(engine),
             dir,
             prefs: RefCell::new(prefs),
@@ -193,7 +231,9 @@ impl App {
             notice_id: Cell::default(),
             status: hint(""),
             locked: Cell::default(),
-            observed_session: Cell::default(),
+            observed_session: RefCell::default(),
+            checking_session: Cell::default(),
+            recheck_session: Cell::default(),
             session_unknown: Cell::default(),
             local_issue: Cell::default(),
             before: RefCell::default(),
@@ -204,6 +244,7 @@ impl App {
             registering: Cell::default(),
             key_error: Default::default(),
             key_active: Cell::default(),
+            local_key: Cell::default(),
             task: Cell::default(),
             browse_provider: Cell::default(),
             browse_local: Default::default(),
@@ -212,15 +253,26 @@ impl App {
             checking_key: Cell::default(),
             key_info: Default::default(),
             update: Default::default(),
-            starting: Instant::now(),
+            starting: Cell::new(Instant::now()),
             terminating: Cell::default(),
             practice: Default::default(),
             bind_editor: Cell::default(),
         }));
+        app.watch_theme();
         app.shell_actions(&header);
         app.render();
-        if app.prefs().shortcuts && !app.prefs().setup {
+        let prefs = app.prefs();
+        if prefs.shortcuts && !prefs.setup {
             app.register_bindings()
+        }
+        if !prefs.setup && prefs.local() {
+            // Warm the verification cache without delaying GTK or opening the
+            // microphone. Capture still checks the file and reports any error.
+            let engine = app.engine();
+            work(
+                move || engine.call("localReady", json!({"model":prefs.model})),
+                |_| {},
+            );
         }
         app.watch_session();
         app.schedule_updates();
@@ -233,7 +285,15 @@ impl App {
         self.0.engine.clone()
     }
     pub fn call(&self, op: &str, args: Value) -> Result<Value> {
-        self.0.engine.call(op, args)
+        let result = self.0.engine.call(op, args).map_err(i18n::error);
+        if matches!(
+            op,
+            "setSettings" | "deleteHistory" | "clearAudio" | "clearText" | "clearHistory"
+        ) && self.0.audio.live_recovery.borrow().is_some()
+        {
+            self.sync_live_recovery();
+        }
+        result
     }
     pub fn settings(&self) -> Value {
         self.call("settings", Value::Null)
@@ -243,10 +303,14 @@ impl App {
         self.settings()["privateMode"] != false
     }
     pub fn locked(&self) -> bool {
+        #[cfg(windows)]
+        if instance::revocation_pending() {
+            return true;
+        }
         self.0.locked.get()
     }
     pub fn busy(&self) -> bool {
-        self.0.audio.active() || self.0.checking_key.get()
+        self.0.audio.active() || self.0.audio.retrying.get() || self.0.checking_key.get()
     }
     pub fn prefs(&self) -> Prefs {
         self.0.prefs.borrow().clone()
@@ -263,7 +327,7 @@ impl App {
     pub fn copy(&self, text: &str) {
         if !self.locked() && !text.is_empty() {
             self.0.window.clipboard().set_text(text);
-            self.notice("Kopiert.")
+            self.notice(tr!("Kopiert."))
         }
     }
     pub fn notice(&self, text: &str) {
@@ -272,7 +336,7 @@ impl App {
         }
         let id = self.0.notice_id.get().wrapping_add(1);
         self.0.notice_id.set(id);
-        self.0.message.set_text(text);
+        self.0.message.set_text(i18n::text(text));
         self.0.message.set_visible(true);
         let app = self.clone();
         glib::timeout_add_local_once(Duration::from_secs(6), move || {
@@ -295,9 +359,16 @@ impl App {
         let prev = self.prefs();
         let mut p = prev.clone();
         f(&mut p);
-        p.save(&self.0.dir)?;
+        p.save(&self.0.dir)
+            .inspect_err(|_| self.refresh_issue(Some("WL-STORE-01")))?;
         if p.theme != prev.theme {
             ui::theme(&self.0.theme, &p.theme)
+        }
+        if p.ui_language != prev.ui_language {
+            i18n::set(&p.ui_language, &glib::language_names());
+            self.refresh_menu();
+            self.0.key_info.take();
+            self.0.input_error.take();
         }
         if p.input != prev.input
             || p.speech_for(Task::Meeting) != prev.speech_for(Task::Meeting)
@@ -331,8 +402,11 @@ impl App {
             self.0.browse_provider.set(None);
         }
         if self.meeting_active() && matches!(page, Page::Account | Page::Privacy | Page::Setup(_)) {
-            self.notice("Beende zuerst das Meeting.");
+            self.notice(tr!("Beende zuerst das Meeting."));
             return;
+        }
+        if (self.0.page.get() == Page::Notes) != (page == Page::Notes) {
+            self.note_route_changed();
         }
         self.0.page.set(page);
         self.render()
@@ -371,6 +445,7 @@ impl App {
             Page::History => library::history(self),
             Page::Notes => library::notes(self),
             Page::Meetings => self.meetings(),
+            Page::Dictionary => library::dictionary::page(self),
             Page::Shortcuts => self.shortcuts(),
             Page::Audio => self.audio_page(),
             Page::Account => self.account(false),
@@ -384,10 +459,10 @@ impl App {
             content.set_margin_bottom(18);
         }
         if let Some((_, name, _)) = NAV.iter().find(|(id, _, _)| *id == page) {
-            content.update_property(&[gtk::accessible::Property::Label(name)]);
+            content.update_property(&[gtk::accessible::Property::Label(i18n::text(name))]);
         }
         content.set_vexpand(true);
-        if matches!(page, Page::Notes | Page::History) {
+        if matches!(page, Page::Notes | Page::History | Page::Dictionary) {
             self.0.content.append(&content)
         } else {
             self.0.content.append(&scroll(&content))
@@ -404,7 +479,7 @@ impl App {
         pad(&brand, 20, 15);
         brand.set_margin_top(9);
         brand.append(&mark(31));
-        let name = label("Whisperless");
+        let name = label("Spokello");
         name.add_css_class("wordmark");
         brand.append(&name);
         side.append(&brand);
@@ -412,7 +487,7 @@ impl App {
         pad(&navigation, 12, 1);
         for &(page, name, icon) in NAV {
             if page == Page::Shortcuts {
-                let t = hint("Einstellungen");
+                let t = hint(tr!("Einstellungen"));
                 t.add_css_class("section");
                 pad(&t, 12, 6);
                 t.set_margin_top(19);
@@ -429,7 +504,7 @@ impl App {
                 b.update_state(&[gtk::accessible::State::Selected(Some(true))]);
                 symbol.add_css_class("accent")
             }
-            let text = label(name);
+            let text = label(i18n::text(name));
             text.set_wrap(false);
             text.set_hexpand(true);
             r.append(&symbol);
@@ -462,9 +537,9 @@ impl App {
         let line = if p.local() {
             preferences::model_title(&p.model)
         } else if p.model == preferences::LIVE {
-            "Live-Transkription"
+            tr!("Live-Transkription")
         } else {
-            "Nach dem Diktat"
+            tr!("Nach dem Diktat")
         };
         let detail = hint(line);
         detail.set_margin_start(20);
@@ -475,30 +550,38 @@ impl App {
         let text = if self.0.audio.active() {
             self.audio_status()
         } else if !self.0.key_error.borrow().is_empty() {
-            "Kürzel prüfen".into()
+            tr!("Kürzel prüfen").into()
         } else if self.private() {
-            "Privatmodus".into()
+            tr!("Privatmodus").into()
         } else if self.0.prefs.borrow().setup {
-            "Einrichtung".into()
+            tr!("Einrichtung").into()
         } else if let Some(issue) = self.0.local_issue.get() {
             issue.into()
         } else if self.0.session_unknown.get() {
-            "Sitzung prüfen".into()
+            tr!("Sitzung prüfen").into()
         } else {
             // Choosing a model doesn't confirm microphone access or a credential.
-            preferences::provider(&self.0.prefs.borrow().model).into()
+            i18n::text(preferences::provider(&self.0.prefs.borrow().model)).into()
         };
         self.0.status.set_text(&text)
     }
+    fn refresh_menu(&self) {
+        let menu = &self.0.menu;
+        menu.remove_all();
+        for &(id, name, _) in SHELL_ACTIONS {
+            menu.append(Some(i18n::text(name)), Some(&format!("win.{id}")));
+        }
+        if self.0.audio.live_recovery.borrow().is_some() {
+            menu.append(Some(tr!("Live-Diktat retten …")), Some("win.recover"));
+        }
+        menu.append(Some(tr!("Fehler melden …")), Some("win.issue"));
+        self.0
+            .issue_badge
+            .set_tooltip_text(Some(tr!("Fehler melden …")));
+        menu.append(Some(tr!("Spokello beenden")), Some("win.quit"));
+    }
     fn shell_actions(&self, header: &gtk::HeaderBar) {
-        let actions = gio::Menu::new();
-        for (id, name, page) in [
-            ("home", "Whisperless öffnen", Page::Home),
-            ("notes", "Neue Notiz", Page::Notes),
-            ("meetings", "Meetings", Page::Meetings),
-            ("audio", "Mikrofon testen", Page::Audio),
-            ("settings", "Einstellungen", Page::General),
-        ] {
+        for &(id, _, page) in SHELL_ACTIONS {
             let action = gio::SimpleAction::new(id, None);
             let app = self.clone();
             action.connect_activate(move |_, _| {
@@ -512,23 +595,36 @@ impl App {
                 app.window().present()
             });
             self.0.window.add_action(&action);
-            actions.append(Some(name), Some(&format!("win.{id}")));
         }
+        let issue = gio::SimpleAction::new("issue", None);
+        let app = self.clone();
+        issue.connect_activate(move |_, _| app.present_issue(None));
+        self.0.window.add_action(&issue);
+        let recovery = gio::SimpleAction::new("recover", None);
+        let app = self.clone();
+        recovery.connect_activate(move |_, _| library::open_live_recovery(&app));
+        self.0.window.add_action(&recovery);
         let quit = gio::SimpleAction::new("quit", None);
         let app = self.clone();
         quit.connect_activate(move |_, _| app.quit());
         self.0.window.add_action(&quit);
-        actions.append(Some("Whisperless beenden"), Some("win.quit"));
+        self.refresh_menu();
         let menu = gtk::MenuButton::builder()
             .icon_name("open-menu-symbolic")
-            .tooltip_text("Whisperless")
-            .menu_model(&actions)
+            .tooltip_text("Spokello")
+            .menu_model(&self.0.menu)
             .build();
         menu.add_css_class("flat");
         header.pack_end(&menu);
+        self.0.issue_badge.add_css_class("text-action");
+        header.pack_end(&self.0.issue_badge);
         if let Some(app) = self.0.window.application() {
             app.set_accels_for_action("win.quit", &["<Primary>q"]);
-            for (name, page) in [("open-meeting", Page::Meetings), ("open-home", Page::Home)] {
+            for (name, page) in [
+                ("open-meeting", Page::Meetings),
+                ("open-home", Page::Home),
+                ("open-history", Page::History),
+            ] {
                 let action = gio::SimpleAction::new(name, None);
                 let this = self.clone();
                 action.connect_activate(move |_, _| {
@@ -551,7 +647,7 @@ impl App {
             }
             app.cancel_test();
             if app.meeting_active() {
-                app.notice("Beende oder verwirf zuerst die Meeting-Aufnahme.");
+                app.notice(tr!("Beende oder verwirf zuerst die Meeting-Aufnahme."));
                 return glib::Propagation::Stop;
             }
             if app.prefs().background && !app.prefs().setup {
@@ -563,10 +659,21 @@ impl App {
         });
         let app = self.clone();
         self.window().connect_is_active_notify(move |w| {
+            // The Linux portal does not provide a window identity with the
+            // key event, so crossing this boundary can also change providers.
+            #[cfg(target_os = "linux")]
+            if app.0.page.get() == Page::Notes {
+                app.note_route_changed();
+            }
             if !w.is_active() {
+                #[cfg(windows)]
+                app.note_changed();
                 let tested = app.0.audio.active()
                     && matches!(app.0.page.get(), Page::Setup(_) | Page::Audio);
                 app.cancel_test();
+                // GTK may direct the physical release to the next window.
+                // Only complete a press that this controller handled locally.
+                app.key_release(None);
                 if tested && !app.0.audio.active() {
                     app.refresh()
                 }
@@ -574,13 +681,13 @@ impl App {
         });
         let controller = gtk::EventControllerKey::new();
         let app = self.clone();
-        controller.connect_key_pressed(move |_, key, _, mods| app.key_press(key, mods));
+        controller.connect_key_pressed(move |_, key, code, mods| app.key_press(key, code, mods));
         let app = self.clone();
-        controller.connect_key_released(move |_, key, _, _| app.key_release(key));
+        controller.connect_key_released(move |_, _, code, _| app.key_release(Some(code)));
         controller.set_propagation_phase(gtk::PropagationPhase::Capture);
         self.0.window.add_controller(controller);
         let app = self.clone();
-        desktop::on_shortcut(move |action, mode| app.shortcut(action, mode));
+        desktop::on_shortcut(move |action, mode, edge| app.shortcut_at(action, mode, edge));
     }
     fn quit(&self) {
         if !self.can_leave() || self.0.terminating.get() {
@@ -589,15 +696,16 @@ impl App {
         if self.meeting_active() || self.meeting_draft() {
             self.window().present();
             self.go(Page::Meetings);
-            self.notice("Sichere oder verwirf zuerst das Meeting.");
+            self.notice(tr!("Sichere oder verwirf zuerst das Meeting."));
             return;
         }
         #[cfg(windows)]
-        if self.prefs().updates && !self.busy() {
+        if self.prefs().updates {
             let _ = self.start_installer();
         }
         self.0.terminating.set(true);
         self.cancel_capture();
+        self.clear_session_reports();
         if !self.0.downloaded.borrow().is_empty() {
             let _ = self.call(
                 "cancelDownload",
@@ -612,68 +720,158 @@ impl App {
             a.quit()
         }
     }
+    fn watch_theme(&self) {
+        let settings = gtk::Settings::default().expect("GTK");
+        let weak = Rc::downgrade(&self.0);
+        let handler = settings.connect_notify_local(None, move |_, property| {
+            if matches!(
+                property.name(),
+                "gtk-theme-name"
+                    | "gtk-interface-color-scheme"
+                    | "gtk-application-prefer-dark-theme"
+            ) && let Some(state) = weak.upgrade()
+                && state.prefs.borrow().theme == "system"
+            {
+                ui::theme(&state.theme, "system");
+            }
+        });
+        let handler = Cell::new(Some(handler));
+        self.window().connect_destroy(move |_| {
+            if let Some(id) = handler.take() {
+                settings.disconnect(id);
+            }
+        });
+    }
     fn watch_session(&self) {
-        let pending = Rc::new(Cell::new(false));
+        // A newly started Windows app may have missed the original lock event.
+        #[cfg(windows)]
+        {
+            self.0.root.set_visible(false);
+            self.check_session();
+        }
         let app = self.clone();
         glib::timeout_add_local(Duration::from_secs(3), move || {
             if app.0.terminating.get() {
                 return glib::ControlFlow::Break;
             }
             if !app.window().is_visible()
-                && !app.0.audio.active()
+                && !app.busy()
                 && !app.prefs().detect_meetings
+                && !app.0.issue_badge.get_visible()
+                && app.0.audio.live_recovery.borrow().is_none()
+                && app.0.audio.newest_draft().is_none()
                 && !app.locked()
             {
+                // A background login can precede Remote Desktop Services.
+                // Retry just the subscription, even before the first shortcut.
+                #[cfg(windows)]
+                instance::watch_session();
                 return glib::ControlFlow::Continue;
             }
-            if !pending.replace(true) {
-                let app = app.clone();
-                let pending = pending.clone();
-                work(audio::session_id, move |result| {
-                    pending.set(false);
-                    if app.0.terminating.get() {
-                        return;
-                    }
-                    let unlocked = result.is_ok();
-                    if unlocked {
-                        app.0.observed_session.set(true)
-                    }
-                    let lock = !unlocked && app.0.observed_session.get();
-                    let unknown = !unlocked && !lock;
-                    if app.0.session_unknown.replace(unknown) != unknown {
-                        app.refresh_status();
-                    }
-                    if app.0.locked.replace(lock) != lock {
-                        app.0.root.set_visible(!lock);
-                        if lock {
-                            app.0.epoch.set(app.0.epoch.get().wrapping_add(1));
-                            app.disarm();
-                            app.cancel_capture();
-                            app.0.message.set_visible(false);
-                            library::reset_session();
-                            if let Some(a) = app.window().application() {
-                                for window in a.windows() {
-                                    if window != app.window() {
-                                        window.close()
-                                    }
-                                }
-                            }
-                        } else {
-                            app.refresh()
-                        }
-                    }
-                    app.check_meetings(result.ok().as_deref());
-                });
+            if !app.0.checking_session.get() {
+                app.check_session();
             }
             glib::ControlFlow::Continue
         });
+    }
+
+    fn check_session(&self) {
+        if self.0.checking_session.replace(true) {
+            self.0.recheck_session.set(true);
+            return;
+        }
+        let app = self.clone();
+        work_raw(audio::session_status, move |result| {
+            app.0.checking_session.set(false);
+            if app.0.terminating.get() {
+                return;
+            }
+            // A desktop notification supersedes a query already in flight.
+            if app.0.recheck_session.replace(false) {
+                app.check_session();
+                return;
+            }
+            #[cfg(windows)]
+            if instance::revocation_pending() {
+                return;
+            }
+            let unknown =
+                result.is_err() && app.0.observed_session.borrow().is_none() && !app.locked();
+            if app.0.session_unknown.replace(unknown) != unknown {
+                app.refresh_status();
+            }
+            let session = result.ok().flatten();
+            let changed = app
+                .0
+                .observed_session
+                .borrow()
+                .as_ref()
+                .is_some_and(|previous| {
+                    session.as_ref().is_some_and(|current| previous != current)
+                });
+            if changed || (session.is_none() && !unknown) {
+                app.suspend_session();
+            }
+            if app.0.observed_session.borrow().as_ref() != session.as_ref() {
+                app.0.observed_session.replace(session.clone());
+            }
+            if session.is_some() {
+                #[cfg(windows)]
+                instance::watch_session();
+                if app.0.locked.replace(false) {
+                    // Ignore queued key edges and double-tap timeouts from the old session.
+                    app.0.starting.set(Instant::now());
+                    #[cfg(windows)]
+                    desktop::resume_shortcuts();
+                    app.refresh();
+                }
+            }
+            app.0.root.set_visible(!app.locked());
+            app.check_meetings(session.as_deref());
+        });
+    }
+
+    fn suspend_session(&self) {
+        if self.0.locked.replace(true) {
+            return;
+        }
+        self.0.local_key.set(None);
+        self.0.root.set_visible(false);
+        self.0.epoch.set(self.0.epoch.get().wrapping_add(1));
+        self.disarm();
+        self.cancel_capture();
+        self.clear_session_reports();
+        self.0.audio.clear_drafts();
+        self.0.audio.clear_probe();
+        if self.0.page.get() == Page::Home {
+            clear(&self.0.content);
+        }
+        self.0.message.set_visible(false);
+        library::reset_session();
+        // GtkAlertDialog windows are transient and need not be in Application.windows().
+        for widget in gtk::Window::list_toplevels() {
+            if let Ok(window) = widget.downcast::<gtk::Window>()
+                && window != self.window()
+                && (window.transient_for().is_some() || window.application().is_some())
+            {
+                window.close();
+            }
+        }
     }
     fn command(&self, args: &[String]) -> bool {
         if self.0.terminating.get() {
             return args == ["--quit"];
         }
         match args {
-            [] => self.window().present(),
+            [] => {
+                if !self.window().is_visible()
+                    && self.0.audio.newest_draft().is_some()
+                    && !self.busy()
+                {
+                    self.go(Page::Home);
+                }
+                self.window().present()
+            }
             [flag] if flag == "--background" => {}
             [flag] if flag == "--quit" => self.quit(),
             [flag] if flag == "--cancel" => self.cancel_capture(),
@@ -699,27 +897,28 @@ impl App {
 }
 
 fn main() -> glib::ExitCode {
+    i18n::set("system", &glib::language_names());
     let args: Vec<_> = std::env::args().skip(1).collect();
     #[cfg(target_os = "linux")]
     if args == ["--install-verified-linux-update"] {
         return match whisperless_core::receive_linux_update() {
             Ok(()) => glib::ExitCode::SUCCESS,
             Err(e) => {
-                eprintln!("{e}");
+                eprintln!("{}", i18n::error(e));
                 glib::ExitCode::FAILURE
             }
         };
     }
     if args == ["--version"] {
-        println!("Whisperless {VERSION} · GTK 4");
+        println!("Spokello {} · GTK 4", whisperless_core::display_version());
         return glib::ExitCode::SUCCESS;
     }
     if args == ["--help"] {
         #[cfg(windows)]
-        println!("whisperless-gtk [--background | --quit | --note | --meetings | --cancel]");
+        println!("Spokello [--background | --quit | --note | --meetings | --cancel]");
         #[cfg(not(windows))]
         println!(
-            "whisperless-gtk [--background | --quit | --note | --meetings | --cancel | --press MODUS | --release MODUS | --toggle MODUS]"
+            "spokello [--background | --quit | --note | --meetings | --cancel | --press MODE | --release MODE | --toggle MODE]"
         );
         return glib::ExitCode::SUCCESS;
     }
@@ -727,7 +926,7 @@ fn main() -> glib::ExitCode {
     {
         // SAFETY: before GTK and threads. The desktop must never create root-owned user data.
         if unsafe { libc::geteuid() } == 0 {
-            eprintln!("Bitte Whisperless als normaler Benutzer starten.");
+            eprintln!("{}", tr!("Bitte Spokello als normaler Benutzer starten."));
             return glib::ExitCode::FAILURE;
         }
         unsafe {
@@ -740,7 +939,7 @@ fn main() -> glib::ExitCode {
         Ok(None) => return glib::ExitCode::SUCCESS,
         Err(()) => return glib::ExitCode::FAILURE,
     };
-    glib::set_application_name("Whisperless");
+    glib::set_application_name("Spokello");
     let gtk_app = gtk::Application::builder()
         .application_id(ID)
         .flags(gio::ApplicationFlags::HANDLES_COMMAND_LINE)
@@ -765,9 +964,9 @@ fn main() -> glib::ExitCode {
                 Ok(app) => {
                     #[cfg(windows)]
                     if !instance::listen(&app) {
-                        app.notice(
-                            "Windows konnte die Weiterleitung an dieses Fenster nicht einrichten.",
-                        );
+                        app.notice(tr!(
+                            "Windows konnte die Weiterleitung an dieses Fenster nicht einrichten."
+                        ));
                         app.window().present();
                     }
                     command_state.replace(Some(app));
@@ -775,15 +974,15 @@ fn main() -> glib::ExitCode {
                 Err(e) => {
                     let window = gtk::ApplicationWindow::builder()
                         .application(a)
-                        .title("Whisperless")
+                        .title("Spokello")
                         .default_width(460)
                         .build();
                     let box_ = column(15);
                     pad(&box_, 22, 24);
-                    box_.append(&heading("Whisperless kann nicht starten"));
-                    box_.append(&label(&e));
+                    box_.append(&heading(tr!("Spokello kann nicht starten")));
+                    box_.append(&label(&i18n::error(e)));
                     let weak = window.downgrade();
-                    box_.append(&button("Schließen", move || {
+                    box_.append(&button(tr!("Schließen"), move || {
                         if let Some(w) = weak.upgrade() {
                             w.close()
                         }
@@ -799,7 +998,7 @@ fn main() -> glib::ExitCode {
         {
             glib::ExitCode::SUCCESS
         } else {
-            eprintln!("Unbekannter Aufruf. Hilfe mit whisperless-gtk --help.");
+            eprintln!("{}", tr!("Unbekannter Aufruf. Hilfe mit --help."));
             glib::ExitCode::FAILURE
         }
     });
@@ -810,6 +1009,8 @@ fn main() -> glib::ExitCode {
         }
     });
     gtk_app.connect_shutdown(move |_| {
+        #[cfg(windows)]
+        instance::stop();
         if let Some(app) = state.borrow().as_ref() {
             app.cancel_capture();
             let _ = app.can_leave();

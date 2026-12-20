@@ -61,7 +61,7 @@ def pack(folder, files):
                                    (os.fsencode(ROOT), os.fsencode(Path.home()), b"/Users/", b"/var/folders/")):
                     raise SystemExit("Leere Datei oder lokaler Pfad im Paket.")
                 meta = tarfile.TarInfo(folder + "/" + name)
-                meta.mode = 0o755 if name.endswith(".sh") or name == "bin/whisperless" else 0o644
+                meta.mode = 0o755 if name.endswith(".sh") or name in ("bin/whisperless", "bin/spokello") else 0o644
                 meta.size = len(data)
                 tar.addfile(meta, io.BytesIO(data))
     return out.getvalue()
@@ -83,6 +83,7 @@ def version():
 
 def kit(binary, notices, build_info, arch=True):
     files = {
+        "bin/spokello": b'#!/bin/sh\nexec "$(dirname -- "$0")/whisperless" "$@"\n',
         "bin/whisperless": binary,
         "bin/whisperless.sha256": checksum("whisperless", binary),
         "README.md": (ROOT / "docs" / ("ARCH-PAKET.md" if arch else "LINUX.md")).read_bytes(),
@@ -104,10 +105,10 @@ def main():
                                     ROOT / "target" / TRIPLE / "release"]):
         raise SystemExit("Ein Ausgabeverzeichnis ist ein symbolischer Link.")
     number = version()
-    folder = f"Whisperless-{number}-Arch-x86_64"
+    folder = f"Spokello-{number}-Arch-x86_64"
     binary = build()
     files = kit(binary, (ROOT / "target/dependency-notices-arch.txt").read_bytes(),
-                f"Whisperless {number}\nCommit {rev}\n{TRIPLE}\n".encode())
+                f"Spokello {number}\nCommit {rev}\n{TRIPLE}\n".encode())
     bundle = pack(folder, files)
     if revision() != rev:
         raise SystemExit("Git-Stand während des Builds verändert.")

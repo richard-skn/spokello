@@ -51,7 +51,7 @@ final class MeetingCapture: NSObject, SCContentSharingPickerObserver, SCStreamDe
 
     func start(excluding bundles: [String]) {
         guard let filter, stream == nil, valid(excluding: bundles) else {
-            receive(.failed("Die App für den Ton ist nicht mehr verfügbar. Wähle sie erneut."))
+            receive(.failed(tr("Die App für den Ton ist nicht mehr verfügbar. Wähle sie erneut.")))
             return
         }
         let config = SCStreamConfiguration()
@@ -63,7 +63,7 @@ final class MeetingCapture: NSObject, SCContentSharingPickerObserver, SCStreamDe
         do {
             try source.addStreamOutput(self, type: .audio, sampleHandlerQueue: .main)
         } catch {
-            receive(.failed("macOS konnte die gewählte Tonquelle nicht einrichten."))
+            receive(.failed(tr("macOS konnte die gewählte Tonquelle nicht einrichten.")))
             return
         }
         stream = source
@@ -75,7 +75,7 @@ final class MeetingCapture: NSObject, SCContentSharingPickerObserver, SCStreamDe
                 }
                 if error != nil {
                     self.receive(
-                        .failed("Die App gibt keinen Ton frei. Prüfe die Freigabe oder wähle nur das Mikrofon."))
+                        .failed(tr("Die App gibt keinen Ton frei. Prüfe die Freigabe oder wähle nur das Mikrofon.")))
                 } else {
                     self.receive(.started)
                 }
@@ -113,7 +113,7 @@ final class MeetingCapture: NSObject, SCContentSharingPickerObserver, SCStreamDe
                 let app = NSRunningApplication(processIdentifier: selected.processID),
                 app.bundleIdentifier == selected.bundleIdentifier, !app.isTerminated
             else {
-                self.receive(.failed("Die Auswahl ist nicht eindeutig oder die App ist ausgeschlossen."))
+                self.receive(.failed(tr("Die Auswahl ist nicht eindeutig oder die App ist ausgeschlossen.")))
                 return
             }
             self.application = app
@@ -132,14 +132,14 @@ final class MeetingCapture: NSObject, SCContentSharingPickerObserver, SCStreamDe
     nonisolated func contentSharingPickerStartDidFailWithError(_ error: Error) {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.picker != nil, self.filter == nil else { return }
-            self.receive(.failed("macOS konnte die App-Auswahl nicht öffnen."))
+            self.receive(.failed(tr("macOS konnte die App-Auswahl nicht öffnen.")))
         }
     }
 
     nonisolated func stream(_ stream: SCStream, didStopWithError error: Error) {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.stream === stream else { return }
-            self.receive(.failed("Die Freigabe für den App-Ton wurde unterbrochen."))
+            self.receive(.failed(tr("Die Freigabe für den App-Ton wurde unterbrochen.")))
         }
     }
 
@@ -151,12 +151,12 @@ final class MeetingCapture: NSObject, SCContentSharingPickerObserver, SCStreamDe
         MainActor.assumeIsolated {
             guard self.stream === stream else { return }
             guard self.application?.isTerminated == false else {
-                receive(.failed("Die App für den Ton wurde geschlossen."))
+                receive(.failed(tr("Die App für den Ton wurde geschlossen.")))
                 return
             }
             let time = sample.presentationTimeStamp.seconds
             guard time.isFinite, let bytes = Self.pcm(sample) else {
-                receive(.failed("Das Tonformat der gewählten App hat sich geändert."))
+                receive(.failed(tr("Das Tonformat der gewählten App hat sich geändert.")))
                 return
             }
             receive(.audio(bytes, time))

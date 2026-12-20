@@ -9,7 +9,7 @@ final class MacHotkeys {
         let modifiers: NSEvent.ModifierFlags
     }
 
-    var onKey: (Int, Bool) -> Void = { _, _ in }
+    var onKey: (Int, Bool, TimeInterval) -> Void = { _, _, _ in }
     var onEscape: () -> Void = {}
     var onModifierCancelled: ((Int) -> Void)?
 
@@ -23,14 +23,18 @@ final class MacHotkeys {
     private var flags: KeyMonitor?
     private var chordMonitor: KeyMonitor?
     private var modifier = ModifierSequence()
-    private var delay: Timer?
+    private var delay: (timer: Timer, pressed: TimeInterval)?
+
+    static var modifierPermissionError: String {
+        tr("Einzelne Sondertasten brauchen die Freigabe zum Einfügen oder die Eingabeüberwachung.")
+    }
 
     static func validated(_ bindings: [Binding]) throws -> [MacChord: Int] {
         var result: [MacChord: Int] = [:]
         for binding in bindings {
             let chord = try MacChord(binding)
             guard result[chord] == nil, !result.values.contains(binding.id) else {
-                throw ShortcutError("Jedes Kürzel und jeder Modus darf nur einmal vorkommen.")
+                throw ShortcutError(tr("Jedes Kürzel und jeder Modus darf nur einmal vorkommen."))
             }
             result[chord] = binding.id
         }
@@ -40,13 +44,12 @@ final class MacHotkeys {
     func install(_ bindings: [Binding]) throws {
         let requested = try Self.validated(bindings)
         guard held.isEmpty, modifier.active == nil else {
-            throw ShortcutError("Lass zuerst das aktive Tastenkürzel los.")
+            throw ShortcutError(tr("Lass zuerst das aktive Tastenkürzel los."))
         }
         var singles: [UInt16: Int] = [:]
         for (chord, id) in requested where chord.isModifier { singles[chord.code] = id }
         if !singles.isEmpty && !AXIsProcessTrusted() && !CGPreflightListenEventAccess() {
-            throw ShortcutError(
-                "Einzelne Sondertasten brauchen die Freigabe zum Einfügen oder die Eingabeüberwachung.")
+            throw ShortcutError(Self.modifierPermissionError)
         }
         if handler == nil { try registerHandler() }
         let next = try Self.updated(
@@ -54,11 +57,8 @@ final class MacHotkeys {
             register: RegisteredKey.init)
         if singles.isEmpty {
             flags = nil
-        } else if flags == nil {
-            guard let monitor = KeyMonitor(.flagsChanged, { [weak self] in self?.modifierChanged($0) }) else {
-                throw ShortcutError("Einzelne Sondertasten sind derzeit nicht verfügbar.")
-            }
-            flags = monitor
+        } else {
+            try startModifierMonitoring()
         }
         modifierIDs = singles
         keys = next
@@ -75,7 +75,7 @@ final class MacHotkeys {
         // Report the first conflict in the same order as the shortcut list.
         for (chord, id) in requested.sorted(by: { $0.value < $1.value }) where !chord.isModifier {
             guard !reserved.contains(chord) else {
-                throw ShortcutError("macOS verwendet dieses Tastenkürzel bereits.")
+                throw ShortcutError(tr("macOS verwendet dieses Tastenkürzel bereits."))
             }
             next[chord] = (try previous[chord]?.key ?? register(chord), id)
         }
@@ -116,6 +116,26 @@ final class MacHotkeys {
         held.removeAll()
     }
 
+    var modifiersPaused: Bool { flags == nil && !modifierIDs.isEmpty }
+
+    func startModifierMonitoring() throws {
+        guard flags == nil else { return }
+        guard let monitor = KeyMonitor(.flagsChanged, { [weak self] in self?.modifierChanged($0) }) else {
+            throw ShortcutError(tr("Einzelne Sondertasten sind derzeit nicht verfügbar."))
+        }
+        flags = monitor
+    }
+
+    // A revoked passive monitor cannot deliver its pending key-up. Leave Carbon keys alone.
+    func stopModifierMonitoring() -> Bool {
+        guard flags != nil else { return false }
+        flags = nil
+        clearDelay()
+        modifier = ModifierSequence()
+        held.subtract(modifierIDs.values)
+        return true
+    }
+
     func uninstall() {
         resetInput()
         flags = nil
@@ -149,27 +169,45 @@ final class MacHotkeys {
                     if down { owner.onEscape() }
                 } else if let id = owner.keys.values.first(where: { $0.key.token == token.id })?.id {
                     if down { owner.apply(owner.modifier.cancel()) }
-                    owner.deliver(id, down)
+                    owner.deliver(id, down, at: GetEventTime(event))
                 } else {
                     return OSStatus(eventNotHandledErr)
                 }
                 return noErr
             }, types.count, &types, Unmanaged.passUnretained(self).toOpaque(), &handler)
-        guard status == noErr else { throw ShortcutError("Tastenkürzel konnten nicht aktiviert werden.") }
+        guard status == noErr else { throw ShortcutError(tr("Tastenkürzel konnten nicht aktiviert werden.")) }
     }
 
-    private func deliver(_ id: Int, _ down: Bool) {
+    private func deliver(_ id: Int, _ down: Bool, at timestamp: TimeInterval) {
         let changed = down ? held.insert(id).inserted : held.remove(id) != nil
         if !down, heldEscape?.id == id { heldEscape = nil }
-        if changed { onKey(id, down) }
+        if changed { onKey(id, down, timestamp) }
     }
 
     // A small grace period keeps an ordinary Option chord from starting a recording.
     private func modifierChanged(_ event: NSEvent) {
-        apply(modifier.change(event.keyCode, flags: event.modifierFlags, id: modifierIDs[event.keyCode]))
+        guard flags != nil else { return }
+        apply(
+            modifier.change(event.keyCode, flags: event.modifierFlags, id: modifierIDs[event.keyCode]),
+            at: event.timestamp)
     }
 
-    private func apply(_ action: ModifierSequence.Action) {
+    @discardableResult
+    func waitForSecondTap(_ id: Int, _ action: @escaping () -> Void) -> DispatchWorkItem {
+        let item = DispatchWorkItem(block: action)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) { [weak self] in
+            guard let self, !item.isCancelled else { return }
+            // A second modifier press may still be waiting for the chord grace period.
+            if self.delay != nil && self.modifier.active?.id == id {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.16, execute: item)
+            } else {
+                item.perform()
+            }
+        }
+        return item
+    }
+
+    private func apply(_ action: ModifierSequence.Action, at timestamp: TimeInterval = 0) {
         switch action {
         case .ignore: break
         case .cancel(let id):
@@ -178,10 +216,11 @@ final class MacHotkeys {
                 if let onModifierCancelled { onModifierCancelled(id) } else { onEscape() }
             }
         case .release(let id):
-            let tapped = delay != nil
+            // Starting the microphone can block the first callback. Measure a tap by its actual events.
+            let pressed = delay?.pressed
             clearDelay()
-            if tapped { deliver(id, true) }
-            deliver(id, false)
+            if let pressed { deliver(id, true, at: pressed) }
+            deliver(id, false, at: timestamp)
         case .press(let id):
             chordMonitor = KeyMonitor([.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]) {
                 [weak self] _ in
@@ -192,17 +231,18 @@ final class MacHotkeys {
                 apply(modifier.cancel())
                 return
             }
-            let timer = Timer(timeInterval: 0.15, repeats: false) { [weak self] _ in
-                self?.delay = nil
-                self?.deliver(id, true)
+            let timer = Timer(timeInterval: 0.15, repeats: false) { [weak self] timer in
+                guard let self, self.delay?.timer === timer else { return }
+                self.delay = nil
+                self.deliver(id, true, at: timestamp)
             }
-            delay = timer
+            delay = (timer, timestamp)
             RunLoop.main.add(timer, forMode: .common)
         }
     }
 
     private func clearDelay() {
-        delay?.invalidate()
+        delay?.timer.invalidate()
         delay = nil
         chordMonitor = nil
     }
@@ -284,7 +324,8 @@ struct MacChord: Hashable {
         var modifiers = binding.modifiers.intersection(Self.mask)
         if let single = Self.modifier(for: binding.keyCode) {
             guard modifiers.isEmpty || modifiers == single else {
-                throw ShortcutError("Wähle Option oder Fn einzeln oder kombiniere Option mit einer weiteren Taste.")
+                throw ShortcutError(
+                    tr("Wähle Option oder Fn einzeln oder kombiniere Option mit einer weiteren Taste."))
             }
             self.init(code: binding.keyCode, flags: 0)
             return
@@ -298,7 +339,7 @@ struct MacChord: Hashable {
         guard key <= 127, !(kVK_Command...kVK_RightControl).contains(key), key != kVK_RightCommand,
             !modifiers.contains(.function),
             functionKey || !modifiers.intersection([.option, .command, .control]).isEmpty
-        else { throw ShortcutError("Wähle ein Kürzel mit ⌘, ⌃ oder ⌥ oder eine Funktionstaste.") }
+        else { throw ShortcutError(tr("Wähle ein Kürzel mit ⌘, ⌃ oder ⌥ oder eine Funktionstaste.")) }
         var carbon = 0
         if modifiers.contains(.command) { carbon |= cmdKey }
         if modifiers.contains(.control) { carbon |= controlKey }
@@ -338,7 +379,7 @@ private final class RegisteredKey {
             EventHotKeyID(signature: Self.signature, id: token), GetApplicationEventTarget(),
             OptionBits(kEventHotKeyExclusive), &hotkey)
         guard status == noErr, let hotkey else {
-            throw ShortcutError("Dieses Tastenkürzel ist belegt oder wird von macOS nicht unterstützt.")
+            throw ShortcutError(tr("Dieses Tastenkürzel ist belegt oder wird von macOS nicht unterstützt."))
         }
         ref = hotkey
     }

@@ -18,7 +18,8 @@ struct Editor {
     oldest: Cell<bool>,
     list: gtk::Box,
     project: gtk::DropDown,
-    title: gtk::Entry,
+    title: gtk::TextView,
+    title_placeholder: gtk::Label,
     body: gtk::TextView,
     placeholder: gtk::Label,
     status: gtk::Label,
@@ -40,35 +41,33 @@ pub fn notes(app: &App) -> gtk::Box {
         pending: RefCell::new(None),
         revision: Cell::new(0),
         projects: RefCell::new(vec![]),
-        search: search("Notizen suchen"),
-        filter: projects::picker("Notizen nach Projekt filtern"),
-        month: projects::picker("Notizen nach Monat filtern"),
+        search: search(tr!("Notizen suchen")),
+        filter: projects::picker(tr!("Notizen nach Projekt filtern")),
+        month: projects::picker(tr!("Notizen nach Monat filtern")),
         months: RefCell::default(),
         oldest: Cell::default(),
         list: column(3),
-        project: projects::picker("Projekt dieser Notiz"),
-        title: gtk::Entry::builder()
-            .has_frame(false)
-            .placeholder_text("Titel")
-            .width_chars(1)
-            .build(),
-        body: editor_view("Notiztext"),
-        placeholder: hint("Schreibe oder diktiere deine Notiz …"),
-        status: hint("Autosichern aktiv"),
+        project: projects::picker(tr!("Projekt dieser Notiz")),
+        title: editor_view(tr!("Titel der Notiz")),
+        title_placeholder: hint(tr!("Titel")),
+        body: editor_view(tr!("Notiztext")),
+        placeholder: hint(tr!("Schreibe oder diktiere deine Notiz …")),
+        status: hint(tr!("Autosichern aktiv")),
         count: hint(""),
-        discard: gtk::Button::with_label("Verwerfen"),
+        discard: gtk::Button::with_label(tr!("Verwerfen")),
         remove: gtk::Button::from_icon_name("user-trash-symbolic"),
         actions: row(9),
-        summary: gtk::Button::with_label("Zusammenfassen"),
+        summary: gtk::Button::with_label(tr!("Zusammenfassen")),
     });
     let surface = column(0);
     surface.add_css_class("wl-notebook");
     surface.set_overflow(gtk::Overflow::Hidden);
     surface.set_vexpand(true);
     let split = row(0);
-    split.append(&editor.sidebar());
+    let list = editor.sidebar();
+    split.append(&list);
     split.append(&gtk::Separator::new(gtk::Orientation::Vertical));
-    split.append(&editor.workspace());
+    split.append(&editor.workspace(&split, &list));
     surface.append(&split);
     page.append(&surface);
 
@@ -84,7 +83,7 @@ pub fn notes(app: &App) -> gtk::Box {
                     editor,
                     move || {
                         if editor.active.borrow()["id"] == id {
-                            editor.propose("meeting", "Meeting analysieren")
+                            editor.propose("meeting", tr!("Meeting analysieren"))
                         }
                     }
                 ));
@@ -107,15 +106,17 @@ impl Editor {
         left.add_css_class("wl-notelist");
         left.set_width_request(208);
         left.set_hexpand(false);
-        self.search.set_width_chars(10);
-        self.search.set_max_width_chars(14);
+        self.search.set_placeholder_text(Some(tr!("Suchen")));
+        accessible(&self.search, tr!("Notizen suchen"));
+        self.search.set_width_chars(8);
+        self.search.set_max_width_chars(9);
         let header = row(6);
         self.search.set_hexpand(true);
         header.append(&self.search);
         let editor = self;
         header.append(&icon_button(
             "document-new-symbolic",
-            "Neue Notiz",
+            tr!("Neue Notiz"),
             glib::clone!(
                 #[weak]
                 editor,
@@ -129,7 +130,7 @@ impl Editor {
         let editor = Rc::downgrade(self);
         tools.append(&icon_button(
             "folder-new-symbolic",
-            "Projekte verwalten",
+            tr!("Projekte verwalten"),
             move || {
                 if let Some(editor) = editor.upgrade()
                     && editor.flush()
@@ -173,7 +174,7 @@ impl Editor {
         left
     }
 
-    fn workspace(self: &Rc<Self>) -> gtk::Box {
+    fn workspace(self: &Rc<Self>, split: &gtk::Box, list: &gtk::Box) -> gtk::Box {
         let pane = column(11);
         pad(&pane, 17, 17);
         pane.set_hexpand(true);
@@ -185,7 +186,7 @@ impl Editor {
         let weak = Rc::downgrade(self);
         tools.append(&icon_button(
             "edit-copy-symbolic",
-            "Notiztext oder Auswahl kopieren",
+            tr!("Notiztext oder Auswahl kopieren"),
             move || {
                 if let Some(editor) = weak.upgrade() {
                     let (text, _) = editor.passage();
@@ -196,16 +197,64 @@ impl Editor {
             },
         ));
         self.remove.add_css_class("flat");
-        self.remove.set_tooltip_text(Some("Notiz löschen"));
-        accessible(&self.remove, "Notiz löschen");
+        self.remove.set_tooltip_text(Some(tr!("Notiz löschen")));
+        accessible(&self.remove, tr!("Notiz löschen"));
         tools.append(&self.remove);
         pane.append(&tools);
+        self.title.remove_css_class("wl-editor-body");
         self.title.add_css_class("wl-note-title");
-        accessible(&self.title, "Titel der Notiz");
-        pane.append(&self.title);
+        self.title.set_vexpand(false);
+        self.title.set_pixels_below_lines(1);
+        let title = scroll(&self.title);
+        title.set_vexpand(false);
+        title.set_min_content_height(31);
+        title.set_max_content_height(118);
+        title.set_propagate_natural_height(true);
+        let header = gtk::Overlay::new();
+        header.set_child(Some(&title));
+        self.title_placeholder.set_wrap(false);
+        self.title_placeholder.set_halign(gtk::Align::Fill);
+        self.title_placeholder.set_can_target(false);
+        self.title_placeholder.add_css_class("wl-note-title");
+        header.add_overlay(&self.title_placeholder);
+        pane.append(&header);
         let overlay = gtk::Overlay::new();
         let viewport = scroll(&self.body);
-        viewport.set_min_content_height(178);
+        // Use the text viewport's resize signal instead of polling on every frame.
+        // Defer size requests until this allocation pass has finished.
+        viewport
+            .hadjustment()
+            .connect_page_size_notify(glib::clone!(
+                #[weak]
+                split,
+                #[weak]
+                list,
+                move |_| {
+                    glib::idle_add_local_once(move || {
+                        let width = (split.width() / 3).clamp(210, 305);
+                        if list.width_request() != width {
+                            list.set_width_request(width);
+                        }
+                    });
+                }
+            ));
+        viewport
+            .vadjustment()
+            .connect_page_size_notify(glib::clone!(
+                #[weak]
+                pane,
+                #[weak]
+                title,
+                move |_| {
+                    glib::idle_add_local_once(move || {
+                        let height = (pane.height() / 4).clamp(118, 190);
+                        if title.max_content_height() != height {
+                            title.set_max_content_height(height);
+                        }
+                    });
+                }
+            ));
+        viewport.set_min_content_height(148);
         viewport.set_propagate_natural_height(false);
         viewport.set_vexpand(true);
         overlay.set_child(Some(&viewport));
@@ -238,20 +287,20 @@ impl Editor {
             editor,
             move |_| {
                 if editor.active.borrow()["origin"] == "meeting" {
-                    editor.propose("meeting", "Meeting analysieren")
+                    editor.propose("meeting", tr!("Meeting analysieren"))
                 } else {
-                    editor.propose("summary", "Notiz zusammenfassen")
+                    editor.propose("summary", tr!("Notiz zusammenfassen"))
                 }
             }
         ));
         self.actions.append(&self.summary);
         if !self.app.text_model().is_empty() && !self.app.private() {
             self.actions.append(&button(
-                "KI-Prompt",
+                tr!("KI-Prompt"),
                 glib::clone!(
                     #[weak]
                     editor,
-                    move || editor.propose("prompt", "KI-Prompt")
+                    move || editor.propose("prompt", tr!("KI-Prompt"))
                 ),
             ));
         }
@@ -261,6 +310,36 @@ impl Editor {
 
     fn connect(self: &Rc<Self>, page: &gtk::Box) {
         let editor = self;
+        // One action group for the entire list. A context click never changes the open draft.
+        let actions = gio::SimpleActionGroup::new();
+        for name in ["copy", "favorite", "unfavorite", "delete"] {
+            let action = gio::SimpleAction::new(name, Some(glib::VariantTy::STRING));
+            action.connect_activate(glib::clone!(
+                #[weak]
+                editor,
+                move |_, target| {
+                    let Some(id) = target.and_then(glib::Variant::str) else {
+                        return;
+                    };
+                    if editor.app.locked() || id.is_empty() {
+                        return;
+                    }
+                    match name {
+                        "copy" => editor.copy_note(id),
+                        "delete" => editor.confirm_delete(id),
+                        _ => match editor
+                            .app
+                            .call("markNote", json!({"id":id, "favorite":name=="favorite"}))
+                        {
+                            Ok(_) => editor.reload(false),
+                            Err(message) => editor.app.notice(&message),
+                        },
+                    }
+                }
+            ));
+            actions.add_action(&action);
+        }
+        self.list.insert_action_group("note", Some(&actions));
         self.search.connect_search_changed(glib::clone!(
             #[weak]
             editor,
@@ -287,19 +366,41 @@ impl Editor {
         self.project.connect_selected_notify(glib::clone!(
             #[weak]
             editor,
-            move |_| editor.changed()
-        ));
-        self.title.connect_changed(glib::clone!(
-            #[weak]
-            editor,
-            move |_| editor.changed()
-        ));
-        self.title.connect_activate(glib::clone!(
-            #[weak]
-            editor,
-            move |_| {
-                editor.body.grab_focus();
+            move |picker| {
+                if !editor.loading.get() {
+                    dictionary::note(projects::selected(
+                        &editor.projects.borrow(),
+                        picker.selected(),
+                    ));
+                    editor.app.note_changed();
+                    editor.changed();
+                }
             }
+        ));
+        self.title.buffer().connect_changed(glib::clone!(
+            #[weak]
+            editor,
+            move |_| editor.changed()
+        ));
+        let enter = gtk::EventControllerKey::new();
+        enter.connect_key_pressed(glib::clone!(
+            #[weak]
+            editor,
+            #[upgrade_or]
+            glib::Propagation::Proceed,
+            move |_, key, _, _| {
+                if matches!(key, gtk::gdk::Key::Return | gtk::gdk::Key::KP_Enter) {
+                    editor.body.grab_focus();
+                    return glib::Propagation::Stop;
+                }
+                glib::Propagation::Proceed
+            }
+        ));
+        self.title.add_controller(enter);
+        self.body.connect_has_focus_notify(glib::clone!(
+            #[weak]
+            editor,
+            move |_| editor.app.note_changed()
         ));
         let buffer = self.body.buffer();
         buffer.connect_changed(glib::clone!(
@@ -310,22 +411,32 @@ impl Editor {
         buffer.connect_cursor_position_notify(glib::clone!(
             #[weak]
             editor,
-            move |_| editor.metrics()
+            move |_| {
+                editor.app.note_changed();
+                editor.metrics()
+            }
         ));
         buffer.connect_has_selection_notify(glib::clone!(
             #[weak]
             editor,
-            move |_| editor.metrics()
+            move |_| {
+                editor.app.note_changed();
+                editor.metrics()
+            }
         ));
         self.discard.connect_clicked(glib::clone!(
             #[weak]
             editor,
-            move |_| editor.confirm_remove(true)
+            move |_| editor.confirm_discard()
         ));
         self.remove.connect_clicked(glib::clone!(
             #[weak]
             editor,
-            move |_| editor.confirm_remove(false)
+            move |_| {
+                if let Some(id) = editor.active.borrow()["id"].as_str() {
+                    editor.confirm_delete(id);
+                }
+            }
         ));
         let shortcuts = gtk::EventControllerKey::new();
         shortcuts.set_propagation_phase(gtk::PropagationPhase::Capture);
@@ -403,7 +514,7 @@ impl Editor {
         {
             ids.insert(0, id.into());
         }
-        let mut titles = vec!["Alle Monate".to_string()];
+        let mut titles = vec![tr!("Alle Monate").to_string()];
         titles.extend(ids.iter().map(|key| month_name(key, false)));
         let index = ids
             .iter()
@@ -430,7 +541,8 @@ impl Editor {
             .checked_sub(1)
             .filter(|index| *index < gtk::INVALID_LIST_POSITION - 1)
             .map(|index| projects::selected(&self.projects.borrow(), index));
-        let mut args = json!({"brief":true,"query":self.search.text().as_str(),"oldest":self.oldest.get(),"limit":PAGE_SIZE+1,"offset":offset});
+        let mut args = json!({"brief":true,"favoritesFirst":true,"query":self.search.text().as_str(),
+            "oldest":self.oldest.get(),"limit":PAGE_SIZE+1,"offset":offset});
         if let Some(id) = filter {
             args["projectId"] = id;
         }
@@ -468,7 +580,7 @@ impl Editor {
                     Err(msg) => {
                         editor.list.append(&hint(&msg));
                         editor.list.append(&button(
-                            "Erneut laden",
+                            tr!("Erneut laden"),
                             glib::clone!(
                                 #[weak]
                                 editor,
@@ -491,17 +603,41 @@ impl Editor {
                         || editor.filter.selected() != 0
                         || !editor.search.text().is_empty();
                     empty.append(&heading(if filtered {
-                        "Keine Treffer"
+                        tr!("Keine Treffer")
                     } else {
-                        "Keine Notizen"
+                        tr!("Keine Notizen")
                     }));
                     editor.list.append(&empty);
                 }
                 for item in items.iter().take(PAGE_SIZE) {
-                    editor.list.append(&editor.note_row(item));
+                    let bucket = if item["favorite"] == true {
+                        "favorites".to_owned()
+                    } else {
+                        glib::DateTime::from_unix_local(
+                            item["updatedAt"].as_i64().unwrap_or_default(),
+                        )
+                        .ok()
+                        .and_then(|date| date.format("%Y-%m").ok())
+                        .unwrap_or_default()
+                        .to_string()
+                    };
+                    if !bucket.is_empty()
+                        && editor
+                            .list
+                            .last_child()
+                            .is_none_or(|w| w.widget_name() != bucket)
+                    {
+                        let section = hint(&month_name(&bucket, false));
+                        section.add_css_class("section");
+                        pad(&section, 10, 4);
+                        editor.list.append(&section);
+                    }
+                    let row = editor.note_row(item);
+                    row.set_widget_name(&bucket);
+                    editor.list.append(&row);
                 }
                 if items.len() > PAGE_SIZE {
-                    let more = gtk::Button::with_label("Weitere laden");
+                    let more = gtk::Button::with_label(tr!("Weitere laden"));
                     more.connect_clicked(glib::clone!(
                         #[weak]
                         editor,
@@ -516,11 +652,14 @@ impl Editor {
         );
     }
 
-    fn note_row(self: &Rc<Self>, item: &Value) -> gtk::Button {
+    fn note_row(self: &Rc<Self>, item: &Value) -> gtk::Overlay {
+        let row = gtk::Overlay::new();
+        row.add_css_class("wl-note-wrap");
         let button = gtk::Button::new();
         let content = column(4);
         let caption = label(field(item, "title"));
         truncate(&caption);
+        caption.set_margin_end(23);
         caption.add_css_class("wl-note-caption");
         let (day, time) = date(&item["updatedAt"]);
         let location = projects::name(&self.projects.borrow(), &item["projectId"]).to_owned();
@@ -540,22 +679,65 @@ impl Editor {
             content.append(&line);
         }
         button.set_child(Some(&content));
+        row.set_child(Some(&button));
         button.add_css_class("flat");
         button.add_css_class("wl-note-row");
         if self.active.borrow()["id"] == item["id"] {
-            button.add_css_class("current");
+            row.add_css_class("current");
         }
         let weak = Rc::downgrade(self);
         let id = field(item, "id").to_owned();
+        let menu = note_menu(&id, item["favorite"] == true);
+        row.add_overlay(&menu);
+        let gesture = gtk::GestureClick::new();
+        gesture.set_button(gdk::BUTTON_SECONDARY);
+        gesture.connect_pressed(glib::clone!(
+            #[weak]
+            menu,
+            move |gesture, _, _, _| {
+                gesture.set_state(gtk::EventSequenceState::Claimed);
+                menu.popup();
+            }
+        ));
+        row.add_controller(gesture);
+        let keys = gtk::EventControllerKey::new();
+        keys.connect_key_pressed(move |_, key, _, state| {
+            if key == gdk::Key::Menu
+                || key == gdk::Key::F10 && state.contains(gdk::ModifierType::SHIFT_MASK)
+            {
+                menu.popup();
+                return glib::Propagation::Stop;
+            }
+            glib::Propagation::Proceed
+        });
+        button.add_controller(keys);
         button.connect_clicked(move |current| {
             if let Some(editor) = weak.upgrade()
                 && editor.open(&id)
             {
                 editor.unselect();
-                current.add_css_class("current");
+                if let Some(row) = current.parent() {
+                    row.add_css_class("current");
+                }
             }
         });
-        button
+        row
+    }
+
+    fn copy_note(&self, id: &str) {
+        // The sidebar only has a 220-character preview. Copy the complete current text.
+        let copy = |body: &str, title: &str| {
+            self.app
+                .copy(if body.trim().is_empty() { title } else { body });
+        };
+        if self.active.borrow()["id"] == id {
+            copy(&all_text(&self.body.buffer()), &self.title_text());
+        } else {
+            match self.app.call("note", json!({"id":id})) {
+                Ok(note) => copy(field(&note, "text"), field(&note, "title")),
+                Err(message) => self.app.notice(&message),
+            }
+        }
     }
 
     fn unselect(&self) {
@@ -597,16 +779,18 @@ impl Editor {
     fn load(&self, note: Value) {
         self.app.note_changed();
         self.summary.set_label(if note["origin"] == "meeting" {
-            "Meeting analysieren"
+            tr!("Meeting analysieren")
         } else {
-            "Zusammenfassen"
+            tr!("Zusammenfassen")
         });
         self.cancel_timer();
         self.loading.set(true);
         // Never let Ctrl+Z in one note recover the contents of another.
-        self.title.set_enable_undo(false);
-        self.title.set_text(field(&note, "title"));
-        self.title.set_enable_undo(true);
+        let title = self.title.buffer();
+        title.set_enable_undo(false);
+        title.set_text(field(&note, "title"));
+        title.set_enable_undo(true);
+        title.place_cursor(&title.start_iter());
         let buffer = self.body.buffer();
         buffer.set_enable_undo(false);
         buffer.set_text(field(&note, "text"));
@@ -618,11 +802,12 @@ impl Editor {
             projects::selection(&self.projects.borrow(), &note["projectId"])
         };
         self.project.set_selected(index);
+        dictionary::note(projects::selected(&self.projects.borrow(), index));
         self.remove.set_sensitive(!note.is_null());
         self.status.set_text(if note.is_null() {
-            "Autosichern aktiv"
+            tr!("Autosichern aktiv")
         } else {
-            "Gesichert"
+            tr!("Gesichert")
         });
         self.discard.set_visible(false);
         self.dirty.set(false);
@@ -631,12 +816,22 @@ impl Editor {
         self.metrics();
     }
 
+    fn title_text(&self) -> String {
+        all_text(&self.title.buffer()).replace(['\r', '\n'], " ")
+    }
+
     fn metrics(&self) {
+        self.title_placeholder
+            .set_visible(self.title.buffer().char_count() == 0);
         let buffer = self.body.buffer();
         self.placeholder.set_visible(buffer.char_count() == 0);
         let count = match buffer.selection_bounds() {
-            Some((start, end)) => format!("Auswahl · {} Zeichen", end.offset() - start.offset()),
-            None => format!("{} Zeichen", buffer.char_count()),
+            Some((start, end)) if end.offset() - start.offset() == 1 => {
+                tr!("Auswahl · 1 Zeichen").to_owned()
+            }
+            Some((start, end)) => tr!("Auswahl · {0} Zeichen", end.offset() - start.offset()),
+            None if buffer.char_count() == 1 => tr!("1 Zeichen").to_owned(),
+            None => tr!("{0} Zeichen", buffer.char_count()),
         };
         self.count.set_text(&count);
         self.actions.set_sensitive(buffer.char_count() > 0);
@@ -652,11 +847,12 @@ impl Editor {
         if self.loading.get() {
             return;
         }
+        self.app.note_changed();
         self.cancel_timer();
         self.metrics();
         self.dirty.set(true);
         self.discard.set_visible(false);
-        self.status.set_text("Ungesichert");
+        self.status.set_text(tr!("Ungesichert"));
         let weak = Rc::downgrade(self);
         self.pending.replace(Some(glib::timeout_add_local_once(
             Duration::from_millis(600),
@@ -671,13 +867,15 @@ impl Editor {
 
     fn save(&self) -> Result<Value, String> {
         let old = self.active.borrow();
-        let title = self.title.text();
+        let title = self.title_text();
         let text = all_text(&self.body.buffer());
         if title.trim().is_empty() && text.trim().is_empty() {
             if old.is_null() {
                 return Ok(Value::Null);
             }
-            return Err("Gib einen Titel oder Text ein. Zum Löschen nutze den Papierkorb.".into());
+            return Err(
+                tr!("Gib einen Titel oder Text ein. Zum Löschen nutze den Papierkorb.").into(),
+            );
         }
         if !old.is_null() {
             let stored = self.app.call("note", json!({"id":old["id"]}))?;
@@ -699,9 +897,9 @@ impl Editor {
             Ok(note) => {
                 self.remove.set_sensitive(!note.is_null());
                 self.status.set_text(if note.is_null() {
-                    "Autosichern aktiv"
+                    tr!("Autosichern aktiv")
                 } else {
-                    "Gesichert"
+                    tr!("Gesichert")
                 });
                 self.discard.set_visible(false);
                 self.active.replace(note);
@@ -717,39 +915,55 @@ impl Editor {
         }
     }
 
-    fn confirm_remove(self: &Rc<Self>, discard: bool) {
+    fn confirm_discard(self: &Rc<Self>) {
         let note = self.active.borrow().clone();
-        let (caption, detail, action) = if discard {
-            (
-                "Änderungen verwerfen?",
-                "Alle ungesicherten Änderungen an dieser Notiz gehen verloren.",
-                "Verwerfen",
-            )
-        } else {
-            (
-                "Notiz löschen?",
-                "Diese Notiz wird einschließlich ungesicherter Änderungen dauerhaft gelöscht.",
-                "Löschen",
-            )
-        };
         let editor = Rc::clone(self);
         confirm(
             &self.app.window(),
-            caption,
-            detail,
-            &["Abbrechen", action],
+            tr!("Änderungen verwerfen?"),
+            tr!("Alle ungesicherten Änderungen an dieser Notiz gehen verloren."),
+            &[tr!("Abbrechen"), tr!("Verwerfen")],
             move |_| {
-                if editor.app.locked() || editor.active.borrow()["id"] != note["id"] {
-                    return;
-                }
-                if discard {
+                if !editor.app.locked() && editor.active.borrow()["id"] == note["id"] {
                     editor.load(note);
+                }
+            },
+        );
+    }
+
+    fn confirm_delete(self: &Rc<Self>, id: &str) {
+        let title = if self.active.borrow()["id"] == id {
+            self.title_text()
+        } else {
+            match self.app.call("note", json!({"id":id})) {
+                Ok(note) => field(&note, "title").to_string(),
+                Err(message) => return self.app.notice(&message),
+            }
+        };
+        let question = if title.trim().is_empty() {
+            tr!("Notiz löschen?").to_owned()
+        } else {
+            tr!("Notiz „{0}“ löschen?", title)
+        };
+        let id = id.to_owned();
+        let editor = Rc::clone(self);
+        confirm(
+            &self.app.window(),
+            &question,
+            tr!("Diese Notiz wird einschließlich ungesicherter Änderungen dauerhaft gelöscht."),
+            &[tr!("Abbrechen"), tr!("Löschen")],
+            move |_| {
+                if editor.app.locked() {
                     return;
                 }
-                match editor.app.call("deleteNote", json!({"id":note["id"]})) {
+                match editor.app.call("deleteNote", json!({"id":id})) {
                     Ok(_) => {
-                        editor.load(Value::Null);
-                        editor.reload(true);
+                        // A different draft may have been saved or opened while the dialog was up.
+                        let active = editor.active.borrow()["id"] == id;
+                        if active {
+                            editor.load(Value::Null);
+                        }
+                        editor.reload(active);
                     }
                     Err(message) => editor.app.notice(&message),
                 }
@@ -758,13 +972,44 @@ impl Editor {
     }
 }
 
+fn note_menu(id: &str, favorite: bool) -> gtk::MenuButton {
+    let button = gtk::MenuButton::builder()
+        .icon_name("view-more-symbolic")
+        .tooltip_text(tr!("Notizaktionen"))
+        .has_frame(false)
+        .halign(gtk::Align::End)
+        .valign(gtk::Align::Start)
+        .build();
+    accessible(&button, tr!("Notizaktionen"));
+    button.add_css_class("wl-note-menu");
+    let target = id.to_variant();
+    button.set_create_popup_func(move |button| {
+        let menu = gio::Menu::new();
+        for (action, title) in [
+            ("note.copy", tr!("Kopieren")),
+            if favorite {
+                ("note.unfavorite", tr!("Aus Favoriten entfernen"))
+            } else {
+                ("note.favorite", tr!("Favorisieren"))
+            },
+            ("note.delete", tr!("Notiz löschen …")),
+        ] {
+            let item = gio::MenuItem::new(Some(title), None);
+            item.set_action_and_target_value(Some(action), Some(&target));
+            menu.append_item(&item);
+        }
+        button.set_menu_model(Some(&menu));
+    });
+    button
+}
+
 fn unchanged(initial: &Value, current: &Value) -> Result<(), String> {
     if initial["id"].is_null()
         || ["id", "title", "text", "projectId"]
             .iter()
             .any(|key| initial[*key] != current[*key])
     {
-        Err("Diese Notiz wurde zwischenzeitlich geändert. Kopiere deinen Text, bevor du sie neu öffnest.".into())
+        Err(tr!("Diese Notiz wurde zwischenzeitlich geändert. Kopiere deinen Text, bevor du sie neu öffnest.").into())
     } else {
         Ok(())
     }
@@ -776,10 +1021,10 @@ impl Editor {
         if let Some((from, to)) = buffer.selection_bounds() {
             (
                 buffer.text(&from, &to, false).to_string(),
-                "Nur deine Auswahl",
+                tr!("Nur deine Auswahl"),
             )
         } else {
-            (all_text(&buffer), "Ganzer Notiztext")
+            (all_text(&buffer), tr!("Ganzer Notiztext"))
         }
     }
 
@@ -789,8 +1034,9 @@ impl Editor {
         }
         let (input, scope) = self.passage();
         if input.trim().is_empty() {
-            self.app
-                .notice("Bitte wähle eine Textstelle aus oder schreibe eine Notiz.");
+            self.app.notice(tr!(
+                "Bitte wähle eine Textstelle aus oder schreibe eine Notiz."
+            ));
             return;
         }
         let task = if action == "meeting" {
@@ -806,42 +1052,44 @@ impl Editor {
         if local {
             match analysis::propose(&self.app.engine(), action, "", &input) {
                 Ok(output) => {
-                    self.result(&window, &body, action, source, &output);
-                    window.set_title(Some("Lokaler Vorschlag"));
+                    self.result(&window, &body, action, source, &output, input);
+                    window.set_title(Some(tr!("Lokaler Vorschlag")));
                     window.present()
                 }
                 Err(error) => {
                     window.close();
-                    self.app.notice(&error)
+                    self.app.notice(&crate::i18n::error(error))
                 }
             }
             return;
         }
-        body.append(&heading(&format!(
-            "{} · {} Zeichen",
-            scope,
-            input.chars().count()
-        )));
-        let preview = editor_view("Vorschau der Auswahl");
+        let count = match input.chars().count() {
+            1 => tr!("{0} · 1 Zeichen", scope),
+            n => tr!("{0} · {1} Zeichen", scope, n),
+        };
+        body.append(&heading(&count));
+        let preview = editor_view(tr!("Vorschau der Auswahl"));
         preview.set_editable(false);
         preview.buffer().set_text(&input);
         let view = scroll(&preview);
         view.set_min_content_height(206);
         view.set_propagate_natural_height(false);
         body.append(&view);
-        let info = format!(
-            "Der angezeigte Text geht an {recipient} ({model}). Es können Kosten entstehen."
+        let info = tr!(
+            "Der angezeigte Text geht an {0} ({1}). Es können Kosten entstehen.",
+            recipient,
+            model
         );
         let hint = hint(&info);
         hint.set_wrap(true);
         hint.set_max_width_chars(58);
         body.append(&hint);
         let actions = row(8);
-        actions.append(&dismiss(&window, "Abbrechen"));
+        actions.append(&dismiss(&window, tr!("Abbrechen")));
         actions.append(&filler());
         let editor = Rc::downgrade(self);
         let send = primary(
-            &format!("An {recipient} senden"),
+            &tr!("An {0} senden", recipient),
             glib::clone!(
                 #[weak]
                 window,
@@ -860,17 +1108,22 @@ impl Editor {
                         || editor.app.private()
                         || editor.app.prefs().text_for(task) != model
                     {
-                        hint.set_text("Bitte prüfe deine Einstellungen und versuche es erneut.");
+                        hint.set_text(tr!(
+                            "Bitte prüfe deine Einstellungen und versuche es erneut."
+                        ));
                         return;
                     }
                     let engine = editor.app.engine();
                     let model = model.clone();
                     let input = input.clone();
                     actions.set_sensitive(false);
-                    hint.set_text(&format!("{recipient} verarbeitet den Text …"));
+                    hint.set_text(&tr!("{0} verarbeitet den Text …", recipient));
                     let original = source.clone();
                     work(
-                        move || analysis::propose(&engine, action, &model, &input),
+                        move || {
+                            analysis::propose(&engine, action, &model, &input)
+                                .map(|text| (text, input))
+                        },
                         glib::clone!(
                             #[weak]
                             window,
@@ -882,16 +1135,15 @@ impl Editor {
                             actions,
                             #[weak]
                             hint,
-                            move |response: Result<String, String>| {
+                            move |response: Result<(String, String), String>| {
                                 if !window.is_visible() || editor.app.locked() {
                                     window.close();
                                     return;
                                 }
                                 actions.set_sensitive(true);
                                 match response {
-                                    Ok(value) => {
-                                        editor.result(&window, &body, action, original, &value)
-                                    }
+                                    Ok((value, passage)) => editor
+                                        .result(&window, &body, action, original, &value, passage),
                                     Err(msg) => hint.set_text(&msg),
                                 }
                             }
@@ -912,25 +1164,28 @@ impl Editor {
         action: &'static str,
         source: Value,
         result: &str,
+        passage: String,
     ) {
         clear(body);
-        window.set_title(Some("Entwurf bearbeiten"));
-        let info = hint("Prüfe das Ergebnis. Deine ursprüngliche Notiz ist unverändert.");
+        window.set_title(Some(tr!("Entwurf bearbeiten")));
+        let info = hint(tr!(
+            "Prüfe das Ergebnis. Deine ursprüngliche Notiz ist unverändert."
+        ));
         info.set_wrap(true);
         info.set_max_width_chars(56);
         body.append(&info);
-        let preview = editor_view("Bearbeitbarer Entwurf");
+        let preview = editor_view(tr!("Bearbeitbarer Entwurf"));
         preview.buffer().set_text(result);
         let view = scroll(&preview);
         view.set_min_content_height(224);
         view.set_propagate_natural_height(false);
         body.append(&view);
         let actions = row(8);
-        actions.append(&dismiss(window, "Schließen"));
+        actions.append(&dismiss(window, tr!("Schließen")));
         actions.append(&filler());
         let editor = self;
         actions.append(&button(
-            "Kopieren",
+            tr!("Kopieren"),
             glib::clone!(
                 #[weak]
                 editor,
@@ -943,6 +1198,26 @@ impl Editor {
                 }
             ),
         ));
+        if action == "meeting" {
+            actions.append(&button(
+                tr!("Termin …"),
+                glib::clone!(
+                    #[weak]
+                    editor,
+                    #[weak]
+                    window,
+                    #[weak]
+                    preview,
+                    move || appointment(
+                        &editor.app,
+                        &window,
+                        &editor.title_text(),
+                        &all_text(&preview.buffer()),
+                        &passage,
+                    )
+                ),
+            ));
+        }
         for append in [true, false] {
             let source = source.clone();
             let accept = glib::clone!(
@@ -966,9 +1241,9 @@ impl Editor {
                 }
             );
             let save = if append {
-                button("Anhängen", accept)
+                button(tr!("Anhängen"), accept)
             } else {
-                primary("Als neue Notiz", accept)
+                primary(tr!("Als neue Notiz"), accept)
             };
             actions.append(&save);
         }
@@ -984,7 +1259,7 @@ impl Editor {
         append: bool,
     ) -> Result<(), String> {
         if self.dirty.get() {
-            return Err("Die Notiz hat sich geändert. Bitte kopiere deinen Entwurf.".into());
+            return Err(tr!("Die Notiz hat sich geändert. Bitte kopiere deinen Entwurf.").into());
         }
         unchanged(source, &self.active.borrow())?;
         let saved = self.app.call("note", json!({"id":source["id"]}))?;
@@ -1009,7 +1284,7 @@ fn proposal_fields(
     append: bool,
 ) -> Result<Value, String> {
     if proposal.trim().is_empty() || !matches!(action, "summary" | "prompt") {
-        return Err("Bitte prüfe deinen Entwurf.".into());
+        return Err(tr!("Bitte prüfe deinen Entwurf.").into());
     }
     let id = note_id(source)?;
     if append {

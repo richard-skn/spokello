@@ -81,18 +81,174 @@ fn add_stats(db: &Connection, id: &str, words: i64, duration: i64, at: i64) -> D
     Ok(true)
 }
 
-fn stats(db: &Connection, s: &Settings, at: i64) -> DbResult<Value> {
-    let read = |r: &Row<'_>| -> rusqlite::Result<Value> {
-        let words: i64 = r.get(1)?;
-        let duration: i64 = r.get(2)?;
-        let saved = ((words * 60000 / s.typing_wpm - duration).max(0) + 500) / 1000;
-        Ok(
-            json!({"dictations":r.get::<_,i64>(0)?,"words":words,"durationMs":duration,"savedSeconds":saved}),
+// Fetch the text only at click time, after enforcing retention. A favorite,
+// failed attempt or audio-only row must never shadow the latest usable text.
+// Apply eligibility before LIMIT. A string of failed attempts must never
+// displace the last usable text or make the two desktop overviews disagree.
+const AVAILABLE: &str = "FROM history h LEFT JOIN history_flags f ON f.id=h.id
+    WHERE h.failed=0 AND h.body IS NOT NULL AND h.body<>'' AND coalesce(f.archived,0)=0";
+const NEWEST: &str = "ORDER BY h.created_at DESC,h.rowid DESC";
+
+fn confirm_handoff(db: &Connection, v: &Value, s: &Settings) -> DbResult<Value> {
+    let app = required(v, "app", 16)?;
+    if !matches!(app, "ChatGPT" | "Claude" | "Codex") {
+        return Err(INVALID);
+    }
+    let id = id(v)?;
+    let wait = number(v, "waitMs", -1, 0, DAY * 1000)?;
+    if s.private_mode || !s.stats || s.history_days == 0 {
+        return Ok(json!(false));
+    }
+    let words = db
+        .query_row(
+            "SELECT coalesce(nullif(raw_text,''),body) FROM history JOIN counted USING(id)
+        WHERE id=?1 AND body IS NOT NULL AND failed=0
+        AND NOT EXISTS(SELECT 1 FROM dictation_delivery WHERE id=?1 AND initial<>'confirmed')",
+            [id],
+            |r| Ok(r.get_ref(0)?.as_str()?.unicode_words().count() as i64),
         )
+        .optional()?;
+    let Some(words) = words else {
+        return Ok(json!(false));
     };
+    Ok(json!(
+        db.execute(
+            "INSERT INTO assistant_handoffs(id,app,spoken_words,wait_ms) VALUES(?1,?2,?3,?4)
+         ON CONFLICT(id) DO NOTHING",
+            params![id, app, words, wait]
+        )? == 1
+    ))
+}
+
+fn record_delivery(db: &Connection, v: &Value, s: &Settings) -> DbResult<Value> {
+    let id = id(v)?;
+    let status = required(v, "status", 20)?;
+    let manual = matches!(status, "manual" | "manualUncertain" | "manualNote");
+    if !manual
+        && !matches!(
+            status,
+            "draft" | "prepared" | "uncertain" | "confirmed" | "note"
+        )
+    {
+        return Err(INVALID);
+    }
+    let wait = v
+        .get("waitMs")
+        .map(|_| number(v, "waitMs", -1, 0, DAY * 1000))
+        .transpose()?;
+    let assistant = v.get("app").is_some();
+    if (wait.is_some() && status != "confirmed")
+        || (assistant && wait.is_none())
+        || v.as_object()
+            .ok_or(INVALID)?
+            .keys()
+            .any(|key| !matches!(key.as_str(), "id" | "status" | "waitMs" | "app"))
+    {
+        return Err(INVALID);
+    }
+    if s.private_mode || s.history_days == 0 {
+        return Ok(json!(false));
+    }
+    if manual {
+        // Saving a note cannot resolve an earlier unconfirmed write in another app.
+        return Ok(json!(
+            db.execute(
+                "UPDATE dictation_delivery SET followup=?2 WHERE id=?1
+             AND initial IN ('draft','prepared','uncertain')
+             AND (followup IS NULL OR (followup='manualUncertain' AND ?2='manual'))
+             AND (?2<>'manualNote' OR (initial<>'uncertain' AND followup IS NULL))",
+                params![id, status],
+            )? == 1
+        ));
+    }
+    let recorded = db.execute(
+        "INSERT INTO dictation_delivery(id,initial,wait_ms)
+         SELECT id,?2,CASE WHEN EXISTS(SELECT 1 FROM counted WHERE id=?1) THEN ?3 END
+         FROM history WHERE id=?1 AND failed=0 AND body<>''
+         AND NOT EXISTS(SELECT 1 FROM assistant_handoffs WHERE id=?1)
+         ON CONFLICT(id) DO NOTHING",
+        params![id, status, wait.filter(|_| s.stats)],
+    )? == 1;
+    if recorded && assistant {
+        confirm_handoff(db, v, s)?;
+    }
+    Ok(json!(recorded))
+}
+
+fn delivery_stats(db: &Connection, s: &Settings) -> DbResult<Value> {
+    if s.private_mode || !s.stats || s.history_days == 0 {
+        return Ok(json!([]));
+    }
+    // An assistant name exists only for successes. Using it to group unknown
+    // starting apps would give those destinations a misleading 100% success rate.
+    list(
+        db,
+        "SELECT h.source_app,count(*),
+                sum(d.initial='confirmed'),sum(d.initial='uncertain'),sum(d.initial='draft'),
+                CAST(round(avg(d.wait_ms)) AS INTEGER)
+         FROM dictation_delivery d JOIN history h USING(id) JOIN counted USING(id)
+         WHERE h.failed=0 AND h.body IS NOT NULL AND d.initial IN ('confirmed','uncertain','draft')
+         GROUP BY 1 ORDER BY 2 DESC,1 COLLATE NOCASE",
+        [],
+        |r| {
+            Ok(
+                json!({"app":r.get::<_,String>(0)?,"total":r.get::<_,i64>(1)?,
+            "confirmed":r.get::<_,i64>(2)?,"uncertain":r.get::<_,i64>(3)?,
+            "draft":r.get::<_,i64>(4)?,"avgWaitMs":r.get::<_,Option<i64>>(5)?}),
+            )
+        },
+    )
+}
+
+fn stats(db: &Connection, s: &Settings, at: i64) -> DbResult<Value> {
+    let summary = |dictations: i64, words: i64, duration: i64| {
+        let saved = ((words * 60000 / s.typing_wpm - duration).max(0) + 500) / 1000;
+        json!({"dictations":dictations,"words":words,"durationMs":duration,"savedSeconds":saved})
+    };
+    // Both overviews consume this shape. Hide earlier activity without resetting it.
+    if s.private_mode {
+        let empty = summary(0, 0, 0);
+        let mut hidden = empty.clone();
+        hidden["today"] = empty;
+        hidden["daily"] = json!([]);
+        hidden["typingWpm"] = json!(s.typing_wpm);
+        hidden["hasLatest"] = json!(false);
+        return Ok(hidden);
+    }
+    let read = |r: &Row<'_>| Ok(summary(r.get(0)?, r.get(1)?, r.get(2)?));
     let sql = "SELECT coalesce(sum(dictations),0),coalesce(sum(words),0),coalesce(sum(duration_ms),0) FROM totals";
     let mut result = db.query_row(sql, [], read)?;
     result["typingWpm"] = json!(s.typing_wpm);
+    let lookup = format!("SELECT 1 {AVAILABLE} {NEWEST} LIMIT 1");
+    result["hasLatest"] = json!(s.history_days != 0 && db.prepare_cached(&lookup)?.exists([])?);
+    if s.stats && s.history_days != 0 {
+        let mut editing_ms = 0;
+        result["assistants"] = list(
+            db,
+            "SELECT app,count(*),sum(spoken_words),sum(duration_ms),sum(wait_ms),coalesce(sum(edit_ms),0)
+             FROM assistant_handoffs JOIN history USING(id)
+             LEFT JOIN assistant_edits USING(id) WHERE body IS NOT NULL
+             GROUP BY app ORDER BY count(*) DESC,app",
+            [],
+            |row| {
+                let words = row.get::<_, i64>(2)?;
+                let audio = row.get::<_, i64>(3)?;
+                let wait = row.get::<_, i64>(4)?;
+                let edits = row.get::<_, i64>(5)?;
+                editing_ms += edits;
+                let saved = ((words * 60000 / s.typing_wpm - audio - wait - edits).max(0) + 500) / 1000;
+                Ok(
+                    json!({"app":row.get::<_,String>(0)?,"dictations":row.get::<_,i64>(1)?,
+                    "words":words,"durationMs":audio,"waitMs":wait,"savedSeconds":saved}),
+                )
+            },
+        )?;
+        // Keep the editing total local. The usage/1 export includes only the
+        // updated estimate and its existing fields.
+        if editing_ms > 0 {
+            result["assistantEditMs"] = json!(editing_ms);
+        }
+    }
     result["today"] = db.query_row(
         &format!("{sql} WHERE day=date(?1,'unixepoch','localtime')"),
         [at],
@@ -134,6 +290,19 @@ pub(super) fn finish_private(
         .transpose()
 }
 
+/// A RAM-only retry may fill an existing failed text slot, never revive
+/// deleted, expired or already completed history or replace saved audio.
+fn recovery_pending(db: &Connection, id: &str, s: &Settings) -> DbResult<bool> {
+    Ok(!s.private_mode
+        && s.history_days != 0
+        && db
+            .prepare_cached(
+                "SELECT 1 FROM history WHERE id=?1 AND failed=1 AND body IS NOT NULL
+         AND NOT EXISTS(SELECT 1 FROM audio WHERE id=?1)",
+            )?
+            .exists([id])?)
+}
+
 pub(super) fn record(
     db: &Connection,
     v: &Value,
@@ -161,7 +330,14 @@ pub(super) fn record(
     };
     // The source can expire or be deleted while transcription is in flight.
     // Check after purge, under the same write transaction as all side effects.
-    if test || (s.private_mode && failed) || (!s.private_mode && retry && !has_audio(db, id)?) {
+    let recover_live = retry && flag(v, "recoverLive", false)?;
+    let retry_available = !retry
+        || if recover_live {
+            recovery_pending(db, id, s)?
+        } else {
+            s.private_mode || has_audio(db, id)?
+        };
+    if test || (s.private_mode && failed) || !retry_available {
         return Ok(json!({"id":id,"words":words,"counted":false,"hasAudio":false,"noteId":null}));
     }
     if s.private_mode {
@@ -216,10 +392,33 @@ pub(super) fn record(
                 ON CONFLICT(id) DO UPDATE SET mode=excluded.mode,body=excluded.body,raw_text=excluded.raw_text,
                 duration_ms=excluded.duration_ms,model=excluded.model,
                 source_app=CASE WHEN ?14 AND excluded.body IS NOT NULL THEN history.source_app ELSE excluded.source_app END,
-                project_id=excluded.project_id,failed=excluded.failed,learning_scope=excluded.learning_scope,
+                project_id=CASE WHEN ?15 AND excluded.body IS NOT NULL THEN history.project_id ELSE excluded.project_id END,
+                failed=excluded.failed,learning_scope=excluded.learning_scope,
                 sample_rate=CASE WHEN ?12 THEN excluded.sample_rate ELSE history.sample_rate END",
                 params![id,at,mode,save_text.then_some(text),save_text.then_some(raw),duration,model,
-                    if save_text{source}else{""},project,failed,rate,!pcm.is_empty(),learning_scope,retry])?;
+                    if save_text{source}else{""},project,failed,rate,!pcm.is_empty(),learning_scope,retry,recover_live])?;
+            if !failed && save_text && (retry || note_id.is_some()) {
+                db.execute(
+                    "INSERT INTO dictation_delivery(id,initial) VALUES(?1,?2)",
+                    params![id, if retry { "retry" } else { "note" }],
+                )?;
+            }
+            if failed
+                && save_text
+                && let Some(code) = optional(v, "failureCode", 22)?
+            {
+                if !code.starts_with("WL-")
+                    || !code
+                        .bytes()
+                        .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'-')
+                {
+                    return Err(INVALID);
+                }
+                db.execute(
+                    "INSERT OR REPLACE INTO dictation_failures(id,code) VALUES(?1,?2)",
+                    params![id, code],
+                )?;
+            }
             if save_audio && !pcm.is_empty() {
                 if pcm.len() > 64 * 1024 * 1024 {
                     return Err(Error("Aufnahme ist für die lokale Ablage zu groß."));
@@ -332,7 +531,7 @@ pub(super) fn history_match(
     Ok(Some(raw.get().is_some()))
 }
 
-fn history(db: &Connection, v: &Value, months: bool) -> DbResult<Value> {
+fn history(db: &Connection, v: &Value, months: bool, s: &Settings) -> DbResult<Value> {
     let (limit, offset) = page(v)?;
     let query = optional(v, "query", 512)?.unwrap_or("").trim();
     let project = project_filter(v)?;
@@ -343,22 +542,27 @@ fn history(db: &Connection, v: &Value, months: bool) -> DbResult<Value> {
         "DESC"
     };
     let pins = flag(v, "favoritesFirst", true)?;
+    let assistant = optional(v, "assistant", 16)?;
+    if assistant.is_some_and(|app| !matches!(app, "ChatGPT" | "Claude" | "Codex")) {
+        return Err(INVALID);
+    }
     let filter = "FROM history h LEFT JOIN history_flags f ON f.id=h.id
+        LEFT JOIN assistant_handoffs a ON a.id=h.id
         WHERE (?1 IS NULL OR coalesce(h.project_id,'')=?1)
-        AND coalesce(f.archived,0)=?3 AND matched_original IS NOT NULL";
-    let matched = "CASE WHEN ?2='' THEN 0 ELSE wl_history_match(?2,body,raw_text,source_app) END";
+        AND coalesce(f.archived,0)=?3 AND (?4 IS NULL OR a.app=?4) AND matched_original IS NOT NULL";
+    let matched = "CASE WHEN ?2='' THEN 0 ELSE wl_history_match(?2,body,raw_text,source_app || ' ' || coalesce(a.app,'')) END";
     if months {
         // Count across all matches so jumping years never requires reading all intervening texts.
         return list(
             db,
             &format!(
                 "SELECT bucket, count(*), max(created_at) FROM (
-            SELECT CASE WHEN f.favorite=1 AND ?4 THEN 'favorites'
+            SELECT CASE WHEN f.favorite=1 AND ?5 THEN 'favorites'
                 ELSE strftime('%Y-%m',created_at,'unixepoch','localtime') END AS bucket,
                 created_at, {matched} AS matched_original {filter})
             GROUP BY bucket ORDER BY bucket='favorites' DESC,bucket {direction}"
             ),
-            params![project, query, archived, pins],
+            params![project, query, archived, assistant, pins],
             |row| {
                 Ok(json!({
                     "id":row.get::<_,String>(0)?, "count":row.get::<_,i64>(1)?, "createdAt":row.get::<_,i64>(2)?
@@ -371,16 +575,50 @@ fn history(db: &Connection, v: &Value, months: bool) -> DbResult<Value> {
     } else {
         ""
     };
+    // The unfiltered first page is reloaded after every dictation. Pins can
+    // only displace rows from the chronological page, so sorting those two
+    // sets is sufficient. IN also de-duplicates pins already on that page.
+    let candidates = if pins
+        && offset == 0
+        && !archived
+        && query.is_empty()
+        && project.is_none()
+        && assistant.is_none()
+    {
+        format!(
+            " AND h.id IN (
+                SELECT id FROM history_flags WHERE favorite=1 AND archived=0
+                UNION ALL
+                SELECT id FROM (
+                    SELECT c.id FROM history c LEFT JOIN history_flags cf ON cf.id=c.id
+                    WHERE coalesce(cf.archived,0)=0
+                    ORDER BY c.created_at {direction},c.rowid {direction} LIMIT ?5
+                )
+            )"
+        )
+    } else {
+        String::new()
+    };
     list(db,&format!("SELECT h.id,created_at,mode,coalesce(body,''),coalesce(raw_text,''),
         duration_ms,model,source_app,project_id,failed,EXISTS(SELECT 1 FROM audio WHERE audio.id=h.id),sample_rate,
-        {matched} AS matched_original,coalesce(f.favorite,0),coalesce(f.archived,0)
-        {filter} ORDER BY {priority} created_at {direction},h.rowid {direction} LIMIT ?4 OFFSET ?5"),
-        params![project,query,archived,limit,offset], |r| {
+        {matched} AS matched_original,coalesce(f.favorite,0),coalesce(f.archived,0),coalesce(a.app,''),
+        CASE WHEN failed=1 THEN (SELECT code FROM dictation_failures WHERE id=h.id) END,
+        CASE WHEN ?7 AND failed=0 AND body IS NOT NULL THEN coalesce(
+          (SELECT coalesce(followup,initial) FROM dictation_delivery WHERE id=h.id),
+          CASE WHEN a.app IS NOT NULL THEN 'confirmed' END) END
+        {filter}{candidates} ORDER BY {priority} created_at {direction},h.rowid {direction} LIMIT ?5 OFFSET ?6"),
+        params![project,query,archived,assistant,limit,offset,!s.private_mode && s.history_days != 0], |r| {
         let mut item = json!({"id":r.get::<_,String>(0)?,"createdAt":r.get::<_,i64>(1)?,
             "mode":r.get::<_,String>(2)?,"text":r.get::<_,String>(3)?,"rawText":r.get::<_,String>(4)?,"durationMs":r.get::<_,i64>(5)?,
             "model":r.get::<_,String>(6)?,"sourceApp":r.get::<_,String>(7)?,"projectId":r.get::<_,Option<String>>(8)?,
             "failed":r.get::<_,bool>(9)?,"hasAudio":r.get::<_,bool>(10)?,"sampleRate":r.get::<_,i64>(11)?,
-            "favorite":r.get::<_,bool>(13)?, "archived":r.get::<_,bool>(14)?});
+            "favorite":r.get::<_,bool>(13)?, "archived":r.get::<_,bool>(14)?,"assistant":r.get::<_,String>(15)?});
+        if let Some(code)=r.get::<_,Option<String>>(16)? {
+            item["failureCode"]=json!(code);
+        }
+        if let Some(status)=r.get::<_,Option<String>>(17)? {
+            item["delivery"]=json!(status);
+        }
         if r.get::<_, bool>(12)? {
             item["matchedOriginal"] = json!(true);
         }
@@ -413,9 +651,13 @@ fn mark(db: &Connection, v: &Value) -> DbResult<()> {
     Ok(())
 }
 
-fn edit(db: &Connection, v: &Value) -> DbResult<()> {
+fn edit(db: &Connection, v: &Value, s: &Settings) -> DbResult<()> {
     let new_text = required(v, "text", MAX_TEXT)?;
     let old_text = required(v, "previous", MAX_TEXT)?;
+    let elapsed = number(v, "editMs", 0, 0, DAY * 1000)?;
+    if s.private_mode && elapsed > 0 {
+        return Err(INVALID);
+    }
     // Don't revive expired text or overwrite a concurrent edit. Raw transcription and totals stay intact.
     if db.execute(
         "UPDATE history SET body=?1 WHERE id=?2 AND body=?3 AND failed=0",
@@ -426,15 +668,78 @@ fn edit(db: &Connection, v: &Value) -> DbResult<()> {
             "Das Diktat wurde geändert oder gelöscht. Prüfe den Verlauf.",
         ));
     }
+    // In the same transaction, only after a real change and a successful
+    // previous-text check. Stale saves cannot count the same session again.
+    if elapsed > 0 && new_text != old_text && s.stats && s.history_days != 0 {
+        db.execute(
+            "INSERT INTO assistant_edits(id,edit_ms)
+             SELECT id,?2 FROM assistant_handoffs WHERE id=?1
+             ON CONFLICT(id) DO UPDATE SET edit_ms=min(86400000,edit_ms+excluded.edit_ms)",
+            params![id(v)?, elapsed],
+        )?;
+    }
     Ok(())
 }
 
 pub(super) fn call(db: &Connection, op: &str, v: &Value, s: &Settings, at: i64) -> DbResult<Value> {
     match op {
-        "history" | "historyMonths" => return history(db, v, op == "historyMonths"),
+        "recoveryPending" => return Ok(json!(recovery_pending(db, id(v)?, s)?)),
+        "recentDictations" => {
+            if s.private_mode || s.history_days == 0 {
+                return Ok(json!([]));
+            }
+            // Keep only a short preview in each view. Recheck the selected
+            // row and fetch the full current text on an explicit copy.
+            return list(
+                db,
+                &format!(
+                    "SELECT h.id,h.created_at,substr(h.body,1,220) {AVAILABLE} {NEWEST} LIMIT 3"
+                ),
+                [],
+                |r| {
+                    Ok(
+                        json!({"id":r.get::<_,String>(0)?,"createdAt":r.get::<_,i64>(1)?,"text":r.get::<_,String>(2)?}),
+                    )
+                },
+            );
+        }
+        "latestDictation" | "dictationText" => {
+            if s.private_mode || s.history_days == 0 {
+                return Ok(Value::Null);
+            }
+            let read = |row: &Row<'_>| row.get::<_, String>(0);
+            let text = if op == "latestDictation" {
+                db.prepare_cached(&format!("SELECT h.body {AVAILABLE} {NEWEST} LIMIT 1"))?
+                    .query_row([], read)
+            } else {
+                db.prepare_cached(
+                    "SELECT h.body FROM history h LEFT JOIN history_flags f ON f.id=h.id
+                 WHERE h.id=?1 AND h.failed=0 AND h.body<>'' AND coalesce(f.archived,0)=?2",
+                )?
+                .query_row(params![id(v)?, flag(v, "archived", false)?], read)
+            }
+            .optional()?;
+            return Ok(json!(text));
+        }
+        "confirmHandoff" => return confirm_handoff(db, v, s),
+        "recordDelivery" => return record_delivery(db, v, s),
+        "deliveryStats" if v.is_null() || v.as_object().is_some_and(|args| args.is_empty()) => {
+            return delivery_stats(db, s);
+        }
+        "history" | "historyMonths" => return history(db, v, op == "historyMonths", s),
         "markHistory" => mark(db, v)?,
-        "editHistory" => edit(db, v)?,
+        "editHistory" => edit(db, v, s)?,
 
+        "usageReport" => {
+            let usage = stats(db, s, at)?;
+            let rows = usage["assistants"]
+                .as_array()
+                .filter(|r| !r.is_empty())
+                .ok_or(INVALID)?;
+            return Ok(Value::String(serde_json::to_string_pretty(&json!({
+                "whisperless":"usage/1","typingWpm":s.typing_wpm,"assistants":rows
+            }))?));
+        }
         "stats" => return stats(db, s, at),
         "resetStats" => db.execute_batch("DELETE FROM totals; DELETE FROM counted;")?,
         "clearAudio" => {

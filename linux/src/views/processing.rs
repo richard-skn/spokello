@@ -34,7 +34,7 @@ fn model_label(id: &str) -> String {
         return "OpenAI · Live".into();
     }
     let title = model_title(id).trim_start_matches("openai/");
-    format!("{} · {title}", provider(id))
+    format!("{} · {title}", i18n::text(provider(id)))
 }
 
 fn picker(
@@ -61,8 +61,8 @@ impl App {
     pub(crate) fn task_picker(&self) -> gtk::Box {
         let app = self.clone();
         let tasks = segmented(
-            "Aufgabe",
-            &["Diktate", "Notizen", "Meetings"],
+            tr!("Aufgabe"),
+            &[tr!("Diktate"), tr!("Notizen"), tr!("Meetings")],
             self.0.task.get() as usize,
             move |i| {
                 app.0.task.set(TASKS[i]);
@@ -83,7 +83,7 @@ impl App {
         tasks.set_hexpand(true);
         toolbar.append(&tasks);
         let app = self.clone();
-        let manage = button("Anbieter", move || app.go(Page::Account));
+        let manage = button(tr!("Anbieter"), move || app.go(Page::Account));
         manage.set_sensitive(!self.busy());
         toolbar.append(&manage);
         page.append(&toolbar);
@@ -101,7 +101,7 @@ impl App {
         let mut models = Vec::new();
         let mut active = p.model.as_str();
         if let Some(settings) = prefs.options(task) {
-            models.push(("".into(), "Wie bei Diktaten".into()));
+            models.push(("".into(), tr!("Wie bei Diktaten").into()));
             if settings.speech.is_none() {
                 active = ""
             }
@@ -126,7 +126,7 @@ impl App {
             }
         }
         let app = self.clone();
-        let model = picker("Sprachmodell", models, active, move |id| {
+        let model = picker(tr!("Sprachmodell"), models, active, move |id| {
             app.choose_speech(task, (!id.is_empty()).then_some(id))
         });
         let detail = if active.is_empty() {
@@ -137,7 +137,7 @@ impl App {
         item(
             panel,
             "audio-input-microphone-symbolic",
-            "Sprachmodell",
+            tr!("Sprachmodell"),
             &detail,
             &model,
         );
@@ -157,13 +157,13 @@ impl App {
             item(
                 panel,
                 "media-record-symbolic",
-                "Live-Vorschau",
+                tr!("Live-Vorschau"),
                 if p.model == LIVE {
-                    "Audio wird beim Sprechen übertragen."
+                    tr!("Audio wird beim Sprechen übertragen.")
                 } else {
                     ""
                 },
-                &switch("Live-Vorschau", p.model == LIVE, move |on| {
+                &switch(tr!("Live-Vorschau"), p.model == LIVE, move |on| {
                     app.choose_speech(task, Some(if on { LIVE } else { &fallback }))
                 }),
             );
@@ -174,11 +174,11 @@ impl App {
             item(
                 panel,
                 "preferences-system-time-symbolic",
-                "Live-Tempo",
+                tr!("Live-Tempo"),
                 "",
                 &select(
-                    "Live-Tempo",
-                    &["Schnell", "Ausgewogen", "Genau"],
+                    tr!("Live-Tempo"),
+                    &[tr!("Schnell"), tr!("Ausgewogen"), tr!("Genau")],
                     delays.iter().position(|d| *d == p.live_delay).unwrap_or(1),
                     move |i| {
                         if !app.save(|p| p.assign_delay(task, delays[i])) {
@@ -187,14 +187,33 @@ impl App {
                     },
                 ),
             );
+            if crate::capture::live_recovery_allowed(&self.settings()) {
+                let app = self.clone();
+                let name = tr!("Live-Diktat bei Fehler retten");
+                item(
+                    panel,
+                    "view-refresh-symbolic",
+                    name,
+                    tr!(
+                        "Bis zu 2 Minuten im Arbeitsspeicher. Erneutes Senden nur nach Bestätigung."
+                    ),
+                    &switch(name, !p.disable_live_recovery, move |on| {
+                        if !app.save(|p| p.disable_live_recovery = !on) {
+                            app.refresh();
+                        } else if !on {
+                            app.discard_live_recovery();
+                        }
+                    }),
+                );
+            }
         }
         if task == Task::Dictation && p.local() {
             return;
         }
         let (title, off) = match task {
-            Task::Dictation => ("Nachbearbeitung", "Aus"),
-            Task::Note => ("Zusammenfassung", "Lokale Stichpunkte"),
-            Task::Meeting => ("Analyse", "Lokale Vorschläge"),
+            Task::Dictation => (tr!("Nachbearbeitung"), tr!("Aus")),
+            Task::Note => (tr!("Zusammenfassung"), tr!("Lokale Stichpunkte")),
+            Task::Meeting => (tr!("Analyse"), tr!("Lokale Vorschläge")),
         };
         let mut texts = vec![(String::new(), off.into())];
         for id in TEXT_MODELS.iter().chain(CHAT_MODELS) {
@@ -215,10 +234,10 @@ impl App {
             item(
                 panel,
                 "system-run-symbolic",
-                "Automatisch analysieren",
-                &format!("Nach der Transkription geht der Text an {target}."),
+                tr!("Automatisch analysieren"),
+                &tr!("Nach der Transkription geht der Text an {0}.", target),
                 &switch(
-                    "Automatisch analysieren",
+                    tr!("Automatisch analysieren"),
                     prefs.analyze_meetings,
                     move |on| {
                         if !on {
@@ -232,11 +251,12 @@ impl App {
                         let epoch = app.0.epoch.get();
                         confirm(
                             &app.window(),
-                            "Automatische Analyse aktivieren?",
-                            &format!(
-                                "Künftige Meetingtexte gehen nach deiner Transkriptionsfreigabe an {target}. Es können Kosten entstehen."
+                            tr!("Automatische Analyse aktivieren?"),
+                            &tr!(
+                                "Künftige Meetingtexte gehen nach deiner Transkriptionsfreigabe an {0}. Es können Kosten entstehen.",
+                                target
                             ),
-                            "Aktivieren",
+                            tr!("Aktivieren"),
                             move || {
                                 if confirm_app.0.epoch.get() == epoch
                                     && !confirm_app.locked()
@@ -257,27 +277,27 @@ impl App {
         let inherited = p.options(task).is_some_and(|s| s.languages.is_none());
         let mut choices = vec![];
         if task != Task::Dictation {
-            choices.push(("inherit".into(), "Wie bei Diktaten".into()));
+            choices.push(("inherit".into(), tr!("Wie bei Diktaten").into()));
         }
-        choices.push((String::new(), "Automatisch".into()));
+        choices.push((String::new(), tr!("Automatisch").into()));
         let active = if inherited {
             "inherit".into()
         } else {
             p.recognition_languages().join(",")
         };
         if p.multiple_languages() {
-            choices.push(("de,en".into(), "Deutsch & Englisch".into()))
+            choices.push(("de,en".into(), tr!("Deutsch & Englisch").into()))
         }
         choices.extend(
             LANGUAGES
                 .iter()
-                .map(|(id, title)| (id.to_string(), title.to_string())),
+                .map(|(id, title)| (id.to_string(), i18n::text(title).to_string())),
         );
         if !choices.iter().any(|(id, _)| id == &active) {
             choices.push((active.clone(), active.clone()));
         }
         let detail = if p.recognition_languages().is_empty() && !p.languages.is_empty() {
-            "Automatisch, da dieses Modell nur eine Sprache akzeptiert."
+            tr!("Automatisch, da dieses Modell nur eine Sprache akzeptiert.")
         } else {
             ""
         };
@@ -285,9 +305,9 @@ impl App {
         item(
             panel,
             "preferences-desktop-locale-symbolic",
-            "Sprache",
+            tr!("Sprache"),
             detail,
-            &picker("Sprache", choices, &active, move |id| {
+            &picker(tr!("Sprache"), choices, &active, move |id| {
                 let codes = (id != "inherit").then(|| {
                     id.split(',')
                         .filter(|s| !s.is_empty())
@@ -316,7 +336,7 @@ impl App {
         self.refresh();
         let epoch = self.0.epoch.get();
         if local {
-            self.notice("Modell wird geprüft …")
+            self.notice(tr!("Modell wird geprüft …"))
         }
         work(
             move || engine.call(operation, json!({"model":id})),
@@ -330,8 +350,9 @@ impl App {
                 }
                 let error = match result {
                     Ok(Value::Bool(true)) => app.try_save(change).err(),
-                    Ok(_) => Some(format!(
-                        "Verbinde {name} zuerst unter „Anbieter“. Deine Auswahl bleibt erhalten."
+                    Ok(_) => Some(tr!(
+                        "Verbinde {0} zuerst unter „Anbieter“. Deine Auswahl bleibt erhalten.",
+                        name
                     )),
                     Err(reason) => Some(reason),
                 };
@@ -368,11 +389,12 @@ impl App {
         if consent {
             confirm(
                 &self.window(),
-                &format!("Zu {to} wechseln?"),
-                &format!(
-                    "Audio für diese Aufgabe und alle davon abhängigen Einstellungen wird an {to} gesendet."
+                &tr!("Zu {0} wechseln?", to),
+                &tr!(
+                    "Audio für diese Aufgabe und alle davon abhängigen Einstellungen wird an {0} gesendet.",
+                    to
                 ),
-                "Verwenden",
+                tr!("Verwenden"),
                 activate,
             );
         } else {
@@ -406,12 +428,12 @@ impl App {
         if task == Task::Dictation {
             confirm(
                 &self.window(),
-                "Diktate nachbearbeiten?",
-                &format!(
-                    "Der erkannte Text wird für die Nachbearbeitung an {} gesendet. Es können Kosten entstehen.",
+                tr!("Diktate nachbearbeiten?"),
+                &tr!(
+                    "Der erkannte Text wird für die Nachbearbeitung an {0} gesendet. Es können Kosten entstehen.",
                     provider(model)
                 ),
-                "Aktivieren",
+                tr!("Aktivieren"),
                 activate,
             );
         } else {

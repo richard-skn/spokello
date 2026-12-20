@@ -1,0 +1,2 @@
+"NSMicrophoneUsageDescription" = "O Spokello usa o microfone para testar o nível de áudio, fazer ditados e gravar as reuniões que você inicia. O reconhecimento de fala é feito no Mac ou pelo provedor escolhido.";
+"NSAudioCaptureUsageDescription" = "O Spokello só grava o áudio de um app compartilhado se você o selecionar para uma reunião.";

@@ -1,32 +1,34 @@
-[Documentation](README.md) · [Inside Whisperless](INSIDE.md) · [Project](../README.md) · [Deutsch](INSTALLATION.md)
+[Documentation](README.md) · [Inside Spokello](INSIDE.md) · [Project](../README.md) · [Deutsch](INSTALLATION.md)
 
-# Getting started with Whisperless
+# Getting started with Spokello
 
 You can dictate into a text field, keep a quick note or take notes during a meeting. Choose where each kind of recording is processed.
 
 ## Install the desktop app
 
-[Download release](https://github.com/richard-skn/whisperless/releases/tag/v0.1.0-alpha.9) · [SHA-256 checksums](https://github.com/richard-skn/whisperless/releases/download/v0.1.0-alpha.9/SHA256SUMS)
+[Download release](https://github.com/richard-skn/spokello/releases/tag/v0.1.0) · [SHA-256 checksums](https://github.com/richard-skn/spokello/releases/download/v0.1.0/SHA256SUMS)
 
 Download the package for your system. GitHub offers a separate source archive for developers. You can install the app without a GitHub account.
 
 | Platform | Package and installation |
 | --- | --- |
-| macOS 14 or later, Apple silicon | Open the [disk image](https://github.com/richard-skn/whisperless/releases/download/v0.1.0-alpha.9/Whisperless-0.1.0-alpha.9.dmg) and run **Whisperless installieren**. This build is signed locally and has yet to be notarized by Apple. |
-| Windows 10 or 11, x64 | Run the [per-user setup](https://github.com/richard-skn/whisperless/releases/download/v0.1.0-alpha.9/Whisperless-0.1.0-alpha.9-windows-x86_64.exe). This build has no Authenticode signature. |
-| Linux on x86_64 | Extract the [Linux ZIP](https://github.com/richard-skn/whisperless/releases/download/v0.1.0-alpha.9/Whisperless-0.1.0-alpha.9-Linux.zip) and run `bash install.sh` in the extracted directory. It selects the package for Arch, Omarchy, Debian 13 or Fedora 44. |
+| macOS 14 or later, Apple silicon | Open the [disk image](https://github.com/richard-skn/spokello/releases/download/v0.1.0/Spokello-0.1.0.dmg) and run **Spokello installieren**. This build is signed locally and has yet to be notarized by Apple. |
+| Windows 10 or 11, x64 | Run the [per-user setup](https://github.com/richard-skn/spokello/releases/download/v0.1.0/Spokello-0.1.0-windows-x86_64.exe). This build has no Authenticode signature. |
+| Linux on x86_64 | Extract the [Linux ZIP](https://github.com/richard-skn/spokello/releases/download/v0.1.0/Spokello-0.1.0-Linux.zip) and run `bash install.sh` in the extracted directory. It selects the package for Arch, Omarchy, Debian 13 or Fedora 44. |
 
-Before installing, compare the file with the release checksums, quit any running copy of Whisperless and leave your system protections enabled. See [installation and verification](en/INSTALLATION.md) for platform-specific steps.
+Before installing, compare the file with the release checksums, quit any running copy of Spokello and leave your system protections enabled. See [installation and verification](en/INSTALLATION.md) for platform-specific steps.
 
 ## Updates
 
-Alpha 8 and later check [GitHub Releases](https://github.com/richard-skn/whisperless/releases) on startup and about every six hours when automatic updates are enabled. Published pre-releases count. Back up your notes before updating.
+**Upgrading from Whisperless** · Back up important notes and quit your previous copy. Install [Spokello 0.1.0](https://github.com/richard-skn/spokello/releases/tag/v0.1.0) once by hand. The Alpha updater expects the old package names. Use the installer in the Mac disk image and confirm the replacement, run the Windows installer, upgrade the existing Linux package or install the signed Android APK in place. Keep your existing data folders.
+
+With automatic updates enabled, Spokello checks [GitHub Releases](https://github.com/richard-skn/spokello/releases) at startup and roughly every six hours. Stable builds skip previews and drafts.
 
 1. Open **Allgemein** (General). If you previously switched on private GitHub access, turn it off. Public updates need no account, token or GitHub CLI.
 2. Click **Jetzt prüfen** on Mac or **Prüfen** on Windows and Linux to check immediately.
-3. Wait for Whisperless to verify the signed catalog and the package. With automatic updates enabled, quitting the app applies the update on Mac or starts the Windows installer. On Linux, choose **Installieren** and approve the system prompt.
+3. Wait for Spokello to verify the signed catalog and the package. With automatic updates enabled, quitting the app applies the update on Mac or starts the Windows installer. On Linux, choose **Installieren** and approve the system prompt.
 
-On Mac, quit any other running copy of Whisperless first. Use **Whisperless → Whisperless beenden** or <kbd>⌘</kbd>&nbsp;<kbd>Q</kbd> to quit the copy you want to update. Closing the window can leave the app running.
+On Mac, quit any other running copy of Spokello first. Use **Spokello → Spokello beenden** or <kbd>⌘</kbd>&nbsp;<kbd>Q</kbd> to quit the copy you want to update. Closing the window can leave the app running.
 
 [How updates work](en/UPDATES.md) · [Install manually](en/INSTALLATION.md)
 
@@ -59,7 +61,7 @@ When history is enabled, open **History** (`Verlauf`) to search by text or app. 
 
 ![A checklist for an interview, with a favorite dictation and other notes grouped by month](readme/notes.svg)
 
-In **Notes** (`Notizen`), choose a project or inbox, filter by month and switch between newest and oldest first. In the preview, right-click a note to copy its full text, add or remove a favorite, or request deletion. Deletion requires confirmation. Starred notes stay first within the current filters.
+In **Notes** (`Notizen`), choose a project or inbox, filter by month and switch between newest and oldest first. Right-click a note to copy its full text, add or remove a favorite, or request deletion. Deletion requires confirmation. Starred notes stay first within the current filters.
 
 For a direct recording, enable **Quick note** in **Shortcuts**. To summarize an existing note, select a passage or use the entire note. Review the suggestion before you save it.
 
@@ -69,7 +71,7 @@ For a direct recording, enable **Quick note** in **Shortcuts**. To summarize an 
 
 Get everyone’s consent before recording. In **Meetings**, check the audio source before you start.
 
-On Mac, Whisperless records the microphone by default. To include the other people on a call, choose **App audio → Choose app…** on macOS 15.2 or later. This includes sound from other tabs in the same app. On earlier versions, only the microphone is available.
+On Mac, Spokello records the microphone by default. To include the other people on a call, choose **App audio → Choose app…** on macOS 15.2 or later. This includes sound from other tabs in the same app. On earlier versions, only the microphone is available.
 
 **Detect calls** can suggest a meeting on macOS 14.2 or later. A suggestion alone never starts a recording.
 
@@ -77,10 +79,10 @@ After recording, transcribe the meeting and review the key points, decisions and
 
 ## Change the app language
 
-**Preview only.** Choose your language on the first setup screen or open **General → App language** at any time. In German this is **Allgemein → Sprache der App** on Mac and **Allgemein → App-Sprache** on Windows and Linux.
+Choose your language on the first setup screen or open **General → App language** at any time. In German this is **Allgemein → Sprache der App** on Mac and **Allgemein → App-Sprache** on Windows and Linux.
 
 Choose the system language, English, German, Spanish, French, Italian, Brazilian Portuguese, Simplified Chinese or Japanese. New profiles follow the system language and fall back to English. Existing German profiles keep German. Changing the interface leaves saved text, project names and speech recognition settings alone. Your operating system controls the language of its own permission prompts.
 
-**Going back to Alpha 9 on Windows or Linux?** First set the new app language to **Deutsch**, quit Whisperless completely and back up the [data folder](en/DATEN.md). The older app cannot read the extra language setting. Choosing German explicitly removes that setting, even if your system already uses German.
+**Going back to Alpha 9 on Windows or Linux?** First set the new app language to **Deutsch**, quit Spokello completely and back up the [data folder](en/DATEN.md). The older app cannot read the extra language setting. Choosing German explicitly removes that setting, even if your system already uses German.
 
-[Back to Whisperless](../README.md) · [How it works](INSIDE.md) · [Watch the walkthrough](FILM.md)
+[Back to Spokello](../README.md) · [How it works](INSIDE.md) · [Watch the walkthrough](FILM.md)

@@ -4,7 +4,7 @@ set -euo pipefail
 unset CDPATH
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 cd -P -- "$(dirname "$0")/.."
-stop() { printf 'Whisperless: %s\n' "$1" >&2; exit 1; }
+stop() { printf 'Spokello: %s\n' "$1" >&2; exit 1; }
 
 [[ $(uname -sm) == 'Darwin arm64' ]] || stop 'Lokales Whisper benötigt einen Mac mit Apple Silicon.'
 [[ $# == 1 && $1 == /*.app/Contents ]] ||
@@ -65,7 +65,7 @@ map="-ffile-prefix-map=\"$work\"=."
     -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON -DGGML_BLAS_VENDOR=Apple \
     -DCMAKE_DISABLE_FIND_PACKAGE_Git=ON -DGIT_EXECUTABLE=OFF -DGIT_EXE=OFF \
     -DGGML_BUILD_COMMIT=96ec4d9 -DWHISPER_BUILD_COMMIT=96ec4d9
-"${builder[@]}" --build "$work/build" --target whisper-cli --parallel 4
+"${builder[@]}" --build "$work/build" --target whisper-cli --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-4}"
 
 cli="$work/build/bin/whisper-cli"
 [[ $(lipo -archs "$cli") == arm64 ]] || stop 'Falsche Architektur des Whisper-Helfers.'

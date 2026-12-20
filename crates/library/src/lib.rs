@@ -1,9 +1,16 @@
-//! Local storage for Whisperless. This crate never opens a network connection.
+//! Local storage for Spokello. This crate never opens a network connection.
+mod agreements;
+mod calendar;
+mod changes;
+pub use changes::compare as correction_changes;
 mod dictation;
+mod dictionary;
 mod knowledge;
 mod notes;
+mod typing;
 #[cfg(windows)]
 pub mod windows;
+pub mod wordlist;
 
 use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Params, Row, TransactionBehavior};
@@ -221,17 +228,39 @@ impl Settings {
         Ok(settings)
     }
 
+    fn snapshot(&self, db: &Connection) -> DbResult<Value> {
+        let mut value = serde_json::to_value(self)?;
+        value["reviewCorrections"] = json!(
+            db.prepare_cached("SELECT 1 FROM writing_options WHERE review_corrections=1")?
+                .exists([])?
+        );
+        Ok(value)
+    }
+
     fn update(self, db: &Connection, patch: &Value, at: i64) -> DbResult<Value> {
         let mut value = serde_json::to_value(self)?;
         value
             .as_object_mut()
             .ok_or(INVALID)?
             .extend(patch.as_object().ok_or(INVALID)?.clone());
+        // Rollback must work even with review enabled. Earlier settings and
+        // desktop preference readers reject unknown fields in persisted JSON.
+        if let Some(option) = value
+            .as_object_mut()
+            .ok_or(INVALID)?
+            .remove("reviewCorrections")
+        {
+            db.execute(
+                "INSERT INTO writing_options(singleton,review_corrections) VALUES(1,?1)
+                 ON CONFLICT(singleton) DO UPDATE SET review_corrections=excluded.review_corrections",
+                [option.as_bool().ok_or(INVALID)?],
+            )?;
+        }
         let next: Self = serde_json::from_value(value.clone())?;
         next.validate()?;
         db.execute("INSERT INTO settings VALUES(1,?1) ON CONFLICT(singleton) DO UPDATE SET value=excluded.value",[value.to_string()])?;
         dictation::purge(db, &next, at)?;
-        Ok(value)
+        next.snapshot(db)
     }
 }
 
@@ -317,7 +346,7 @@ impl Library {
                 if &header[..16] != b"SQLite format 3\0"
                     || header[68..72] != (DB_ID as u32).to_be_bytes()
                 {
-                    return Err(Error("Diese Datei ist keine Whisperless-Datenbank."));
+                    return Err(Error("Diese Datei ist keine Spokello-Datenbank."));
                 }
             }
             #[cfg(unix)]
@@ -389,14 +418,8 @@ impl Library {
                  PRAGMA user_version=4;",
             )?;
         }
-        // Additive to schema 4. Older clients keep working and delete flags by cascade.
-        tx.execute_batch(
-            "CREATE TABLE IF NOT EXISTS history_flags (
-              id TEXT PRIMARY KEY REFERENCES history(id) ON DELETE CASCADE,
-              favorite INTEGER NOT NULL DEFAULT 0 CHECK(favorite IN (0,1)),
-              archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0,1))
-            ) STRICT, WITHOUT ROWID;",
-        )?;
+        tx.execute_batch(include_str!("flags.sql"))?;
+        tx.execute_batch(include_str!("dictionary.sql"))?;
         dictation::purge(&tx, &Settings::read(&tx)?, now())?;
         tx.commit()?;
         Ok(Self {
@@ -428,20 +451,47 @@ impl Library {
         result
     }
 
+    /// Read only the privacy setting, without triggering a purge or a write transaction.
+    pub fn private_mode(&self) -> Result<bool, String> {
+        public(Settings::read(&self.db)).map(|settings| settings.private_mode)
+    }
+
     pub fn call(&mut self, operation: &str, data: Value) -> Result<Value, String> {
         if !data.is_object() && !data.is_null() {
             return Err(INVALID.0.into());
         }
+        if operation == "typingRate" {
+            return if self.private_mode()? {
+                Err(INVALID.0.into())
+            } else {
+                public(typing::rate(&data))
+            };
+        }
         public(self.with_data(|db, s, at| match operation {
-            "settings" => Ok(serde_json::to_value(s)?),
+            "meetingAgreements" if !s.private_mode => agreements::find(&data),
+            "meetingAgreements" => Err(INVALID),
+            "calendarDraft" if !s.private_mode => calendar::event(db, &data, at),
+            "calendarDraft" => Err(INVALID),
+            "settings" => s.snapshot(db),
             "setSettings" => s.update(db, &data, at),
             "purge" => Ok(ok()),
             "projects" | "saveProject" | "deleteProject" | "notes" | "note" | "saveNote"
-            | "deleteNote" | "noteMonths" | "meetings" => notes::call(db, operation, &data, at),
-            "history" | "historyMonths" | "editHistory" | "markHistory" | "deleteHistory"
+            | "markNote" | "deleteNote" | "noteMonths" | "meetings" => {
+                notes::call(db, operation, &data, at)
+            }
+            "latestDictation" | "recentDictations" | "dictationText" | "recoveryPending"
+            | "confirmHandoff" | "recordDelivery" | "deliveryStats" | "usageReport" | "history"
+            | "historyMonths" | "editHistory" | "markHistory" | "deleteHistory"
             | "clearHistory" | "clearAudio" | "clearText" | "stats" | "resetStats" => {
                 dictation::call(db, operation, &data, &s, at)
             }
+            "dictionaryInfo"
+            | "setDictionaryEnabled"
+            | "saveDictionaryWord"
+            | "setDictionaryWord"
+            | "dictionaryPreview"
+            | "dictionaryApply"
+            | "dictionaryExport" => dictionary::call(db, operation, &data, &s, at),
             "knowledge" | "saveKnowledge" | "deleteKnowledge" | "blockKnowledge"
             | "clearKnowledge" | "learnCorrection" | "context" | "suggestions" => {
                 knowledge::call(db, operation, &data, &s, at)

@@ -41,35 +41,35 @@ struct AccessPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
             HStack(spacing: 10) {
-                Text("API-Schlüssel").font(.system(size: 13, weight: .medium))
+                Text(tr("API-Schlüssel")).font(.system(size: 13, weight: .medium))
                 Spacer()
                 if connected && !replacing {
-                    Button("Prüfen") { model.checkKey(for: id) }
-                    Button("Ersetzen") {
+                    Button(tr("Prüfen")) { model.checkKey(for: id) }
+                    Button(tr("Ersetzen")) {
                         replacing = true
                         focused = true
                     }
-                    Button("Entfernen", role: .destructive) { confirmRemoval = true }
+                    Button(tr("Entfernen"), role: .destructive) { confirmRemoval = true }
                 } else if provider == "openai" {
-                    Link("Schlüssel erstellen", destination: URL(string: "https://platform.openai.com/api-keys")!)
+                    Link(tr("Schlüssel erstellen"), destination: URL(string: "https://platform.openai.com/api-keys")!)
                         .font(.callout)
                 }
             }
             if !connected || replacing {
                 HStack(spacing: 10) {
-                    SecureField("Schlüssel für \(name)", text: $key)
+                    SecureField(tr("Schlüssel für {0}", name), text: $key)
                         .textFieldStyle(.plain).focused($focused).onSubmit(submit)
                         .disabled(model.isolated)
                         .padding(.horizontal, 10).frame(height: 34)
                         .background(Color.quiet, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .accessibilityLabel("API-Schlüssel für \(name)")
+                        .accessibilityLabel(tr("API-Schlüssel für {0}", name))
                     if replacing || !key.isEmpty {
-                        Button("Abbrechen") {
+                        Button(tr("Abbrechen")) {
                             key = ""
                             replacing = false
                         }
                     }
-                    Button("Verbinden", action: submit).buttonStyle(PrimaryButton())
+                    Button(tr("Verbinden"), action: submit).buttonStyle(PrimaryButton())
                         .disabled(key.isEmpty || model.keyBusy)
                 }
             }
@@ -81,7 +81,7 @@ struct AccessPanel: View {
                         Image(systemName: model.keyProblem ? "exclamationmark.circle" : "checkmark.circle.fill")
                             .foregroundStyle(model.keyProblem ? .orange : .green).accessibilityHidden(true)
                     }
-                    Text(model.keyBusy ? "Zugang wird geprüft …" : model.keyResult)
+                    Text(model.keyBusy ? tr("Zugang wird geprüft …") : model.keyResult)
                         .fixedSize(horizontal: false, vertical: true).font(.callout)
                 }
             }
@@ -100,12 +100,14 @@ struct AccessPanel: View {
                 replacing = false
             }
         }
-        .alert("Schlüssel für \(name) entfernen?", isPresented: $confirmRemoval) {
-            Button("Abbrechen", role: .cancel) {}
-            Button("Entfernen", role: .destructive) { model.removeKey(for: id) }
+        .alert(tr("Schlüssel für {0} entfernen?", name), isPresented: $confirmRemoval) {
+            Button(tr("Abbrechen"), role: .cancel) {}
+            Button(tr("Entfernen"), role: .destructive) { model.removeKey(for: id) }
         } message: {
             Text(
-                "Der Schlüssel bleibt beim Anbieter gültig. Alle Aufgaben mit \(name) brauchen danach einen neuen Schlüssel."
+                tr(
+                    "Der Schlüssel bleibt beim Anbieter gültig. Alle Aufgaben mit {0} brauchen danach einen neuen Schlüssel.",
+                    name)
             )
         }
     }
@@ -131,9 +133,9 @@ struct AssignModelMenu: View {
                 }
             }
         } label: {
-            Text(model.prefs.assignedUses(id).isEmpty ? "Verwenden für" : "Zuweisung")
-        }.fixedSize().accessibilityLabel("Modell zuweisen").help(
-            "Unter „Audio & Sprache“ lassen sich alle Aufgaben getrennt einstellen.")
+            Text(model.prefs.assignedUses(id).isEmpty ? tr("Verwenden für") : tr("Zuweisung"))
+        }.fixedSize().accessibilityLabel(tr("Modell zuweisen")).help(
+            tr("Unter „Audio & Sprache“ lassen sich alle Aufgaben getrennt einstellen."))
     }
 }
 
@@ -167,7 +169,7 @@ private struct ProviderConfiguration: View {
         let catalog =
             text ? SpeechCatalog.textModels : SpeechCatalog.models.filter { SpeechCatalog.provider($0) == provider }
         let selected = text ? model.prefs.textModel : id
-        return SettingMenu(text ? "Textmodell" : "Sprachmodell", SpeechCatalog.title(selected), width: 248) {
+        return SettingMenu(text ? tr("Textmodell") : tr("Sprachmodell"), SpeechCatalog.title(selected), width: 248) {
             ForEach(catalog.contains(selected) ? catalog : [selected] + catalog, id: \.self) { item in
                 Button {
                     select(item, text: text)
@@ -181,7 +183,7 @@ private struct ProviderConfiguration: View {
             }
             if provider == "openai" {
                 Divider()
-                Button("Eigene Modell-ID …") {
+                Button(tr("Eigene Modell-ID …")) {
                     customText = text
                     candidate = ""
                     validation = ""
@@ -201,9 +203,9 @@ private struct ProviderConfiguration: View {
                     if connected {
                         if model.setup {
                             if !active {
-                                Button("Für Diktate verwenden") { model.prefs.assignSpeech(id, to: .dictation) }
+                                Button(tr("Für Diktate verwenden")) { model.prefs.assignSpeech(id, to: .dictation) }
                             } else {
-                                Label("Aktiv", systemImage: "checkmark").foregroundStyle(Color.whisper)
+                                Label(tr("Aktiv"), systemImage: "checkmark").foregroundStyle(Color.whisper)
                             }
                         } else {
                             AssignModelMenu(id: id)
@@ -213,25 +215,25 @@ private struct ProviderConfiguration: View {
                 FineLine()
                 AccessPanel(id: id, editing: $editing).id(model.keyFieldID)
                 FineLine()
-                PreferenceRow("Sprachmodell", icon: "mic") { menu(text: false) }.disabled(disabled)
+                PreferenceRow(tr("Sprachmodell"), icon: "mic") { menu(text: false) }.disabled(disabled)
                 if active && provider == "openai" {
                     FineLine()
                     ProcessingChoice().disabled(disabled)
                     if !model.prefs.textChoice(for: .dictation).contains("/") {
                         FineLine()
-                        PreferenceRow("Textkorrektur", icon: "text.badge.checkmark") {
+                        PreferenceRow(tr("Textkorrektur"), icon: "text.badge.checkmark") {
                             ChoiceStrip(
-                                title: "Textkorrektur",
+                                title: tr("Textkorrektur"),
                                 selection: Binding(
                                     get: { model.prefs.correctWithOpenAI },
                                     set: { model.prefs.assignText($0 ? model.prefs.textModel : "", to: .dictation) }),
-                                choices: [(false, "Schnell"), (true, "Mit OpenAI")], compact: true
+                                choices: [(false, tr("Schnell")), (true, tr("Mit OpenAI"))], compact: true
                             )
                             .frame(width: 248)
                         }.disabled(disabled)
                         if model.prefs.correctWithOpenAI {
                             FineLine()
-                            PreferenceRow("Textmodell", icon: "text.alignleft") {
+                            PreferenceRow(tr("Textmodell"), icon: "text.alignleft") {
                                 menu(text: true)
                             }.disabled(disabled)
                         }
@@ -246,27 +248,29 @@ private struct ProviderConfiguration: View {
             }
             if provider == "deepgram" {
                 HelpLine(
-                    "Der Ausschluss von Modelltraining bei Deepgram kann je nach Tarif mehr kosten.",
+                    tr("Der Ausschluss von Modelltraining bei Deepgram kann je nach Tarif mehr kosten."),
                     icon: "info.circle")
             } else if provider == "elevenlabs" {
                 HelpLine(
-                    "Die Prüfung ruft die Modellliste ab. Der Scribe-Zugriff zeigt sich erst beim Diktieren. ElevenLabs kann Audio und Text speichern.",
+                    tr(
+                        "Die Prüfung ruft die Modellliste ab. Der Scribe-Zugriff zeigt sich erst beim Diktieren. ElevenLabs kann Audio und Text speichern."
+                    ),
                     icon: "info.circle")
             } else if provider == "openai" && SpeechCatalog.models.dropFirst().contains(id) {
                 HelpLine(
-                    "Dieses Modell ist abgekündigt. OpenAI plant die Abschaltung zum 26. Februar 2027.",
+                    tr("Dieses Modell ist abgekündigt. OpenAI plant die Abschaltung zum 26. Februar 2027."),
                     icon: "exclamationmark.triangle")
             }
         }
         .sheet(isPresented: $custom) {
             VStack(alignment: .leading, spacing: 15) {
-                Text(customText ? "Eigenes Textmodell" : "Eigenes Sprachmodell").font(.title2.bold())
-                TextField("OpenAI-Modell-ID", text: $candidate).textFieldStyle(.roundedBorder)
+                Text(customText ? tr("Eigenes Textmodell") : tr("Eigenes Sprachmodell")).font(.title2.bold())
+                TextField(tr("OpenAI-Modell-ID"), text: $candidate).textFieldStyle(.roundedBorder)
                 if !validation.isEmpty { Text(validation).foregroundStyle(.red) }
                 HStack {
                     Spacer()
-                    Button("Abbrechen", role: .cancel) { custom = false }.keyboardShortcut(.cancelAction)
-                    Button("Übernehmen") {
+                    Button(tr("Abbrechen"), role: .cancel) { custom = false }.keyboardShortcut(.cancelAction)
+                    Button(tr("Übernehmen")) {
                         let value = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
                         do {
                             try SpeechCatalog.validate(value, text: customText)
@@ -293,19 +297,20 @@ struct ProviderCatalog: View {
     @UIState private var selection: String?
     private var local: Bool { browseLocal ?? model.prefs.isLocal }
     private var current: String { selection ?? (model.prefs.isLocal ? "openai" : model.prefs.provider) }
-    private var locked: Bool { editing || model.keyBusy || model.busy || model.transformBusy }
+    @UIState private var editingTextKey = false
+    private var locked: Bool { editing || editingTextKey || model.keyBusy || model.busy || model.transformBusy }
 
     var body: some View {
         ChoiceStrip(
-            title: "Spracherkennung", selection: Binding(get: { local }, set: { browseLocal = $0 }),
-            choices: [(false, "API"), (true, "Lokal · Open Source")], icon: { $0 ? "internaldrive" : "cloud" }
+            title: tr("Spracherkennung"), selection: Binding(get: { local }, set: { browseLocal = $0 }),
+            choices: [(false, "API"), (true, tr("Lokal · Open Source"))], icon: { $0 ? "internaldrive" : "cloud" }
         )
         .disabled(locked)
         if local {
             LocalModelsPanel(setup: model.setup)
         } else {
             if model.setup {
-                SettingMenu("Anbieter", SpeechCatalog.name(current), width: 248) {
+                SettingMenu(tr("Anbieter"), SpeechCatalog.name(current), width: 248) {
                     ForEach(SpeechCatalog.providers, id: \.self) { service in
                         Button(SpeechCatalog.name(service)) { selection = service }
                     }
@@ -318,13 +323,24 @@ struct ProviderCatalog: View {
                 }.disabled(locked)
             }
             ProviderConfiguration(provider: current, editing: $editing).id(current)
+                .disabled(editingTextKey)
+            if !model.setup, let id = SpeechCatalog.credentials["anthropic"] {
+                PanelGroup {
+                    PreferenceRow("Anthropic", tr("Nur Text · Korrektur, Notizen und Meetings"), icon: "text.bubble")
+                    {
+                        Text(SpeechCatalog.title(id)).font(.callout).foregroundStyle(Color.supportingText)
+                    }
+                    FineLine()
+                    AccessPanel(id: id, editing: $editingTextKey).id(model.keyFieldID)
+                }.disabled(editing)
+            }
         }
     }
 
     private func serviceButton(_ service: String) -> some View {
         let linked = model.connected(service)
         let chosen = current == service
-        let state = linked ? "Verbunden" : "Nicht verbunden"
+        let state = linked ? tr("Verbunden") : tr("Nicht verbunden")
         let name = SpeechCatalog.name(service)
         return Button {
             selection = service
@@ -349,8 +365,8 @@ struct ProviderCatalog: View {
             .accessibilityLabel(name).accessibilityValue(state).accessibilityAddTraits(chosen ? .isSelected : [])
             .help(
                 linked
-                    ? "Schlüssel hinterlegt. Die Verbindung lässt sich mit „Prüfen“ testen."
-                    : "API-Schlüssel für \(name) einrichten")
+                    ? tr("Schlüssel hinterlegt. Die Verbindung lässt sich mit „Prüfen“ testen.")
+                    : tr("API-Schlüssel für {0} einrichten", name))
     }
 }
 

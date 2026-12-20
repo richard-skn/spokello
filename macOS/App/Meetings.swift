@@ -16,6 +16,8 @@ struct MeetingAudio {
     private var appSignal = Signal()
     private(set) var frames = 0
     private(set) var parts: [Data] = []
+    private var releasedFrames = 0
+    private var preparedThrough = -1
 
     var seconds: Int { frames / Self.hz }
     var full: Bool { frames == Self.limit }
@@ -91,7 +93,30 @@ struct MeetingAudio {
         }
     }
 
-    mutating func release(_ index: Int) { parts[index] = Data() }
+    var nextStartSeconds: Int { releasedFrames / Self.hz }
+
+    /// After consent, move a split utterance into the next local job. Keep
+    /// the resulting packets intact on failure, cancellation and retry.
+    mutating func prepareLocalPart(_ index: Int) {
+        guard index > preparedThrough, index + 1 < parts.count else { return }
+        preparedThrough = index
+        let carry: Int = parts[index].withUnsafeBytes { (left: UnsafeRawBufferPointer) in
+            parts[index + 1].withUnsafeBytes { (right: UnsafeRawBufferPointer) in
+                guard let a = left.bindMemory(to: UInt8.self).baseAddress,
+                    let b = right.bindMemory(to: UInt8.self).baseAddress else { return 0 }
+                return wl_meeting_tail_bytes(a, left.count, b, right.count)
+            }
+        }
+        guard carry > 0, carry < parts[index].count, carry.isMultiple(of: 2) else { return }
+        let tail = parts[index].suffix(carry)
+        parts[index + 1].insert(contentsOf: tail, at: parts[index + 1].startIndex)
+        parts[index].removeLast(carry)
+    }
+
+    mutating func release(_ index: Int) {
+        releasedFrames += parts[index].count / 2
+        parts[index] = Data()
+    }
 
     // Match the core's minimum duration and three audible 20 ms windows, so an entirely
     // quiet part in the middle never stops the rest or sends silent audio to a service.
@@ -155,7 +180,7 @@ struct MeetingPlan: Equatable {
         try Core.call("begin", request(id))
         defer { _ = try? Core.call("cancel", ["id": id]) }
         try Task.checkCancellation()
-        guard Core.append(audio, to: id) == 0 else { throw AppError("Der Tonabschnitt ist unvollständig.") }
+        guard Core.append(audio, to: id) == 0 else { throw AppError(tr("Der Tonabschnitt ist unvollständig.")) }
         try Task.checkCancellation()
         return try Self.recognizedText(Core.object("finish", ["id": id]))
     }
@@ -166,7 +191,7 @@ struct MeetingPlan: Equatable {
             !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 || (text.isEmpty && reply.flag("noSpeech"))
         else {
-            throw AppError("Der Abschnitt hat keinen Text geliefert.")
+            throw AppError(tr("Der Abschnitt hat keinen Text geliefert."))
         }
         return text
     }
@@ -178,25 +203,61 @@ struct MeetingHighlight: Identifiable, Equatable {
     let decision: Bool
     var id: String { sentence }
 
+    // The spoken language may change within a meeting, independently of the interface.
+    // Require a colon for labels, especially "todo" (a common Spanish and Portuguese word).
+    private static let decisionLabels: Set<String> = [
+        "beschluss", "entscheidung", "decision", "decisión", "décision", "decisione", "decisão",
+        "决定", "决议", "決定", "決定事項",
+    ]
+    private static let taskLabels: Set<String> = [
+        "aufgabe", "nächster schritt", "to-do", "todo", "task", "action item", "next step", "tarea", "próximo paso",
+        "tâche", "à faire", "prochaine étape", "compito", "prossimo passo", "tarefa", "próximo passo",
+        "任务", "待办", "待办事项", "下一步", "タスク", "次のステップ",
+    ]
+    private static let decisionStarts = [
+        "wir haben beschlossen ", "wir haben entschieden ", "wir beschließen ",
+        "we decided to ", "we decided that ", "we have decided to ", "we've decided to ",
+        "hemos decidido ", "nous avons décidé de ", "nous avons décidé d'", "abbiamo deciso di ",
+        "ficou decidido que ", "我们决定",
+    ]
+    private static let taskStarts = [
+        "ich übernehme ", "ich kümmere mich um ", "nächster schritt ist ",
+        "i will take care of ", "i'll take care of ", "me encargo de ", "je m'occupe de ",
+        "mi occupo di ", "vou cuidar de ", "我负责",
+    ]
+
+    private static func cue(_ sentence: String) -> (decision: Bool, detail: Substring)? {
+        let text = sentence.lowercased().replacingOccurrences(of: "’", with: "'")
+            .replacingOccurrences(of: "：", with: ":")
+            .split { $0.isWhitespace || $0 == "," }.joined(separator: " ")
+        if let colon = text.firstIndex(of: ":") {
+            let label = text[..<colon].trimmingCharacters(in: .whitespaces)
+            let decision = decisionLabels.contains(label)
+            if decision || taskLabels.contains(label) { return (decision, text[text.index(after: colon)...]) }
+        }
+        if let prefix = decisionStarts.first(where: text.hasPrefix) { return (true, text.dropFirst(prefix.count)) }
+        if let prefix = taskStarts.first(where: text.hasPrefix) { return (false, text.dropFirst(prefix.count)) }
+        return nil
+    }
+
     static func extract(_ text: String) -> [Self] {
         var results: [Self] = []
         text.enumerateSubstrings(in: text.startIndex..., options: .bySentences) { raw, _, _, stop in
             guard let sentence = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
-                (10...320).contains(sentence.count), !sentence.contains("?")
+                sentence.count <= 320, !sentence.contains(where: { "?¿？".contains($0) }), let cue = cue(sentence)
             else { return }
-            let normalized = sentence.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
-            let decisions = [
-                "beschluss", "entscheidung", "wir haben beschlossen", "wir haben entschieden", "wir beschließen",
-            ]
-            let actions = ["aufgabe", "to-do", "todo", "nächster schritt", "ich übernehme", "ich kümmere mich um"]
-            func follows(_ cue: String) -> Bool {
-                [" ", ": ", ", "].contains { normalized.hasPrefix(cue + $0) && normalized.count > cue.count + 3 }
-            }
-            let decision = decisions.contains(where: follows)
-            guard decision || actions.contains(where: follows),
+            let detail = cue.detail.trimmingCharacters(in: .whitespaces.union(.punctuationCharacters))
+            let words = Set(detail.split { !$0.isLetter })
+            // A decision against a proposal is a decision. A declined task is not a commitment.
+            guard detail.filter(\.isLetter).count >= 2,
+                !["none", "pending", "tbd", "offen", "未定", "なし", "暂无", "待定"].contains(detail),
+                !["不了", "的", "没有", "暂无"].contains(where: detail.hasPrefix),
+                !["吗", "ますか", "ですか", "ありません"].contains(where: detail.hasSuffix),
+                cue.decision
+                    || words.isDisjoint(with: ["nicht", "kein", "keine", "keinen", "not", "no", "pas", "non", "não"]),
                 !results.contains(where: { $0.sentence == sentence })
             else { return }
-            results.append(Self(sentence: sentence, decision: decision))
+            results.append(Self(sentence: sentence, decision: cue.decision))
             stop = results.count >= 20
         }
         return results
@@ -218,6 +279,7 @@ final class MeetingSession: ObservableObject {
     @Published var suggestion: MeetingHint?
     let analysis = MeetingAnalysis()
     var onTranscribed: ((String, MeetingPlan) -> Void)?
+    var onFailure: ((Error, String) -> String)?
     private var expires: DispatchWorkItem?
     private var armedUntil: TimeInterval = 0
     private var armedMicrophone: String?
@@ -255,13 +317,13 @@ final class MeetingSession: ObservableObject {
     var count: Int { audio.parts.count }
     var status: String {
         switch phase {
-        case .idle: "Meeting"
-        case .choosing: "App auswählen"
-        case .starting: "Aufnahme startet"
-        case .recording: "Meeting wird aufgenommen"
-        case .stopped: "Aufnahme beendet"
-        case .transcribing: "Transkription · Abschnitt \(part + 1) von \(count)"
-        case .complete: "Transkription abgeschlossen"
+        case .idle: tr("Meeting")
+        case .choosing: tr("App auswählen")
+        case .starting: tr("Aufnahme startet")
+        case .recording: tr("Meeting wird aufgenommen")
+        case .stopped: tr("Aufnahme beendet")
+        case .transcribing: tr("Transkription · Abschnitt {0} von {1}", part + 1, count)
+        case .complete: tr("Transkription abgeschlossen")
         }
     }
 
@@ -312,10 +374,10 @@ final class MeetingSession: ObservableObject {
                 guard self.phase == .starting, !model.isLocked, !model.closing, !model.privateMode,
                     input.valid(excluding: model.prefs.excluded)
                 else {
-                    self.interrupt("Die Aufnahme konnte nicht sicher starten.")
+                    self.interrupt(tr("Die Aufnahme konnte nicht sicher starten."))
                     return
                 }
-                self.startMic(model.prefs.microphone)
+                self.startMic(model)
             case .audio(let data, let time): self.receiveApplication(data, time: time)
             case .failed(let reason): self.interrupt(reason)
             }
@@ -376,7 +438,8 @@ final class MeetingSession: ObservableObject {
             suggestion = nil
             return false
         }
-        guard let authorized = armedFor, authorized.group == hint.group, !hint.isBrowser else { return false }
+        guard let authorized = armedFor, authorized.group == hint.group, !hint.isBrowser, hint.inputPID != nil
+        else { return false }
         let authorizedMic = armedMicrophone
         let valid = ProcessInfo.processInfo.systemUptime < armedUntil
         disarm()
@@ -422,7 +485,7 @@ final class MeetingSession: ObservableObject {
         if let source {
             source.start(excluding: model.prefs.excluded)
         } else {
-            startMic(model.prefs.microphone)
+            startMic(model)
         }
     }
 
@@ -431,24 +494,28 @@ final class MeetingSession: ObservableObject {
         if phase == .starting, duration > 10 {
             interrupt(
                 microphone.isRunning
-                    ? "Vom Mikrofon kommen keine Audiodaten."
-                    : "Die ausgewählte App hat die Tonfreigabe nicht bestätigt.")
+                    ? tr("Vom Mikrofon kommen keine Audiodaten.")
+                    : tr("Die ausgewählte App hat die Tonfreigabe nicht bestätigt."),
+                code: microphone.isRunning ? "WL-MIC-05" : "WL-MEET-01")
         } else if recording {
             if source?.valid(excluding: []) == false {
-                interrupt("Die App für den Ton wurde geschlossen.")
+                interrupt(tr("Die App für den Ton wurde geschlossen."))
             } else if duration >= Double(MeetingAudio.maxSeconds) || audio.full {
                 stop()
-                if issue == nil { issue = "Nach 60 Minuten wurde die Aufnahme beendet." }
+                if issue == nil { issue = tr("Nach 60 Minuten wurde die Aufnahme beendet.") }
             }
         }
     }
 
-    private func startMic(_ uid: String) {
+    private func startMic(_ model: AppModel) {
         microphone.onPCM = { [weak self] in self?.receiveMicrophone($0) }
-        microphone.onLevel = { [weak self] in self?.micLevel.value = $0 }
+        microphone.onLevel = { [weak self, weak model] level in
+            self?.micLevel.value = level
+            if self?.recording == true { model?.menuLevel(level) }
+        }
         microphone.onError = { [weak self] in self?.microphoneError($0) }
         do {
-            try microphone.start(uid: uid)
+            try microphone.start(uid: model.prefs.microphone)
             started = ProcessInfo.processInfo.systemUptime
         } catch { microphoneError(error.localizedDescription) }
     }
@@ -462,7 +529,7 @@ final class MeetingSession: ObservableObject {
             // An idle display sleep suspends the app and discards its private in-memory draft.
             // Manual locking, sleep and user changes still end the meeting immediately.
             displayActivity = ProcessInfo.processInfo.beginActivity(
-                options: .idleDisplaySleepDisabled, reason: "Laufende Meetingaufnahme")
+                options: .idleDisplaySleepDisabled, reason: tr("Laufende Meetingaufnahme"))
             started = ProcessInfo.processInfo.systemUptime
             phase = .recording
         }
@@ -472,7 +539,7 @@ final class MeetingSession: ObservableObject {
         guard sourceName != nil, recording || phase == .starting else { return }
         let warned = missingAppAudio
         guard audio.application(data, time: time) else {
-            interrupt("Mikrofon und App-Ton sind nicht mehr synchron.")
+            interrupt(tr("Mikrofon und App-Ton sind nicht mehr synchron."))
             return
         }
         if warned && !missingAppAudio { objectWillChange.send() }
@@ -493,8 +560,9 @@ final class MeetingSession: ObservableObject {
             microphoneRevoked()
             return
         }
+        let code = recording ? "WL-MIC-02" : "WL-MIC-01"
         finishRecording()
-        issue = reason
+        captureFailure(reason, code: code)
     }
 
     func microphoneRevoked() {
@@ -503,7 +571,9 @@ final class MeetingSession: ObservableObject {
         elapsed = 0
         draftID = UUID()
         finishRecording()
-        issue = "Der Mikrofonzugriff fehlt. Der Ton wurde verworfen. Eigene Einträge bleiben erhalten."
+        captureFailure(
+            tr("Der Mikrofonzugriff fehlt. Der Ton wurde verworfen. Eigene Einträge bleiben erhalten."),
+            code: "WL-MIC-03")
     }
 
     func cancelStart() {
@@ -511,7 +581,11 @@ final class MeetingSession: ObservableObject {
         finishRecording()
     }
 
-    private func interrupt(_ reason: String) {
+    private func captureFailure(_ reason: String, code: String) {
+        issue = onFailure?(AppError(reason), code) ?? reason
+    }
+
+    private func interrupt(_ reason: String, code: String = "WL-MEET-01") {
         guard phase == .starting || recording || source != nil else { return }
         if recording {
             stop()  // Drain validated microphone samples, including on an app-stream failure.
@@ -519,7 +593,7 @@ final class MeetingSession: ObservableObject {
         } else {
             finishRecording()
         }
-        issue = reason
+        captureFailure(reason, code: code)
     }
 
     private func closeCapture() {
@@ -565,6 +639,7 @@ final class MeetingSession: ObservableObject {
 
     private func sendNext(_ plan: MeetingPlan) {
         guard phase == .transcribing, part < count else { return }
+        if plan.local { audio.prepareLocalPart(part) }
         let bytes = audio.parts[part]
         let id = UUID().uuidString
         job = id
@@ -588,13 +663,14 @@ final class MeetingSession: ObservableObject {
         work = nil
         switch result {
         case .failure(let error):
-            issue = "Abschnitt \(part + 1) ist fehlgeschlagen. \(error.localizedDescription)"
+            let message = onFailure?(error, local ? "WL-STT-03" : "WL-STT-02") ?? error.localizedDescription
+            issue = tr("Abschnitt {0} ist fehlgeschlagen. {1}", part + 1, message)
             phase = .stopped
         case .success(let text):
             let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
             if !clean.isEmpty {
                 if !transcript.isEmpty { transcript += "\n\n" }
-                transcript += "[\(Self.clock(part * MeetingAudio.secondsPerPart))] \(clean)"
+                transcript += "[\(Self.clock(audio.nextStartSeconds))] \(clean)"
                 if highlights.count < 20 {
                     for item in MeetingHighlight.extract(clean) where !highlights.contains(item) {
                         highlights.append(item)
@@ -605,7 +681,7 @@ final class MeetingSession: ObservableObject {
             audio.release(part)
             part += 1
             if part == count {
-                if transcript.isEmpty { issue = "Es wurde keine Sprache erkannt." }
+                if transcript.isEmpty { issue = tr("Es wurde keine Sprache erkannt.") }
                 phase = .complete
                 if !plan.automaticText.isEmpty && !transcript.isEmpty { onTranscribed?(transcript, plan) }
             } else {
@@ -623,7 +699,8 @@ final class MeetingSession: ObservableObject {
         phase = .stopped
         issue =
             local
-            ? "Transkription abgebrochen." : "Abgebrochen. Bereits übertragener Ton lässt sich nicht zurückholen."
+            ? tr("Transkription abgebrochen.")
+            : tr("Abgebrochen. Bereits übertragener Ton lässt sich nicht zurückholen.")
     }
 
     func accept(_ item: MeetingHighlight) {
@@ -647,12 +724,20 @@ final class MeetingSession: ObservableObject {
         analysis.clear()
     }
 
+    var noteSummary: String {
+        [
+            (tr("Stichpunkte"), notes), (tr("Entscheidungen"), decisions), (tr("Aufgaben"), tasks),
+        ]
+        .compactMap { heading, text in
+            let content = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return content.isEmpty ? nil : "\(heading)\n\(content)"
+        }.joined(separator: "\n\n")
+    }
+
     var noteBody: String {
-        [("Stichpunkte", notes), ("Entscheidungen", decisions), ("Aufgaben", tasks), ("Transkript", transcript)]
-            .compactMap { heading, text in
-                let content = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                return content.isEmpty ? nil : "\(heading)\n\(content)"
-            }.joined(separator: "\n\n")
+        let text = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        return [noteSummary, text.isEmpty ? "" : tr("Transkript") + "\n" + text]
+            .filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
 
     func saveNote(_ model: AppModel) {
@@ -660,7 +745,9 @@ final class MeetingSession: ObservableObject {
         let text = noteBody
         guard !text.isEmpty else { return }
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let fallback = "Meeting · \(Date.now.formatted(date: .abbreviated, time: .shortened))"
+        let fallback = tr(
+            "Meeting · {0}",
+            Date.now.formatted(.dateTime.year().month(.abbreviated).day().hour().minute().locale(AppLanguage.locale)))
         do {
             var fields: Fields = ["title": name.isEmpty ? fallback : name, "text": text, "origin": "meeting"]
             if let sourceID, sourceID.range(of: #"^[A-Za-z0-9_.-]{1,128}$"#, options: .regularExpression) != nil {
@@ -668,8 +755,8 @@ final class MeetingSession: ObservableObject {
             }
             try Core.call("saveNote", fields)
             discard()
-            model.refreshAfterWrite(model.reloadNotes, message: "Meeting als Notiz gesichert.")
-        } catch { issue = error.localizedDescription }
+            model.refreshAfterWrite(model.reloadNotes, message: tr("Meeting als Notiz gesichert."))
+        } catch { issue = model.failureText(error, fallback: "WL-STORE-01") }
     }
 
     func discard() {
@@ -703,6 +790,7 @@ extension AppModel {
     }
 
     func updateMeetingDetection() {
+        meetingSiteLookup?.cancel()
         if !meetingHintsAllowed {
             if meeting.armedFor != nil { meeting.removeSource() }
             meeting.suggestion = nil
@@ -713,18 +801,57 @@ extension AppModel {
             overlay.dismissMeetingHint()
             return
         }
-        meetingDetection.start(excluding: prefs.excluded, including: prefs.meetingApps) { [weak self] hint in
+        meetingDetection.start(
+            excluding: prefs.excluded, including: prefs.meetingApps,
+            recording: { [weak self] in self?.meeting.automaticSource }
+        ) { [weak self] hint in
             guard let self else { return }
+            self.meetingSiteLookup?.cancel()
             if self.meeting.detected(hint, model: self) {
                 self.overlay.dismissMeetingHint()
                 self.navigate(.meetings)
                 return
             }
-            guard let hint, self.maySuggestMeeting(hint) else {
+            guard let hint, self.prepareMeetingHint(hint) else {
                 self.overlay.dismissMeetingHint()
                 return
             }
-            self.overlay.suggestMeeting(hint) { [weak self] in self?.openMeetingSuggestion(hint) }
+            if hint.isBrowser, self.prefs.recognizesMeetingSites {
+                self.meetingSiteLookup = Task.detached(priority: .utility) { [weak self] in
+                    var name: String?
+                    if let address = hint.activeAddress(), !Task.isCancelled {
+                        name = try? Core.call("meetingPlatform", ["address": address]) as? String
+                    }
+                    guard !Task.isCancelled else { return }
+                    await self?.showMeetingHint(hint, platform: name)
+                }
+            } else {
+                self.showMeetingHint(hint)
+            }
+        }
+    }
+
+    private func prepareMeetingHint(_ hint: MeetingHint) -> Bool {
+        if maySuggestMeeting(hint) { return true }
+        meetingDetection.notice = mainVisible && selected == .meetings ? .pageOpen : .busy
+        return false
+    }
+
+    private func showMeetingHint(_ hint: MeetingHint, platform: String? = nil) {
+        guard !Task.isCancelled, prepareMeetingHint(hint) else { return }
+        var display = hint
+        if hint.isBrowser, prefs.recognizesMeetingSites, let platform,
+            NSWorkspace.shared.frontmostApplication?.bundleIdentifier == hint.bundleID
+        {
+            display = MeetingHint(app: platform + " · " + hint.app, isBrowser: true, bundleID: hint.bundleID)
+        }
+        let visible = overlay.suggestMeeting(display) { [weak self] in self?.openMeetingSuggestion(display) }
+        if !visible {
+            meetingDetection.notice = .busy
+        } else if hint.isBrowser && prefs.recognizesMeetingSites {
+            meetingDetection.notice = display == hint ? .genericBrowser : .site
+        } else {
+            meetingDetection.notice = .offered
         }
     }
 

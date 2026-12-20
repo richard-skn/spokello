@@ -1,6 +1,6 @@
 import SwiftUI
 
-// Legacy data operations are kept so older libraries can be checked without changing their contents.
+// Only explicitly selected manual words may participate in a dictation.
 extension LocalItem {
     fileprivate var manualAlias: String {
         value.string("origin") == "manual" && !value.flag("blocked") ? value.string("alias") : ""
@@ -14,9 +14,12 @@ struct KnowledgeDraft: Identifiable {
     var alias: String
     var detail: String
     var project: String
+    var reference = ""
+    var enabled: Bool
 
     init(existing: LocalItem? = nil, scope: String = "", suggestion: String = "") {
         self.existing = existing
+        enabled = existing?.value.flag("enabled") ?? true
         term = existing?.value.string("term") ?? suggestion
         alias = existing?.manualAlias ?? ""
         detail = existing?.value.string("detail") ?? ""
@@ -24,19 +27,25 @@ struct KnowledgeDraft: Identifiable {
     }
 
     var problem: String? {
-        if existing?.value.flag("blocked") == true { return "Gib den Begriff zuerst frei." }
-        if term.utf8.count > 192 { return "Bitte kürze die Schreibweise." }
-        if alias.utf8.count > 192 { return "Bitte kürze die zu ersetzende Wortfolge." }
-        let phrase = alias.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !phrase.isEmpty {
+        if existing?.value.flag("blocked") == true { return tr("Gib den Begriff zuerst frei.") }
+        if term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return tr("Gib die gewünschte Schreibweise ein.") }
+        if term.utf8.count > 192 { return tr("Bitte kürze die Schreibweise.") }
+        if alias.utf8.count > 192 { return tr("Bitte kürze die zu ersetzende Wortfolge.") }
+        let forms = alias.trimmingCharacters(in: .whitespacesAndNewlines)
+        var seen = Set<String>()
+        for raw in forms.split(separator: ",", omittingEmptySubsequences: false) where !forms.isEmpty {
+            let phrase = raw.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            guard !phrase.isEmpty, seen.count < 8, seen.insert(phrase.lowercased()).inserted else {
+                return tr("Prüfe die erkannten Formen. Trenne bis zu acht verschiedene Varianten mit Kommas.")
+            }
             if phrase.filter({ $0.isLetter || $0.isNumber }).count < 2 {
-                return "Die Wortfolge braucht mindestens zwei Buchstaben oder Ziffern."
+                return tr("Die Wortfolge braucht mindestens zwei Buchstaben oder Ziffern.")
             }
             if phrase == term.trimmingCharacters(in: .whitespacesAndNewlines) {
-                return "Die erkannte und die gewünschte Schreibweise sind gleich."
+                return tr("Die erkannte und die gewünschte Schreibweise sind gleich.")
             }
         }
-        if detail.utf8.count > 1024 { return "Bitte kürze die Erklärung." }
+        if detail.utf8.count > 1024 { return tr("Bitte kürze die Erklärung.") }
         return nil
     }
 
@@ -44,10 +53,10 @@ struct KnowledgeDraft: Identifiable {
         if let problem { throw AppError(problem) }
         var fields: Fields = [
             "term": term, "alias": alias.trimmingCharacters(in: .whitespacesAndNewlines),
-            "detail": detail, "projectId": project.isEmpty ? NSNull() as Any : project,
+            "detail": detail, "enabled": enabled, "projectId": project.isEmpty ? NSNull() as Any : project,
         ]
         if let existing { fields["id"] = existing.id } else { fields["createOnly"] = true }
-        try Core.call("saveKnowledge", fields)
+        try Core.call("saveDictionaryWord", fields)
     }
 }
 
@@ -63,23 +72,24 @@ enum KnowledgeAction {
     var title: String {
         switch self {
         case .toggle(let item):
-            "„\(item.value.string("term"))“ \(item.value.flag("blocked") ? "freigeben" : "sperren")?"
-        case .remove(let item): "„\(item.value.string("term"))“ löschen?"
-        case .reject(let term): "„\(term)“ global sperren?"
-        case .clear(let project): "Wissen für „\(project.name)“ löschen?"
+            item.value.flag("blocked")
+                ? tr("„{0}“ freigeben?", item.value.string("term")) : tr("„{0}“ sperren?", item.value.string("term"))
+        case .remove(let item): tr("„{0}“ löschen?", item.value.string("term"))
+        case .reject(let term): tr("„{0}“ global sperren?", term)
+        case .clear(let project): tr("Wissen für „{0}“ löschen?", project.name)
         case .link(_, let app, let project):
-            project == nil ? "Zuordnung in \(app) lösen?" : "Fenster in \(app) zuordnen?"
-        case .unlinkAll: "Alle Fensterzuordnungen lösen?"
+            project == nil ? tr("Zuordnung in {0} lösen?", app) : tr("Fenster in {0} zuordnen?", app)
+        case .unlinkAll: tr("Alle Fensterzuordnungen lösen?")
         }
     }
 
     var button: String {
         switch self {
-        case .toggle(let item): item.value.flag("blocked") ? "Freigeben" : "Sperren"
-        case .reject: "Sperren"
-        case .clear, .remove: "Löschen"
-        case .link(_, _, let project): project == nil ? "Zuordnung lösen" : "Zuordnen"
-        case .unlinkAll: "Alle lösen"
+        case .toggle(let item): item.value.flag("blocked") ? tr("Freigeben") : tr("Sperren")
+        case .reject: tr("Sperren")
+        case .clear, .remove: tr("Löschen")
+        case .link(_, _, let project): project == nil ? tr("Zuordnung lösen") : tr("Zuordnen")
+        case .unlinkAll: tr("Alle lösen")
         }
     }
 
@@ -94,39 +104,57 @@ enum KnowledgeAction {
     @MainActor
     func message(for model: AppModel) -> String {
         func area(_ item: LocalItem) -> String {
-            item.projectID == nil ? "in allen Projekten" : "im Projekt „\(model.project(item.projectID))“"
+            item.projectID == nil ? tr("in allen Projekten") : tr("im Projekt „{0}“", model.project(item.projectID))
         }
         switch self {
         case .toggle(let item):
             if item.value.flag("blocked") {
                 return
-                    "Die Schreibweise gilt \(area(item)) wieder als manueller Eintrag. Frühere Ersetzungen und Erklärungen bleiben gelöscht."
+                    tr(
+                        "Die Schreibweise bleibt {0} ausgeschaltet, bis du sie aktivierst. Frühere Ersetzungen und Erklärungen bleiben gelöscht.",
+                        area(item))
             }
             return
-                "Die Schreibweise bleibt \(area(item)) als Sperre gespeichert. Ersetzung, Erklärung, letzte Verwendung und Lernbelege werden gelöscht."
+                tr(
+                    "Die Schreibweise bleibt {0} als Sperre gespeichert. Ersetzung, Erklärung, letzte Verwendung und Lernbelege werden gelöscht.",
+                    area(item))
         case .remove(let item):
-            let target = item.projectID == nil ? "Der globale Eintrag" : "Der Eintrag \(area(item))"
+            let target = item.projectID == nil ? tr("Der globale Eintrag") : tr("Der Eintrag {0}", area(item))
             return
-                "\(target) wird samt Lernbelegen und möglicher Sperre entfernt. Whisperless kann den Begriff später erneut lernen oder vorschlagen."
+                tr(
+                    "{0} wird mit der Ersetzung, der Erklärung und einer möglichen Sperre gelöscht. Gespeicherte Texte bleiben unverändert.",
+                    target)
         case .reject:
             return
-                "Nur die Schreibweise wird als Sperre übernommen. Whisperless lernt oder verwendet sie in keinem Projekt."
+                tr(
+                    "Nur die Schreibweise wird als Sperre übernommen. Spokello lernt oder verwendet sie in keinem Projekt."
+                )
         case .clear:
             return
-                "Alle Begriffe, Ersetzungen, Erklärungen, Lernbelege und Sperren dieses Projekts werden entfernt, auch außerhalb der Suche. Notizen und Verlauf bleiben erhalten."
+                tr(
+                    "Alle Begriffe, Ersetzungen, Erklärungen, Lernbelege und Sperren dieses Projekts werden entfernt, auch außerhalb der Suche. Notizen und Verlauf bleiben erhalten."
+                )
         case .link(_, _, let project):
-            guard let project else { return "Das zuletzt verwendete Fenster erhält kein Projekt mehr automatisch." }
+            guard let project else {
+                return tr("Das zuletzt verwendete Fenster erhält kein Projekt mehr automatisch.")
+            }
             return
-                "Das zuletzt verwendete Fenster erhält bei weiteren Diktaten das Projekt „\(project.name)“. Die Verknüpfung gilt längstens bis zum Sperren des Mac oder Beenden der App."
+                tr(
+                    "Das zuletzt verwendete Fenster erhält bei weiteren Diktaten das Projekt „{0}“. Die Verknüpfung gilt längstens bis zum Sperren des Mac oder Beenden der App.",
+                    project.name)
         case .unlinkAll:
             return
-                "Alle Fenster verlieren ihre automatische Projektzuordnung. Das gespeicherte Wissen bleibt erhalten."
+                tr(
+                    "Alle Fenster verlieren ihre automatische Projektzuordnung. Das gespeicherte Wissen bleibt erhalten."
+                )
         }
     }
 
     @MainActor
     func apply(to model: AppModel) throws {
-        guard !model.busy, !model.isLocked, !model.closing else { throw AppError("Bitte versuche es später erneut.") }
+        guard !model.busy, !model.isLocked, !model.closing, !model.privateMode else {
+            throw AppError(tr("Bitte versuche es später erneut."))
+        }
         switch self {
         case .toggle(let item):
             try Core.call("blockKnowledge", ["id": item.id, "blocked": !item.value.flag("blocked")])
@@ -138,7 +166,7 @@ enum KnowledgeAction {
             try Core.call("blockKnowledge", ["term": term, "blocked": true])
         case .clear(let project):
             guard model.projects.contains(where: { $0.id == project.id }) else {
-                throw AppError("Dieses Projekt ist nicht mehr vorhanden.")
+                throw AppError(tr("Dieses Projekt ist nicht mehr vorhanden."))
             }
             model.observing?.stopObserving()
             model.observing = nil
@@ -148,7 +176,7 @@ enum KnowledgeAction {
                 model.lastContext?.identity == identity,
                 project == nil || model.projects.contains(where: { $0.id == project?.id })
             else {
-                throw AppError("Das Fenster oder Projekt hat sich geändert. Prüfe die Zuordnung erneut.")
+                throw AppError(tr("Das Fenster oder Projekt hat sich geändert. Prüfe die Zuordnung erneut."))
             }
             model.objectWillChange.send()
             model.projectLinks[identity] = project?.id

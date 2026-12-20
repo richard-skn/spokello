@@ -1,10 +1,10 @@
 [Dokumentation](README.md) · [Einstieg](INSTALLATION.md) · [Projekt](../README.md) · [English](en/ARCH-LINUX.md)
 
-# Whisperless auf Arch Linux
+# Spokello auf Arch Linux
 
 ## Am einfachsten installieren
 
-Das [Desktop-Paket für Arch und Omarchy](ARCH-PAKET.md) enthält GTK-App, Kommandozeile und den lokalen Whisper-Helfer. Für Alpha 9 auf x86_64 genügt der [Download mit Prüfsumme](GITHUB-INSTALLATION.md#arch-linux-oder-omarchy). Du brauchst dafür weder Rust noch die GitHub CLI.
+Das [Desktop-Paket für Arch und Omarchy](ARCH-PAKET.md) enthält GTK-App, Kommandozeile und den lokalen Whisper-Helfer. Für 0.1.0 auf x86_64 genügt der [Download mit Prüfsumme](GITHUB-INSTALLATION.md#arch-linux-oder-omarchy). Du brauchst dafür weder Rust noch die GitHub CLI.
 
 Wenn du aus dem Quellcode installieren willst, kannst du im Projektordner `./scripts/install.sh` als normaler Benutzer starten. Das Skript fragt Pacman nach fehlenden Abhängigkeiten und bittet vor der Installation um Bestätigung. Der folgende Weg trennt den Paketbau von der Installation.
 
@@ -14,10 +14,10 @@ Baue im vertrauenswürdigen Checkout als normaler Benutzer. Du brauchst einen ak
 
 ```sh
 python3 scripts/package-desktop-arch.py
-sudo pacman -U ./target/arch-desktop/whisperless-0.1.0alpha.9-1-x86_64.pkg.tar.zst
+sudo pacman -U ./target/arch-desktop/spokello-0.1.0-1-x86_64.pkg.tar.zst
 ```
 
-Der [Paketierer](../scripts/package-desktop-arch.py) baut die GTK-App und die CLI im Release-Profil für `x86_64-unknown-linux-gnu` mit `--locked`. Er verwendet [linux/Cargo.lock](../linux/Cargo.lock) für GTK und [Cargo.lock](../Cargo.lock) für die CLI. [desktop-notices.py](../scripts/desktop-notices.py) sammelt die Hinweise beider Bäume aus dem lokalen Cargo-Cache. Es gelten die [Whisperless-Lizenz](../LICENSE) und die [Bedingungen der eingebundenen Komponenten](ABHAENGIGKEITEN.md).
+Der [Paketierer](../scripts/package-desktop-arch.py) baut die GTK-App und die CLI im Release-Profil für `x86_64-unknown-linux-gnu` mit `--locked`. Er verwendet [linux/Cargo.lock](../linux/Cargo.lock) für GTK und [Cargo.lock](../Cargo.lock) für die CLI. [desktop-notices.py](../scripts/desktop-notices.py) sammelt die Hinweise beider Bäume aus dem lokalen Cargo-Cache. Es gelten die [Spokello-Lizenz](../LICENSE) und die [Bedingungen der eingebundenen Komponenten](ABHAENGIGKEITEN.md).
 
 **Lokale Erkennung bei Eigenbauten.** Ohne zusätzliche Option enthält das selbst gebaute Paket keinen Whisper-Helfer. Du kannst [whisper-cpp](https://archlinux.org/packages/extra/x86_64/whisper-cpp/files/) separat installieren. Alternativ übergibst du beim Paketbau `--local-whisper target/arch-helper`. Der Ordner muss den statischen x86_64-Helfer `whisper-cli` aus whisper.cpp 1.9.6, `WhisperNotices.txt` und `SHA256SUMS` enthalten. Auf einem Mac mit Apple Silicon kann [build-local-whisper-desktop.sh](../scripts/build-local-whisper-desktop.sh) diese Dateien aus den im Skript festgelegten lokalen Archiven erzeugen. Der Ausgabeordner darf noch nicht existieren.
 
@@ -38,7 +38,7 @@ python3 scripts/package-desktop-arch.py \
     --out target/arch-desktop
 ```
 
-Für die CI gehören `target/arch-desktop/whisperless-0.1.0alpha.9-1-x86_64.pkg.tar.zst` und die gleichnamige `.sha256`-Datei zusammen. Der Paketierer führt die vorbereiteten ELF-Dateien nicht aus. Er prüft unter anderem Architektur, Programmversion, dynamischen Lader, OpenSSL und die GTK-Bibliotheken. Die höchste importierte glibc-Symbolversion beider Programme ergibt die Paketuntergrenze. Die übrigen Laufzeitabhängigkeiten stehen in [PKGINFO.in](../linux/packaging/arch/PKGINFO.in).
+Für die CI gehören `target/arch-desktop/spokello-0.1.0-1-x86_64.pkg.tar.zst` und die gleichnamige `.sha256`-Datei zusammen. Der Paketierer führt die vorbereiteten ELF-Dateien nicht aus. Er prüft unter anderem Architektur, Programmversion, dynamischen Lader, OpenSSL und die GTK-Bibliotheken. Die höchste importierte glibc-Symbolversion beider Programme ergibt die Paketuntergrenze. Die übrigen Laufzeitabhängigkeiten stehen in [PKGINFO.in](../linux/packaging/arch/PKGINFO.in).
 
 Für wiederholbare Paketläufe dieselben Eingaben und Werkzeugversionen verwenden. `SOURCE_DATE_EPOCH` setzt die Zeitstempel. Ohne diese Angabe gilt der Zeitstempel von Git-HEAD, ohne Git der Unix-Zeitpunkt 0. Der Paketierer schreibt eine [PKGINFO](https://alpm.archlinux.page/specifications/PKGINFO.5.html), eine `.MTREE` mit SHA-256 und prüft nach dem Komprimieren die enthaltenen Dateien. Bereits abweichend belegte Ziele bleiben erhalten. Für den nächsten Arbeitsstand einen neuen `--out`-Ordner wählen. Der Befehl signiert und veröffentlicht nichts.
 
@@ -54,7 +54,7 @@ Für wiederholbare Paketläufe dieselben Eingaben und Werkzeugversionen verwende
 | `/usr/share/icons/hicolor/scalable/apps/app.whisperless.Desktop.svg` | Symbol für den Menüeintrag und die GTK-Anwendungs-ID. |
 | `/usr/lib/systemd/user/whisperless.service` | Freiwilliger Hintergrundstart in der grafischen Benutzersitzung. |
 | `/usr/share/doc/whisperless/` | Kurzanleitung, Build-Angaben und Rust-Hinweise. |
-| `/usr/share/licenses/whisperless/LICENSE` | Nutzungsbedingungen von Whisperless. |
+| `/usr/share/licenses/whisperless/LICENSE` | Nutzungsbedingungen von Spokello. |
 | `/usr/lib/whisperless/whisper-cli` | Lokale Spracherkennung bei Paketen mit integriertem Helfer. |
 
 Der [Benutzerdienst](../linux/packaging/common/whisperless.service) startet `whisperless-gtk --background`. `Type=dbus` bindet seinen [Status an den Busnamen](https://man.archlinux.org/man/systemd.service.5.en) `app.whisperless.Desktop`. Das [Sitzungs-Target](https://man.archlinux.org/man/systemd.special.7.en) bestimmt Startreihenfolge und Sitzungsende. Eine manuell gestartete Instanz behält ihren bisherigen Besitzer. Vor `--quit` prüft die Unit, ob die Hauptprozess-ID noch zum Inhaber des Namens gehört. Im Paket gibt es weder eine D-Bus-Aktivierungsdatei noch eine global aktive Autostart-Datei. Ein direkt gestarteter Client kann auch dann laufen, wenn die Unit inaktiv ist.
@@ -115,13 +115,13 @@ Standardmäßig arbeitet das Skript offline. Ergänze `--fetch`, wenn die festge
 ./scripts/package-arch.py
 ```
 
-Das Skript baut offline für `x86_64-unknown-linux-gnu`. Auf einem anderen Betriebssystem brauchst du außerdem einen passenden Cross-Linker, die Rust-Zielbibliotheken sowie Header und Bibliotheken für OpenSSL 4. Unter `dist/` entstehen `Whisperless-0.1.0-alpha.9-Arch-x86_64.tar.gz` und die zugehörige Prüfsumme. Das Archiv enthält das Programm, Informationen zum Build, [Lizenzhinweise](ABHAENGIGKEITEN.md) und die [Installationsanleitung für das CLI-Archiv](ARCH-PAKET.md#arch-archiv-ohne-compiler).
+Das Skript baut offline für `x86_64-unknown-linux-gnu`. Auf einem anderen Betriebssystem brauchst du außerdem einen passenden Cross-Linker, die Rust-Zielbibliotheken sowie Header und Bibliotheken für OpenSSL 4. Unter `dist/` entstehen `Spokello-0.1.0-Arch-x86_64.tar.gz` und die zugehörige Prüfsumme. Das Archiv enthält das Programm, Informationen zum Build, [Lizenzhinweise](ABHAENGIGKEITEN.md) und die [Installationsanleitung für das CLI-Archiv](ARCH-PAKET.md#arch-archiv-ohne-compiler).
 
 ## Einrichtung und Bedienung
 
 ### Mikrofon lokal testen
 
-`whisperless mic test` zeigt fünf Sekunden lang den Pegel an. Mit `--input NODE` wählst du eine [bestimmte PipeWire-Quelle](ARCH-PAKET.md#erst-das-mikrofon-testen). Der Aufruf braucht keinen API-Schlüssel.
+`spokello mic test` zeigt fünf Sekunden lang den Pegel an. Mit `--input NODE` wählst du eine [bestimmte PipeWire-Quelle](ARCH-PAKET.md#erst-das-mikrofon-testen). Der Aufruf braucht keinen API-Schlüssel.
 
 ### Lokal ohne Schlüssel diktieren
 
@@ -129,11 +129,11 @@ Wähle aus der [Modellübersicht](LOKAL.md) die passende Größe und lade das Mo
 
 ### Anbieter und Schlüssel einrichten
 
-Richte den [gewählten Anbieter](ANBIETER.md) über die verdeckte Eingabe von `whisperless key set` ein. Ohne Modellangabe gilt OpenAI. Gib Schlüssel niemals als Argument oder in einer Tastenbelegung an. Beim [Entfernen eines Schlüsseleintrags](ARCH-PAKET.md#lokale-daten-und-entfernen) verlieren alle Modelle dieses Anbieters den lokalen Zugriff.
+Richte den [gewählten Anbieter](ANBIETER.md) über die verdeckte Eingabe von `spokello key set` ein. Ohne Modellangabe gilt OpenAI. Gib Schlüssel niemals als Argument oder in einer Tastenbelegung an. Beim [Entfernen eines Schlüsseleintrags](ARCH-PAKET.md#lokale-daten-und-entfernen) verlieren alle Modelle dieses Anbieters den lokalen Zugriff.
 
 ### Diktieren
 
-Die [Terminalanleitung](ARCH-PAKET.md#ein-cloud-diktat-im-terminal) beschreibt Aufnahme, Kopieren und Abbruch. `whisperless cancel` beendet ein CLI-Diktat. Für die GTK-App verwende `whisperless-gtk --cancel`.
+Die [Terminalanleitung](ARCH-PAKET.md#ein-cloud-diktat-im-terminal) beschreibt Aufnahme, Kopieren und Abbruch. `spokello cancel` beendet ein CLI-Diktat. Für die GTK-App verwende `whisperless-gtk --cancel`.
 
 ### Sprachen, Modelle und Privatmodus
 
@@ -153,7 +153,7 @@ Auch `cancel` wartet zunächst auf den Empfänger. Ohne Bestätigung und bei fre
 
 ### Bildschirmsperre und Abbruch
 
-Vor jedem Diktat und Mikrofontest prüft Whisperless die Sitzung über [`loginctl show-session auto`](https://man.archlinux.org/man/core/systemd/loginctl.1.en). Das berücksichtigt die eigene Sitzung und bei einem Start aus einem Benutzerdienst gegebenenfalls die grafische Sitzung. [`LockedHint`](https://www.freedesktop.org/software/systemd/man/latest/org.freedesktop.login1.html) hängt davon ab, ob der Desktop die Sperre an logind meldet.
+Vor jedem Diktat und Mikrofontest prüft Spokello die Sitzung über [`loginctl show-session auto`](https://man.archlinux.org/man/core/systemd/loginctl.1.en). Das berücksichtigt die eigene Sitzung und bei einem Start aus einem Benutzerdienst gegebenenfalls die grafische Sitzung. [`LockedHint`](https://www.freedesktop.org/software/systemd/man/latest/org.freedesktop.login1.html) hängt davon ab, ob der Desktop die Sperre an logind meldet.
 
 Sobald `HYPRLAND_INSTANCE_SIGNATURE` gesetzt ist oder `XDG_CURRENT_DESKTOP` bzw. `XDG_SESSION_DESKTOP` Hyprland nennt, verlangt die CLI zusätzlich eine nicht leere Instanzkennung und die Antwort `false` von [`/usr/bin/hyprctl locked`](https://wiki.hypr.land/configuring/core/advanced-configuration/using-hyprctl/). Bei Problemen beide Befehle direkt in der eigenen entsperrten Omarchy-Sitzung prüfen. Die zweite Zeile gilt nur für Hyprland.
 
@@ -168,13 +168,13 @@ hyprctl locked
 | Kennung, `Active=yes`, `LockedHint=no` und unter Hyprland `false` | Die Prüfung wiederholt sich etwa alle zwei Sekunden. Beim Diktieren wird zusätzlich vor der abschließenden Verarbeitung und vor der Ausgabe geprüft. Bei Sperre, inaktiver oder anderer Sitzung und bei Ausfall der Abfrage bricht der Vorgang ab. |
 | Fehlende Instanz unter Hyprland, fehlende Sitzungsabfrage oder keine verwertbare Antwort | Die Aufnahme startet nicht. Beide Abfragen haben zusammen höchstens 300 ms Zeit. |
 
-**Vor dem Sperren oder Schlafen das Diktat abbrechen und den Stillstand prüfen.** Ein verpasstes Loslassen, ein veralteter Sperrhinweis oder Standby können die Erkennung beeinträchtigen. `whisperless cancel` kann bereits übertragene Daten oder eine schon begonnene Ausgabe nicht zurückholen. Sobald der Steuerkanal vor der Ausgabe geschlossen ist, bestätigt er keinen Abbruch mehr.
+**Vor dem Sperren oder Schlafen das Diktat abbrechen und den Stillstand prüfen.** Ein verpasstes Loslassen, ein veralteter Sperrhinweis oder Standby können die Erkennung beeinträchtigen. `spokello cancel` kann bereits übertragene Daten oder eine schon begonnene Ausgabe nicht zurückholen. Sobald der Steuerkanal vor der Ausgabe geschlossen ist, bestätigt er keinen Abbruch mehr.
 
 ## Was lokal bleibt
 
 - **Zugang.** Das [Linux-Schlüsselmodul](../crates/core/src/vault_linux.rs) spricht über `secret-tool` mit dem Secret Service. Das Geheimnis fließt über eine Pipe. [Suchattribute](https://specifications.freedesktop.org/secret-service/latest/lookup-attributes.html) können unverschlüsselt gespeichert werden. Sie enthalten lediglich feste Dienst- und Kontokennungen. Der gewählte Schlüsselbund bestimmt Zugriff, Entsperrung und mögliche Synchronisierung. [secret-tool clear](https://man.archlinux.org/man/core/libsecret/secret-tool.1.en) entfernt passende entsperrte Einträge. Eine abgebrochene Entsperrung ist kein Löschbeleg.
 - **Bibliothek.** Die [SQLite-Datei](DATEN.md#schutz-und-grenzen) liegt bei absolutem [`XDG_DATA_HOME`](https://specifications.freedesktop.org/basedir-spec/latest/) unter `$XDG_DATA_HOME/whisperless/library.sqlite3`, sonst unter `$HOME/.local/share/whisperless/library.sqlite3`. Sie ist nicht zusätzlich verschlüsselt. Der Ordner `whisperless` muss dem aktuellen Benutzer gehören und Rechte `0700` haben.
 - **Ersteinrichtung.** Der erste Zugriff über `models`, `stats`, `notes` oder ein Diktat legt die Datenbank und daneben [`.arch-library`](../crates/arch-cli/src/storage.rs) an. Die Markierung enthält die Inode-Nummer der Datenbank. Eine bestehende Datei ohne passende Markierung wird vor dem Öffnen abgewiesen. Eine verwaiste Markierung oder übrig gebliebene SQLite-Journaldateien verhindern eine automatische Neuanlage. Bei dieser Meldung die vorhandenen Dateien bewahren und für einen Neustart mit leerer Bibliothek ein eigenes absolutes `XDG_DATA_HOME` verwenden. Keine Kennzeichnung von Hand nachbauen.
-- **Aufbewahrung.** Bei der Ersteinrichtung setzen Desktop und CLI `historyDays=0`, `audioMode=off`, `learning=false` und `stats=true`. Bei der späteren Nutzung der CLI werden diese Vorgaben und ein leerer Verlauf geprüft. In der GTK-App lassen sich Aufbewahrung und Datenschutz bewusst ändern. Die Desktop-Einstellungen liegen daneben in `desktop.json`. Bei Abweichungen verweigert die CLI den Zugriff. Sie setzt die Regeln nicht zurück. Bei einer zugeordneten Datenbank gelten schon beim Öffnen die [gespeicherten Fristen](DATEN.md#einstellungen-und-aufbewahrung). Tageswerte und Diktat-IDs zur Vermeidung von Doppelzählungen bleiben erhalten. Bei `--copy` entsteht kein Textverlauf in Whisperless. Mit `--note` bleibt der Text als eigenständige Notiz bestehen.
+- **Aufbewahrung.** Bei der Ersteinrichtung setzen Desktop und CLI `historyDays=0`, `audioMode=off`, `learning=false` und `stats=true`. Bei der späteren Nutzung der CLI werden diese Vorgaben und ein leerer Verlauf geprüft. In der GTK-App lassen sich Aufbewahrung und Datenschutz bewusst ändern. Die Desktop-Einstellungen liegen daneben in `desktop.json`. Bei Abweichungen verweigert die CLI den Zugriff. Sie setzt die Regeln nicht zurück. Bei einer zugeordneten Datenbank gelten schon beim Öffnen die [gespeicherten Fristen](DATEN.md#einstellungen-und-aufbewahrung). Tageswerte und Diktat-IDs zur Vermeidung von Doppelzählungen bleiben erhalten. Bei `--copy` entsteht kein Textverlauf in Spokello. Mit `--note` bleibt der Text als eigenständige Notiz bestehen.
 - **Steuerung.** Das lokale Diktat nutzt `$XDG_RUNTIME_DIR/whisperless/control.sock` mit Dateirechten `0600`. Das Sitzungsverzeichnis und sein Unterordner müssen dem angemeldeten Nutzer gehören und Rechte `0700` haben. Der Kanal überträgt nur Steuerbefehle. Die Dateien `.release-standard`, `.release-raw`, `.release-corrected`, `.release-prompt` und `.release-cancel` können nach einem frühen Stopp bis zur nächsten passenden Aktion bestehen bleiben. Sie enthalten keinen Diktattext. Ein eigener Hintergrunddienst ist dafür nicht nötig.
 - **Zwischenablage.** `--copy` ersetzt die bisherige Zwischenablage. Der Text gelangt über die Standardeingabe zu `wl-copy`. Andere Apps und Zwischenablageverwalter können ihn danach lesen. [`--sensitive`](https://man.archlinux.org/man/extra/wl-clipboard/wl-copy.1.en) ist nur ein Hinweis an diese Programme. Eine automatische Löschung aller Kopien ist nicht zugesichert. Die [Benachrichtigungen](https://man.archlinux.org/man/extra/libnotify/notify-send.1.en) enthalten nur feste Statusmeldungen.

@@ -14,21 +14,23 @@ struct Draft: Identifiable {
     var menuOnly = false
     var destinationHint: String?
     var needsTerminalReview = false
+    var allowClipboard = false
+    var joinWords = false
 
     var retryHint: String? {
-        unconfirmed ? "Einfügen nicht bestätigt. Prüfe, ob der Text schon im Feld steht." : nil
+        unconfirmed ? tr("Einfügen nicht bestätigt. Prüfe, ob der Text schon im Feld steht.") : nil
     }
 
     // Moving the same draft back to an editor must not change its text or add a warning there.
     var terminalProposal: Draft {
         guard needsTerminalReview, message.isEmpty else { return self }
         var proposal = self
-        proposal.message = "Prüfe den bearbeiteten Text vor dem Einfügen ins Terminal."
+        proposal.message = tr("Prüfe den bearbeiteten Text vor dem Einfügen ins Terminal.")
         return proposal
     }
 
     var canOfferTerminal: Bool {
-        guard !sample, !unconfirmed, message.isEmpty else { return false }
+        guard allowClipboard, !sample, !unconfirmed, message.isEmpty else { return false }
         return TerminalTarget.allows(text) || (needsTerminalReview && TerminalTarget.allows(raw))
     }
 
@@ -36,19 +38,19 @@ struct Draft: Identifiable {
         !needsTerminalReview && canOfferTerminal ? text : nil
     }
 
-    func candidate(expectedPID: pid_t? = nil, chatMenuPaste: Bool = false) -> MacTextTarget? {
+    func candidate(expectedPID: pid_t? = nil, allowMenuPaste: Bool = false) -> MacTextTarget? {
         MacTextTarget.capture(
             expectedPID: expectedPID, emptyOnly: sample, avoidingDuplicate: unconfirmed ? text : nil,
-            chatMenuPaste: chatMenuPaste)
+            allowMenuPaste: allowClipboard && allowMenuPaste, allowIncomplete: !sample && !unconfirmed)
     }
 }
 
 enum DraftAction { case discard, copy, insert, saveNote, collapse, review }
 
 extension AppModel {
-    func allowsChatPaste(in bundle: String?) -> Bool {
+    func allowsMenuPaste(in bundle: String?) -> Bool {
         guard let bundle else { return false }
-        return prefs.chatMenuPaste && !privateMode && !prefs.excludes(bundle) && TargetPolicy.chatApp(bundle)
+        return prefs.chatMenuPaste && !privateMode && !prefs.excludes(bundle) && TargetPolicy.allowedApp(bundle)
     }
 
     var canStartInsertionTest: Bool {
@@ -60,13 +62,14 @@ extension AppModel {
         refreshPermissions()
         guard canStartInsertionTest else { return }
         stopMeter()
-        queueDraft("Whisperless-Test", allowsNote: false, sample: true)
+        queueDraft(tr("Spokello-Test"), allowsNote: false, sample: true)
     }
 
     func queueDraft(
         _ text: String, raw: String = "", message: String = "", allowsNote: Bool = true,
         sourceID: String? = nil, project: String? = nil, destinationHint: String? = nil,
-        sample: Bool = false, unconfirmed: Bool = false, menuOnly: Bool = false, standard: Bool = false
+        sample: Bool = false, unconfirmed: Bool = false, menuOnly: Bool = false, standard: Bool = false,
+        allowClipboard: Bool? = nil, joinWords: Bool = false
     ) {
         guard !text.isEmpty, !isLocked else { return }
         let draft = Draft(
@@ -74,7 +77,8 @@ extension AppModel {
             project: project, expires: Date().addingTimeInterval(TimeInterval(prefs.timeout)),
             sample: sample, unconfirmed: unconfirmed,
             menuOnly: menuOnly, destinationHint: destinationHint,
-            needsTerminalReview: standard && !raw.utf8.elementsEqual(text.utf8))
+            needsTerminalReview: standard && !raw.utf8.elementsEqual(text.utf8),
+            allowClipboard: sample || (allowClipboard ?? safeForTemporaryPaste(text)), joinWords: joinWords)
         pending.insert(draft, at: 0)
         // Silent recoveries must never displace a draft the user explicitly opened.
         if menuOnly, pending.lazy.filter(\.menuOnly).count > 5, let oldest = pending.lastIndex(where: \.menuOnly) {
@@ -92,7 +96,7 @@ extension AppModel {
     func forgetDraft(_ id: UUID) {
         if pending.first?.id == id {
             stopCandidate()
-            if phase == .idle { overlay.hide() }
+            overlay.dismissDraftPrompt()
         }
         if reviewDraft?.id == id { reviewDraft = nil }
         pending.removeAll { $0.id == id }
@@ -120,8 +124,8 @@ extension AppModel {
         else { return }
         let pid = app.processIdentifier
         if !prefs.excludes(bundle) { MacTextTarget.prepareEditor(in: app) }
-        currentCandidate = draft.candidate(expectedPID: pid, chatMenuPaste: allowsChatPaste(in: bundle))
-        guard currentCandidate == nil, prefs.chatMenuPaste, TerminalTarget.supports(bundle), !privateMode,
+        currentCandidate = draft.candidate(expectedPID: pid, allowMenuPaste: allowsMenuPaste(in: bundle))
+        guard currentCandidate == nil, prefs.chatMenuPaste, !privateMode,
             !prefs.excludes(bundle), draft.canOfferTerminal
         else { return }
         terminalCandidate = TerminalTarget.capture(expectedPID: pid)
@@ -181,7 +185,9 @@ extension AppModel {
                 proposal, app: terminalCandidate.appName,
                 hint:
                     proposal.message.isEmpty
-                    ? "Eine Zeile über die Zwischenablage einsetzen. Prüfe den Text vor dem Ausführen. Whisperless drückt keine Eingabetaste."
+                    ? tr(
+                        "Eine Zeile über die Zwischenablage einsetzen. Prüfe den Text vor dem Ausführen. Spokello drückt keine Eingabetaste."
+                    )
                     : proposal.message
             )
             return
@@ -189,11 +195,14 @@ extension AppModel {
         let needsAccess = !isolated && currentCandidate == nil && draft.message.isEmpty && !MacTextTarget.trusted
         let missing =
             draft.sample
-            ? "Erlaube „Text einfügen“ unter „Berechtigungen“ und starte den Test erneut."
-            : "Kopiere den Text oder erlaube „Text einfügen“ unter „Berechtigungen“."
+            ? tr("Erlaube „Text einfügen“ unter „Allgemein → Berechtigungen“ und starte den Test erneut.")
+            : tr("Kopiere den Text oder erlaube „Text einfügen“ unter „Allgemein → Berechtigungen“.")
+        let menuHint =
+            currentCandidate?.needsMenuConfirmation == true
+            ? tr("Verwendet bei Bedarf kurz die Zwischenablage. Andere Apps können den Text mitlesen.") : nil
         overlay.prompt(
             draft, app: currentCandidate?.appName,
-            hint: needsAccess ? missing : hint ?? missingFieldHint(draft))
+            hint: needsAccess ? missing : hint ?? menuHint ?? missingFieldHint(draft))
     }
 
     private func missingFieldHint(_ draft: Draft) -> String? {
@@ -201,18 +210,20 @@ extension AppModel {
             let app = NSWorkspace.shared.frontmostApplication, let bundle = app.bundleIdentifier
         else { return nil }
         if TargetPolicy.chatApp(bundle) {
-            let name = app.localizedName ?? "Die Chat-App"
+            let name = app.localizedName ?? tr("Die Chat-App")
             return draft.sample
-                ? "\(name) ist aktiv. Klicke in ein leeres Nachrichtenfeld und bestätige den Test hier."
-                : "\(name) ist aktiv. Klicke ins Nachrichtenfeld und bestätige hier."
+                ? tr("{0} ist aktiv. Klicke in ein leeres Nachrichtenfeld und bestätige den Test hier.", name)
+                : tr("{0} ist aktiv. Klicke ins Nachrichtenfeld und bestätige hier.", name)
         }
         guard TerminalTarget.supports(bundle) else { return nil }
-        if draft.sample { return "Wähle für den Test ein leeres Textfeld außerhalb des Terminals." }
+        if draft.sample { return tr("Wähle für den Test ein leeres Textfeld außerhalb des Terminals.") }
         if !TerminalTarget.allows(draft.text) {
             return
-                "Ins Terminal lässt sich nur eine kurze Zeile ohne Steuerzeichen einsetzen. Wähle ein anderes Textfeld."
+                tr(
+                    "Ins Terminal lässt sich nur eine kurze Zeile ohne Steuerzeichen einsetzen. Wähle ein anderes Textfeld."
+                )
         }
-        return "Die Terminaleingabe ist nicht verfügbar. Wähle ein anderes Textfeld oder kopiere den Text."
+        return tr("Die Terminaleingabe ist nicht verfügbar. Wähle ein anderes Textfeld oder kopiere den Text.")
     }
 
     // A late write failure may arrive after the previous timer fired while busy.
@@ -227,11 +238,18 @@ extension AppModel {
         DispatchQueue.main.asyncAfter(deadline: .now() + 14, execute: timer)
     }
 
+    private func safeForTemporaryPaste(_ text: String) -> Bool {
+        (try? Core.call("containsSensitiveText", ["text": text]) as? Bool) == false
+    }
+
     func replaceDraft(_ id: UUID, with text: String, chooseTarget: Bool = true) {
         guard !isLocked, !closing, reviewDraft?.id == id, let i = pending.firstIndex(where: { $0.id == id })
         else { return }
         if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            pending[i].text = text
+            if !pending[i].text.utf8.elementsEqual(text.utf8) {
+                pending[i].allowClipboard = pending[i].allowClipboard && safeForTemporaryPaste(text)
+                pending[i].text = text
+            }
         } else if chooseTarget {
             return
         }
@@ -251,34 +269,62 @@ extension AppModel {
     }
 
     func writeOnce(
-        _ text: String, to target: MacTextTarget, confirmed: Bool, completion: @escaping (String?) -> Void
+        _ text: String, to target: MacTextTarget, confirmed: Bool, allowClipboard: Bool = false,
+        joinWords: Bool = false,
+        completion: @escaping (String?) -> Void
     ) {
         guard !busy, !isLocked, !closing else { return }
         do {
-            let paste = allowsChatPaste(in: target.bundleID)
-            try target.insert(text, confirmed: confirmed, allowMenuPaste: paste) { read in
-                self.checkChatWrite(read, completion: completion)
+            let paste = allowClipboard && allowsMenuPaste(in: target.bundleID)
+            try target.insert(text, confirmed: confirmed, allowMenuPaste: paste, joinWords: joinWords) { read in
+                self.checkInsertion(read) { error in
+                    if error == nil { target.didVerify() }
+                    completion(error)
+                }
             }
             if insertionCheck == nil { completion(nil) }
         } catch { completion(error.localizedDescription) }
     }
 
-    func checkChatWrite(_ read: @escaping () -> Bool, completion: @escaping (String?) -> Void) {
+    func checkInsertion(_ read: @escaping () -> Bool, completion: @escaping (String?) -> Void) {
         let start = ContinuousClock.now
+        let limit = start + .milliseconds(650)
+        let input = isolated ? nil : EditorInput()
+        let (responses, sender) = AsyncStream<Void>.makeStream()
         insertionCheck = Task { @MainActor [weak self] in
-            // Most editors update within a frame. Keep the two later checks for
-            // slower accessibility trees, measured from the original write.
-            for delay in [16, 55, 165] {
-                do { try await Task.sleep(until: start + .milliseconds(delay), clock: .continuous) } catch { return }
-                guard let self, !Task.isCancelled, !self.isLocked, !self.closing else { return }
-                if read() {
-                    self.insertionCheck = nil
-                    completion(nil)
-                    return
+            guard !Task.isCancelled, self?.isLocked == false, self?.closing == false else { return }
+            // A slow AX response must not stall the menu, Escape or the wave.
+            // Use a single reader. Never enqueue more reads behind a blocked one.
+            let worker = Task.detached(priority: .userInitiated) {
+                defer { sender.finish() }
+                for delay in [0, 20, 50, 90, 140, 230, 360, 510] {
+                    let instant = start + .milliseconds(delay)
+                    if delay != 0 {
+                        if ContinuousClock.now >= instant { continue }
+                        do { try await Task.sleep(until: instant, clock: .continuous) } catch { return }
+                    }
+                    guard !Task.isCancelled, ContinuousClock.now < limit, input == nil || input == EditorInput() else {
+                        return
+                    }
+                    if read() {
+                        if !Task.isCancelled, ContinuousClock.now < limit { sender.yield(()) }
+                        return
+                    }
                 }
             }
-            self?.insertionCheck = nil
-            completion("Einfügen nicht bestätigt. Prüfe das Feld, bevor du den Text erneut einfügst.")
+            let timeout = Task {
+                do { try await Task.sleep(until: limit, clock: .continuous) } catch { return }
+                sender.finish()
+            }
+            var confirmed = false
+            for await _ in responses { confirmed = true; break }
+            timeout.cancel()
+            worker.cancel()
+            guard let self, !Task.isCancelled, !self.isLocked, !self.closing else { return }
+            self.insertionCheck = nil
+            self.overlay.finishProcessing()
+            completion(confirmed ? nil : tr("Einfügen nicht bestätigt. Prüfe das Feld, bevor du den Text erneut einfügst."))
+            self.refreshMenu()
         }
     }
 
@@ -305,21 +351,26 @@ extension AppModel {
             showApp()
         case .discard: forgetDraft(draft.id)
         case .copy:
+            if isolated {
+                copy(draft.text)
+                return
+            }
             let board = NSPasteboard.general
             board.clearContents()
             if board.setString(draft.text, forType: .string) {
                 forgetDraft(draft.id)
-                report("Text kopiert.")
+                report(tr("Text kopiert."))
             } else {
-                overlay.prompt(draft, app: nil, hint: "Kopieren war nicht möglich.")
+                overlay.prompt(draft, app: nil, hint: tr("Kopieren war nicht möglich."))
             }
         case .saveNote:
             guard draft.allowsNote else { return }
             do {
                 try saveDictatedNote(draft.text, sourceID: draft.recordID, project: draft.project)
+                recordDelivery(draft.recordID, "manualNote")
                 forgetDraft(draft.id)
                 refresh()
-                report("Notiz gesichert.")
+                report(tr("Notiz gesichert."))
             } catch {
                 overlay.prompt(draft, app: nil, hint: error.localizedDescription)
             }
@@ -334,14 +385,19 @@ extension AppModel {
                     let bundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
                     !prefs.excludes(bundle), terminal.isCurrent()
                 else {
-                    offerDestination(draft, hint: "Das Ziel hat sich geändert.")
+                    offerDestination(draft, hint: tr("Das Ziel hat sich geändert."))
                     return
                 }
                 do {
                     try terminal.insert(text)
+                    // The menu accepted the action, but the terminal cannot confirm its contents.
+                    recordDelivery(draft.recordID, "manualUncertain")
                     forgetDraft(draft.id)
                 } catch {
-                    if terminal.attempted { pending[0].unconfirmed = true }
+                    if terminal.attempted {
+                        pending[0].unconfirmed = true
+                        recordDelivery(draft.recordID, "manualUncertain")
+                    }
                     offerDestination(pending[0], hint: error.localizedDescription)
                     scheduleCollapse(draft.id)
                 }
@@ -349,11 +405,19 @@ extension AppModel {
             }
             guard let target = currentCandidate, target.isCurrent() else {
                 selectCandidate(draft)
-                offerDestination(draft, hint: draft.sample ? nil : "Das Ziel hat sich geändert.")
+                offerDestination(draft, hint: draft.sample ? nil : tr("Das Ziel hat sich geändert."))
                 return
             }
-            writeOnce(draft.text, to: target, confirmed: true) { [weak self] error in
-                guard let self, self.pending.first?.id == draft.id else { return }
+            writeOnce(
+                draft.text, to: target, confirmed: true, allowClipboard: draft.allowClipboard, joinWords: draft.joinWords
+            ) { [weak self] error in
+                guard let self else { return }
+                if error == nil {
+                    self.recordDelivery(draft.recordID, "manual")
+                } else if target.attempted {
+                    self.recordDelivery(draft.recordID, "manualUncertain")
+                }
+                guard self.pending.first?.id == draft.id else { return }
                 if let error {
                     self.currentCandidate = nil
                     if target.attempted { self.pending[0].unconfirmed = true }
@@ -363,7 +427,7 @@ extension AppModel {
                     // An explicitly reselected field may belong to a different project.
                     self.forgetDraft(draft.id)
                     if draft.sample {
-                        self.report("Testtext in \(target.appName) eingefügt. Du kannst ihn jetzt entfernen.")
+                        self.report(tr("Testtext in {0} eingefügt. Du kannst ihn jetzt entfernen.", target.appName))
                     }
                 }
             }

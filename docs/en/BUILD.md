@@ -1,8 +1,8 @@
-# Build Whisperless for macOS
+# Build Spokello for macOS
 
-[Documentation](../README.md) · [Getting started](../GETTING-STARTED.md) · [Inside Whisperless](../INSIDE.md) · [Project](../../README.md) · [Deutsch](../BUILD.md)
+[Documentation](../README.md) · [Getting started](../GETTING-STARTED.md) · [Inside Spokello](../INSIDE.md) · [Project](../../README.md) · [Deutsch](../BUILD.md)
 
-Whisperless Alpha 9 targets **Apple silicon running macOS 14 or later**. To install an existing package, follow the [installation guide](INSTALLATION.md). To build from source, run the commands below from the repository root.
+Spokello 0.1.0 targets **Apple silicon running macOS 14 or later**. To install an existing package, follow the [installation guide](INSTALLATION.md). To build from source, run the commands below from the repository root.
 
 ## Build the app
 
@@ -12,16 +12,20 @@ The first build downloads missing dependencies. Building requires neither an API
 
 | Command | Output |
 | --- | --- |
-| `./scripts/build.sh` or `./scripts/build.sh debug` | `dist/debug/Whisperless.app` |
-| `./scripts/build.sh release` | `dist/release/Whisperless.app` |
+| `./scripts/build.sh` or `./scripts/build.sh debug` | `dist/debug/Spokello.app` |
+| `./scripts/build.sh release` | `dist/release/Spokello.app` |
 
 The [build script](../../scripts/build.sh) runs `cargo build --locked` for the Rust core and links the resulting static library into Swift through [Bridge.h](../../macOS/Bridge.h). It generates the icon with `scripts/icon.swift`, signs the bundle locally and runs `codesign --verify --strict`. Only then can it replace a recognized build in the same output directory. Your installed copy stays in place.
 
+`WHISPERLESS_LOCAL_REVISION=2 ./scripts/build.sh release` appends `+local.2` to the local version label. Use an integer from 1 through 999 with no leading zeros. The published package version and `CFBundleVersion` stay unchanged. Omit the variable to build without this suffix.
+
 ### Speech recognition
+
+Both variants also include a signed [MCP server](WOERTERBUCH.md) at `Contents/Helpers/spokello-mcp`. A client must start it explicitly.
 
 Both builds include a locally signed `Contents/Helpers/whisper-cli`. The [helper build](../../scripts/build-local-whisper.sh) downloads pinned archives of whisper.cpp 1.9.6 and CMake 4.5.1, checks their SHA-256 digests before extraction and reuses verified archives from `target/local-whisper/`. CMake runs inside the build directory. The helper uses embedded Metal support and links only to system libraries. Its server and HTTP client are disabled. The app passes audio through standard input.
 
-Model weights are a [separate download](LOKAL.md). The bundle includes licenses for whisper.cpp, ggml and Whisper in `Contents/Resources/WhisperNotices.txt`. A release also includes `ThirdPartyNotices.txt` in that directory. The [dependency inventory](ABHAENGIGKEITEN.md) needs Python 3 and the corresponding cached Cargo archives to generate it before signing. In the app, choose **Whisperless → Hinweise zu den Rust-Paketen …** to read the Rust package notices.
+Model weights are a [separate download](LOKAL.md). The bundle includes licenses for whisper.cpp, ggml and Whisper in `Contents/Resources/WhisperNotices.txt`. A release also includes `ThirdPartyNotices.txt` in that directory. The [dependency inventory](ABHAENGIGKEITEN.md) needs Python 3 and the corresponding cached Cargo archives to generate it before signing. In the app, choose **Spokello → Rust package notices…** to read the Rust package notices.
 
 ### Version, build identity and local paths
 
@@ -38,24 +42,24 @@ Use a clean working tree for the regular package verification. Eject an older im
 ```sh
 ./scripts/package.sh release
 ./scripts/verify-package.sh
-(cd dist && shasum -a 256 -c Whisperless-0.1.0-alpha.9.dmg.sha256)
+(cd dist && shasum -a 256 -c Spokello-0.1.0.dmg.sha256)
 ```
 
-Packaging rebuilds the release app. The normal outputs for Alpha 9 are relative to `dist/`.
+Packaging rebuilds the release app. The normal outputs for 0.1.0 are relative to `dist/`.
 
 | File | Purpose |
 | --- | --- |
-| `Whisperless-0.1.0-alpha.9.dmg` | Compressed image with **Whisperless installieren** |
-| `Whisperless-0.1.0-alpha.9.dmg.sha256` | Checksum for that exact image |
-| `Whisperless-0.1.0-alpha.9.dmg.build.txt` | Copy of the app's build record |
-| `installer/Whisperless-0.1.0-alpha.9-Installer.zip` | The same animated installer as the DMG |
-| `installer/Whisperless-0.1.0-alpha.9-macos-arm64.zip` | Direct package for the [updater](UPDATES.md), with only `Whisperless.app` at the root |
+| `Spokello-0.1.0.dmg` | Compressed image with **Install Spokello** |
+| `Spokello-0.1.0.dmg.sha256` | Checksum for that exact image |
+| `Spokello-0.1.0.dmg.build.txt` | Copy of the app's build record |
+| `installer/Spokello-0.1.0-Installer.zip` | The same animated installer as the DMG |
+| `installer/Spokello-0.1.0-macos-arm64.zip` | Direct package for the [updater](UPDATES.md), with only `Spokello.app` at the root |
 
-Each ZIP also has a matching `.sha256` file. The [packaging script](../../scripts/package-installer.sh) embeds the app at `Contents/Helpers/Whisperless.app` inside the installer. The installer has its own identifier, requests no recording access and does not start the app. [dmg-art.swift](../../scripts/dmg-art.swift) draws the artwork in AppKit and writes the Finder layout while the working image is mounted without a Finder window. Finder versions and view preferences can affect the presentation.
+Each ZIP also has a matching `.sha256` file. The [packaging script](../../scripts/package-installer.sh) embeds the app at `Contents/Helpers/Spokello.app` inside the installer. The installer has its own identifier, requests no recording access and does not start the app. [dmg-art.swift](../../scripts/dmg-art.swift) draws the artwork in AppKit and writes the Finder layout while the working image is mounted without a Finder window. Finder versions and view preferences can affect the presentation.
 
 ### Reuse an existing release bundle
 
-Choose one pair of commands. Both leave `dist/release/Whisperless.app` intact.
+Choose one pair of commands. Both leave `dist/release/Spokello.app` intact.
 
 | Use case | Package and verify | Output directory |
 | --- | --- | --- |
@@ -68,24 +72,26 @@ The local option preserves the regular images and archives. For a normal package
 
 Packaging stops if an existing image is still mounted, its state is uncertain, its companion files are missing or its checksum no longer matches. Keep any unexpected file for inspection before trying again.
 
+For use in the shared Applications folder, the installer ZIP and direct update ZIP store directories and programs with mode `0755` and resources with mode `0644`.
+
 [Package verification](../../scripts/verify-package.sh) checks the build record and checksums, mounts the DMG read-only, compares the embedded app with the release bundle and ejects the image. It verifies identifiers, signatures, architecture, dependency notices and Finder metadata, including window dimensions, artwork and icon placement. It also unpacks both ZIPs, checks their structure and signatures, and compares their apps with the local release. It neither installs nor launches the app. Publishing an update also requires a [signed update catalog](UPDATES.md).
 
-To verify an existing Alpha 9 update catalog, place the five original desktop update packages, `Whisperless-Update-v1.json` and `Whisperless-Update-v1.sig` in one directory. From the corresponding source tree, run `python3 scripts/sign-updates.py --verify --desktop-only "$PACKAGE_DIR"` with `PACKAGE_DIR` set to that directory. This checks the publisher signature, expiry and exact package inventory. Use `--macos-only` only for a catalog originally signed for the Mac ZIP alone. A locally rebuilt archive may differ from the published one.
+To verify the signed 0.1.0 [catalog](UPDATES.md), provide all five desktop packages, the Android APK, their checksum files and both catalog files. The check requires the Android SDK and a JDK. Run `python3 -IB scripts/sign-updates.py "$PACKAGE_DIR" --verify`.
 
-A checksum beside a download detects damaged bytes. Someone who can replace both files can also supply a new checksum. Compare against a trusted, independently obtained value before distributing a package. The scripts sign locally and never upload files or grant permissions. Alpha 9 has an ad hoc signature and no Apple notarization. Developer ID signing and notarization are separate distribution steps. A rebuild may prompt macOS to request permissions again.
+A checksum beside a download detects damaged bytes. Someone who can replace both files can also supply a new checksum. Compare against a trusted, independently obtained value before distributing a package. The scripts sign locally and never upload files or grant permissions. 0.1.0 has an ad hoc signature and no Apple notarization. Developer ID signing and notarization are separate distribution steps. A rebuild may prompt macOS to request permissions again.
 
 ## Install your build
 
-**In Finder**, open the DMG and double-click **Whisperless installieren**. In the installer window, drag the app along the wave to **Programme** (Applications). Close the installer, eject the image and open Whisperless from Applications.
+**In Finder**, open the DMG and double-click **Install Spokello**. In the installer window, drag the app along the wave to **Applications**. Close the installer, eject the image and open Spokello from Applications.
 
-The graphical installer uses `/Applications` for the first installation. For an update, back up the previous app if you need it, quit Whisperless with **⌘Q**, then confirm the replacement. The installer can update one recognized copy in either Applications folder. It refuses an unknown target, two installations, a running app or a build number equal to or newer than the incoming build.
+The graphical installer uses `/Applications` for the first installation. For an update, back up the previous app if you need it, quit Spokello with **⌘Q**, then confirm the replacement. The installer can update one recognized copy in either Applications folder. It refuses an unknown target, two installations, a running app or a build number equal to or newer than the incoming build.
 
 The installer checks the signature, build and directory identity again before swapping the bundles on the destination volume with `RENAME_SWAP`. If the final check fails, it attempts to roll back. If another file prevents a safe rollback, it preserves the previous copy for recovery. It never requests elevated privileges.
 
-**In Terminal**, run `./scripts/install.sh` from a trusted checkout to build and install under `~/Applications/Whisperless.app`. Add `--system` for a writable `/Applications`. If a copy already exists in the other location, select that location explicitly. To update the system-wide copy from your own DMG after quitting the app, run
+**In Terminal**, run `./scripts/install.sh` from a trusted checkout to build and install under `~/Applications/Spokello.app`. Add `--system` for a writable `/Applications`. If a copy already exists in the other location, select that location explicitly. To update the system-wide copy from your own DMG after quitting the app, run
 
 ```sh
-./scripts/install.sh --system --update --from-dmg dist/Whisperless-0.1.0-alpha.9.dmg
+./scripts/install.sh --system --update --from-dmg dist/Spokello-0.1.0.dmg
 ```
 
 For a local repack, use the image in `dist/installer/local/`. Keep the matching checksum alongside it. The script accepts the current installer image and the older two-icon layout. Only `--update` authorizes replacement. The script verifies identity, version, signature, architecture and staged contents on the destination volume. If the final move fails, it attempts to restore the previous app. It leaves personal data, login items and permissions alone and does not launch the app.

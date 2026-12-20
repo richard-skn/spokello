@@ -21,7 +21,7 @@ struct MenuSummary: View {
             }
             .frame(maxHeight: .infinity)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Whisperless, \(state.title). \(state.detail)")
+            .accessibilityLabel("Spokello, \(state.title). \(state.detail)")
             if !model.isLocked && model.startupError.isEmpty {
                 Divider()
                 footer.frame(height: 48)
@@ -33,83 +33,99 @@ struct MenuSummary: View {
     }
 
     private var status: (title: String, symbol: String, color: Color, detail: String) {
-        if model.isLocked { return ("Gesperrt", "lock.fill", .secondary, "Zum Fortfahren den Mac entsperren.") }
+        if model.isLocked {
+            return (tr("Gesperrt"), "lock.fill", .secondary, tr("Zum Fortfahren den Mac entsperren."))
+        }
         if !model.startupError.isEmpty {
             return (
-                "Nicht verfügbar", "exclamationmark.triangle.fill", .orange, "Whisperless öffnen und Speicher prüfen."
+                tr("Nicht verfügbar"), "exclamationmark.triangle.fill", .orange,
+                tr("Spokello öffnen und Speicher prüfen.")
             )
         }
         if model.meeting.active {
-            return ("Meeting", "record.circle.fill", model.meeting.recording ? .red : .whisper, model.meeting.status)
+            return (
+                tr("Meeting"), "record.circle.fill", model.meeting.recording ? .red : .whisper, model.meeting.status
+            )
         }
-        if model.phase == .listening { return ("Aufnahme", "record.circle.fill", .red, activity) }
-        if model.phase == .processing { return ("Verarbeitet", "ellipsis.circle.fill", .whisper, activity) }
-        if model.metering { return ("Pegeltest", "mic.fill", .whisper, "Nur auf diesem Mac, ohne Übertragung.") }
-        if model.keyBusy { return ("Prüfung", "key.fill", .whisper, "Zugriff wird geprüft.") }
-        if model.transformBusy { return ("Verarbeitet", "ellipsis.circle.fill", .whisper, "Text wird bearbeitet.") }
+        if model.phase == .listening { return (tr("Aufnahme"), "record.circle.fill", .red, activity) }
+        if model.processingDictation { return (tr("Verarbeitet"), "ellipsis.circle.fill", .whisper, activity) }
+        if model.metering {
+            return (tr("Pegeltest"), "mic.fill", .whisper, tr("Nur auf diesem Mac, ohne Übertragung."))
+        }
+        if model.keyBusy { return (tr("Prüfung"), "key.fill", .whisper, tr("Zugriff wird geprüft.")) }
+        if model.transformBusy {
+            return (tr("Verarbeitet"), "ellipsis.circle.fill", .whisper, tr("Text wird bearbeitet."))
+        }
         let now = Date()
         if let review = model.reviewDraft, review.expires > now {
-            return ("Diktat prüfen", "text.bubble.fill", .whisper, "Prüfung in der App fortsetzen.")
+            return (tr("Diktat prüfen"), "text.bubble.fill", .whisper, tr("Prüfung in der App fortsetzen."))
         }
         let count = model.pending.lazy.filter { $0.expires > now }.count
         if count > 0 {
             return (
-                count == 1 ? "1 Entwurf" : "\(count) Entwürfe", "text.bubble.fill", .whisper,
+                count == 1 ? tr("1 Entwurf") : tr("{0} Entwürfe", count), "text.bubble.fill", .whisper,
                 model.pending.contains { $0.expires > now && $0.unconfirmed }
-                    ? "Einfügen nicht bestätigt." : "Diktat in der Menüleiste verfügbar."
+                    ? tr("Einfügen nicht bestätigt.") : tr("Diktat in der Menüleiste verfügbar.")
             )
         }
         if model.setupPending {
-            return ("Einrichtung", "slider.horizontal.3", .whisper, "Einrichtung in der App fortsetzen.")
+            return (tr("Einrichtung"), "slider.horizontal.3", .whisper, tr("Einrichtung in der App fortsetzen."))
         }
         if model.prefs.isLocal && !model.speechReady {
-            return ("Modell prüfen", "internaldrive", .orange, "Ein lokales Modell auswählen.")
+            return (tr("Modell prüfen"), "internaldrive", .orange, tr("Ein lokales Modell auswählen."))
         }
         if !model.speechReady {
-            return ("Schlüssel fehlt", "key.fill", .orange, "Schlüssel für \(model.prefs.providerName) hinterlegen.")
+            return (
+                tr("Schlüssel fehlt"), "key.fill", .orange,
+                tr("Schlüssel für {0} hinterlegen.", model.prefs.providerName)
+            )
         }
-        if !model.hasMic { return ("Zugriff fehlt", "mic.slash.fill", .orange, "Mikrofonzugriff in macOS erlauben.") }
+        if !model.hasMic {
+            return (tr("Zugriff fehlt"), "mic.slash.fill", .orange, tr("Mikrofonzugriff in macOS erlauben."))
+        }
         if !model.microphoneAvailable {
-            return ("Kein Mikrofon", "mic.slash.fill", .orange, "Mikrofon verbinden oder wechseln.")
+            return (tr("Kein Mikrofon"), "mic.slash.fill", .orange, tr("Mikrofon verbinden oder wechseln."))
         }
         if !model.granted {
-            return ("Einfügen fehlt", "lock.fill", .orange, "Unter „Berechtigungen“ freigeben.")
+            return (tr("Einfügen fehlt"), "lock.fill", .orange, tr("Unter „Allgemein → Berechtigungen“ freigeben."))
         }
         if !model.shortcutsReady {
             let detail =
                 model.shortcutError.isEmpty
-                ? "Ein Diktierkürzel aktivieren." : "Tastenkürzel in der App neu zuweisen."
-            return ("Kürzel prüfen", "keyboard", .orange, detail)
+                ? tr("Ein Diktierkürzel aktivieren.") : tr("Tastenkürzel in der App neu zuweisen.")
+            return (tr("Kürzel prüfen"), "keyboard", .orange, detail)
         }
-        if model.prefs.isLocal { return ("Bereit", "internaldrive", .whisper, "Lokale Erkennung · " + languages) }
+        if model.prefs.isLocal {
+            return (tr("Bereit"), "internaldrive", .whisper, tr("Lokale Erkennung · ") + languages)
+        }
         if model.privateMode {
-            return ("Bereit", "lock.fill", .whisper, "Spracherkennung über \(model.prefs.providerName).")
+            return (tr("Bereit"), "lock.fill", .whisper, tr("Spracherkennung über {0}.", model.prefs.providerName))
         }
-        return ("Bereit", "checkmark.circle.fill", .green, languages)
+        return (tr("Bereit"), "checkmark.circle.fill", .green, languages)
     }
 
     private var activity: String {
-        guard let take = model.active else { return "Diktat" }
-        if take.probe { return "Probediktat · " + take.shortcut.name }
-        if take.retry { return "Erneuter Versuch · " + take.shortcut.name }
+        guard let take = model.active else { return tr("Diktat") }
+        if take.probe { return tr("Probediktat · ") + take.shortcut.name }
+        if take.retry { return tr("Erneuter Versuch · ") + take.shortcut.name }
         if take.shortcut.id == 3 { return take.shortcut.name }
-        if take.destination == .note || take.noteCaret != nil { return "Notiz · " + take.shortcut.name }
+        if take.destination == .note || take.noteCaret != nil { return tr("Notiz · ") + take.shortcut.name }
         return take.shortcut.name
     }
 
     private var languages: String {
         let codes = model.prefs.languages
-        if codes.isEmpty { return "Automatische Sprachwahl" }
-        let locale = Locale(identifier: "de")
+        if codes.isEmpty { return tr("Automatische Sprachwahl") }
+        let locale = AppLanguage.locale
         let names = codes.prefix(2).compactMap { locale.localizedString(forLanguageCode: $0) }
-        if codes.count > names.count { return "\(codes.count) Sprachen ausgewählt" }
+        if codes.count > names.count { return tr("{0} Sprachen ausgewählt", codes.count) }
         return names.joined(separator: " · ")
     }
 
     @ViewBuilder private var footer: some View {
         if model.privateMode || !model.settings.flag("stats") {
             Label(
-                model.privateMode ? "Privatmodus · Kein Verlauf, keine Statistik" : "Statistik ausgeschaltet",
+                model.privateMode ? tr("Privatmodus · Kein Verlauf, keine Statistik") : tr("Statistik ausgeschaltet"),
                 systemImage: model.privateMode ? "hand.raised.fill" : "chart.bar"
             ).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -119,30 +135,32 @@ struct MenuSummary: View {
             let dictations = today.int("dictations")
             let seconds = today.int("savedSeconds")
             HStack(spacing: 8) {
-                metric(words == 1 ? "Wort heute" : "Wörter heute", compact(words))
+                metric(words == 1 ? tr("Wort heute") : tr("Wörter heute"), compact(words))
                 Divider().frame(height: 26)
-                metric(dictations == 1 ? "Diktat" : "Diktate", compact(dictations))
+                metric(dictations == 1 ? tr("Diktat") : tr("Diktate"), compact(dictations))
                 Divider().frame(height: 26)
-                metric("Zeit gespart", "≈ " + timeSaved(seconds))
+                metric(tr("Zeit gespart"), "≈ " + timeSaved(seconds))
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(
-                "Heute, \(words) \(words == 1 ? "Wort" : "Wörter"), \(dictations) \(dictations == 1 ? "Diktat" : "Diktate"), etwa \(durationText(seconds)) gespart."
+                tr(
+                    "Heute, {0} {1}, {2} {3}, etwa {4} gespart.", words, words == 1 ? tr("Wort") : tr("Wörter"),
+                    dictations, dictations == 1 ? tr("Diktat") : tr("Diktate"), durationText(seconds))
             )
         }
     }
 
     private func timeSaved(_ seconds: Int) -> String {
-        if seconds < 3600 { return durationText(seconds) }
-        if seconds >= 360_000 { return compact(seconds / 3600) + " h" }
-        return "\(seconds / 3600) h \((seconds / 60) % 60) min"
+        if seconds < 3600 { return durationText(seconds, compact: true) }
+        if seconds >= 360_000 { return compact(seconds / 3600) + tr(" h") }
+        return tr("{0} h {1} min", seconds / 3600, (seconds / 60) % 60)
     }
 
     private func compact(_ count: Int) -> String {
         if count < 1_000_000 { return countText(count) }
-        if count >= 1_000_000_000 { return "> 999 Mio." }
+        if count >= 1_000_000_000 { return tr("> 999 Mio.") }
         return count.formatted(
-            .number.locale(Locale(identifier: "de_DE")).notation(.compactName).precision(.fractionLength(0...1)))
+            .number.locale(AppLanguage.locale).notation(.compactName).precision(.fractionLength(0...1)))
     }
 
     private func metric(_ label: String, _ value: String) -> some View {

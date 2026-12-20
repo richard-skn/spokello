@@ -89,7 +89,7 @@ def build(zig, flavor, cpu, version, provenance):
     report = REPORT["inventory"](metadata, "whisperless-arch", triple)
     notices, count = REPORT["notices"](report, metadata, (ROOT / "Cargo.lock").read_text())
     print(f"{report['total']} Rust-Pakete, {count} Hinweisdateien", flush=True)
-    info = f"Whisperless {version}\n{provenance}\n{triple}\n".encode()
+    info = f"Spokello {version}\n{provenance}\n{triple}\n".encode()
     return ARCH["kit"](binary, notices, info, arch)
 
 
@@ -130,23 +130,25 @@ def package(folder, flavor, cpu, kind, files, version, epoch):
     name = "whisperless-cli"
     config = dict(name=name, arch="amd64" if cpu == "x86_64" else "arm64", platform="linux",
                   version_schema="none", version=version.replace("-", "~"), release="1",
-                  maintainer="Whisperless", license="NOASSERTION", section="sound",
-                  description="Whisperless – Kommandozeile für Linux", conflicts=["whisperless"])
+                  maintainer="Spokello", license="LicenseRef-Spokello-Private-1.0", section="sound",
+                  homepage="https://github.com/richard-skn/spokello",
+                  description="Spokello – Kommandozeile für Linux", conflicts=["whisperless"])
     if kind == "archlinux":
-        config.update(version=version.replace("-", ""), archlinux={"packager": "Whisperless"},
+        config.update(version=version.replace("-", ""), archlinux={"packager": "Spokello"},
                       depends=["glibc>=2.39", "openssl>=4", "pipewire-audio", "systemd", "ca-certificates"],
                       recommends=["whisper-cpp", "libsecret", "wl-clipboard>=2.3", "libnotify"])
-        filename = f"{name}-{config['version']}-1-{cpu}.pkg.tar.zst"
+        filename = f"spokello-cli-{config['version']}-1-{cpu}.pkg.tar.zst"
     elif kind == "deb":
         config.update(depends=["libc6 (>= 2.31)", "libssl3 | libssl3t64", "pipewire-bin",
                                "systemd", "ca-certificates"],
                       suggests=["libsecret-tools", "wl-clipboard (>= 2.3)", "libnotify-bin"])
-        filename = f"{name}_{config['version']}-1_{flavor}.deb"
+        filename = f"spokello-cli_{config['version']}-1_{flavor}.deb"
     else:
         config.update(depends=["glibc >= 2.31", "libssl.so.3()(64bit)", "libcrypto.so.3()(64bit)",
                                "/usr/bin/pw-record", "/usr/bin/loginctl", "ca-certificates"])
-        filename = f"{name}-{config['version']}-1.{cpu}.rpm"
-    contents = {"usr/bin/whisperless-cli": files["bin/whisperless"]}
+        filename = f"spokello-cli-{config['version']}-1.{cpu}.rpm"
+    contents = {"usr/bin/whisperless-cli": files["bin/whisperless"],
+                "usr/bin/spokello": b'#!/bin/sh\nexec /usr/bin/whisperless-cli "$@"\n'}
     for doc in ("README.md", "Build.txt", "ThirdPartyNotices.txt"):
         contents[f"usr/share/doc/{name}/{doc}"] = files[doc]
     return filename, pack_nfpm(folder, folder / "nfpm", kind, filename, config, contents, epoch)
@@ -174,7 +176,7 @@ def main():
         for flavor, cpu in [("amd64", "x86_64"), ("arm64", "aarch64"), ("arch", "x86_64")]:
             files = build(zig, flavor, cpu, version, provenance)
             platform = "Arch" if flavor == "arch" else "Linux"
-            base = f"Whisperless-{version}-{platform}-{cpu}"
+            base = f"Spokello-{version}-{platform}-{cpu}"
             results[base + ".tar.gz"] = ARCH["pack"](base, files)
             for kind in (["archlinux"] if flavor == "arch" else ["deb", "rpm"]):
                 name, body = package(folder, flavor, cpu, kind, files, version, epoch)

@@ -1,0 +1,2 @@
+"NSMicrophoneUsageDescription" = "Spokello uses your microphone to test audio levels, take dictation, and record meetings you start. Speech is recognized on your Mac or by the provider you choose.";
+"NSAudioCaptureUsageDescription" = "Spokello records audio from an app you share only if you select it for a meeting.";

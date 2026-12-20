@@ -3,8 +3,26 @@ import Foundation
 import Security
 
 enum InstallerCopy {
-    private static let name = "Whisperless.app"
+    static let name = "Spokello.app"
+    private static let legacyName = "Whisperless.app"
     private static let directoryFlags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC
+
+    static func locations(home: URL) -> [URL] {
+        [
+            URL(fileURLWithPath: "/Applications", isDirectory: true),
+            home.appendingPathComponent("Applications", isDirectory: true),
+        ]
+    }
+
+    // Treat broken links and unreadable destinations as occupied, never as space for a new app.
+    static func copies(in locations: [URL]) -> [URL] {
+        locations.flatMap { directory in
+            [name, legacyName].map { directory.appendingPathComponent($0, isDirectory: true) }
+        }.filter { url in
+            var info = stat()
+            return lstat(url.path, &info) == 0 || errno != ENOENT
+        }
+    }
 
     fileprivate struct DirectoryID: Equatable {
         let device: dev_t
@@ -22,6 +40,7 @@ enum InstallerCopy {
 
     fileprivate struct App: Equatable {
         let id: DirectoryID
+        let filename: String
         let build: Int
         let codeHash: Data
     }
@@ -31,6 +50,7 @@ enum InstallerCopy {
         fileprivate let source: App
         var oldBuild: Int { installed.build }
         var newBuild: Int { source.build }
+        var migrates: Bool { installed.filename == InstallerCopy.legacyName }
     }
 
     enum Recovery: Error {
@@ -41,14 +61,19 @@ enum InstallerCopy {
     static func build(_ app: URL) -> Int? { inspect(app)?.build }
 
     // Keep this exact pair across the confirmation dialog, even if another copy has the same build.
-    static func update(from installed: URL, to source: URL) -> Update? {
-        guard let old = inspect(installed), let new = inspect(source), old.build < new.build else { return nil }
+    static func update(from installed: URL, to source: URL, allowMigration: Bool = false) -> Update? {
+        let filename = allowMigration && installed.lastPathComponent == legacyName ? legacyName : name
+        guard let old = inspect(installed, named: filename), let new = inspect(source), old.build < new.build
+        else { return nil }
         return Update(installed: old, source: new)
     }
 
     // The caller supplies the embedded app. A valid ad-hoc signature alone does not identify a publisher.
-    private static func inspect(_ source: URL) -> App? {
-        guard source.isFileURL, source.lastPathComponent == name else { return nil }
+    private static func inspect(_ source: URL, named filename: String = name, payload: String? = nil) -> App? {
+        guard source.isFileURL, source.lastPathComponent == filename else { return nil }
+        // Only while the two directories are swapped can a payload have the other bundle's filename.
+        let bundle = payload ?? filename
+        let product = bundle == legacyName ? "Whisperless" : "Spokello"
         let fd = open(source.path, directoryFlags)
         guard fd >= 0 else { return nil }
         defer { close(fd) }
@@ -60,7 +85,7 @@ enum InstallerCopy {
         var signing: CFDictionary?
         let flags = SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSCheckNestedCode | kSecCSStrictValidate)
         guard let id = DirectoryID(fd, "."), (try? checkFiles(source)) != nil,
-            FileManager.default.isExecutableFile(atPath: contents.appendingPathComponent("MacOS/Whisperless").path),
+            FileManager.default.isExecutableFile(atPath: contents.appendingPathComponent("MacOS/" + product).path),
             SecStaticCodeCreateWithPath(source as CFURL, [], &code) == errSecSuccess, let code,
             SecRequirementCreateWithString("identifier \"app.whisperless.macos\"" as CFString, [], &requirement)
                 == errSecSuccess, let requirement,
@@ -71,19 +96,26 @@ enum InstallerCopy {
             let info = signing[kSecCodeInfoPList as String] as? [String: Any],
             info["CFBundleIdentifier"] as? String == "app.whisperless.macos",
             info["CFBundlePackageType"] as? String == "APPL",
-            info["CFBundleName"] as? String == "Whisperless",
-            info["CFBundleDisplayName"] as? String == "Whisperless",
-            info["CFBundleExecutable"] as? String == "Whisperless",
+            info["CFBundleName"] as? String == product,
+            info["CFBundleDisplayName"] as? String == product,
+            info["CFBundleExecutable"] as? String == product,
             let number = info["CFBundleVersion"] as? String, let build = Int(number),
             build > 0, String(build) == number,
             let short = info["CFBundleShortVersionString"] as? String, !short.isEmpty,
             let version = info["WhisperlessVersion"] as? String,
             version == short || version.hasPrefix(short + "-") || version.hasPrefix(short + "+"),
             let stamp = try? String(contentsOf: buildInfo, encoding: .utf8),
-            stamp.hasPrefix("Whisperless \(version) (release)\n"),
+            stamp.hasPrefix("\(product) \(version) (release)\n"),
             id == DirectoryID(AT_FDCWD, source.path)
         else { return nil }
-        return App(id: id, build: build, codeHash: hash)
+        if bundle == legacyName {
+            guard build < 10, short == "0.1.0",
+                version.range(
+                    of: #"^0\.1\.0-alpha\.\#(build)(?:\+local\.[1-9][0-9]{0,2})?\z"#,
+                    options: .regularExpression) != nil
+            else { return nil }
+        } else if build < 10 { return nil }
+        return App(id: id, filename: bundle, build: build, codeHash: hash)
     }
 
     private static func checkFiles(_ folder: URL) throws {
@@ -113,7 +145,7 @@ enum InstallerCopy {
             throw CocoaError(.fileWriteNoPermission)
         }
 
-        let temporary = ".whisperless-install-" + UUID().uuidString
+        let temporary = ".spokello-install-" + UUID().uuidString
         guard mkdirat(target, temporary, 0o700) == 0, let stageID = DirectoryID(target, temporary)
         else { throw CocoaError(.fileWriteNoPermission) }
         defer {
@@ -157,30 +189,40 @@ enum InstallerCopy {
             throw CocoaError(.fileReadCorruptFile)
         }
 
-        let destination = directory.appendingPathComponent(name)
+        let currentName = update?.installed.filename ?? name
+        let destination = directory.appendingPathComponent(currentName)
+        // Serialize cooperating installers, then recheck the selected pair and the other app name.
+        guard flock(target, LOCK_EX | LOCK_NB) == 0 else { throw CocoaError(.fileWriteFileExists) }
         if let update {
-            // Serialize cooperating updaters and recheck both the signature and directory after confirmation.
-            guard flock(target, LOCK_EX | LOCK_NB) == 0, inspect(destination) == update.installed
-            else { throw CocoaError(.fileWriteFileExists) }
-            guard canReplace() else { throw CocoaError(.userCancelled) }
-            guard DirectoryID(target, name) == update.installed.id, DirectoryID(stage, name) == staged.id
+            guard inspect(destination, named: currentName) == update.installed
             else { throw CocoaError(.fileWriteFileExists) }
         }
-        let flags = update == nil ? RENAME_EXCL : RENAME_SWAP | RENAME_NOFOLLOW_ANY
-        guard renameatx_np(stage, name, target, name, UInt32(flags)) == 0 else {
+        guard canReplace() else { throw CocoaError(.userCancelled) }
+        var other = stat()
+        guard fstatat(target, currentName == name ? legacyName : name, &other, AT_SYMLINK_NOFOLLOW) != 0,
+            errno == ENOENT, DirectoryID(target, currentName) == update?.installed.id,
+            DirectoryID(stage, name) == staged.id
+        else { throw CocoaError(.fileWriteFileExists) }
+        let flags = (update == nil ? RENAME_EXCL : RENAME_SWAP) | RENAME_NOFOLLOW_ANY
+        guard renameatx_np(stage, name, target, currentName, UInt32(flags)) == 0 else {
             if errno == EEXIST || errno == ENOENT || errno == ELOOP { throw CocoaError(.fileWriteFileExists) }
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
         guard let update else { return }
 
-        // A non-cooperating writer could have won the last race. Never delete an unrecognized bundle.
-        guard inspect(copy) == update.installed, inspect(destination) == staged else {
-            guard DirectoryID(target, name) == staged.id,
-                renameatx_np(stage, name, target, name, UInt32(RENAME_SWAP)) == 0,
+        // Verify both sides before changing the old filename. An unexpected Spokello.app must
+        // never be overwritten. Until the exclusive rename succeeds a swap restores the original.
+        guard inspect(copy, payload: currentName) == update.installed,
+            inspect(destination, named: currentName, payload: name) == staged,
+            !update.migrates || renameatx_np(target, currentName, target, name, UInt32(RENAME_EXCL | RENAME_NOFOLLOW_ANY)) == 0
+        else {
+            guard DirectoryID(target, currentName) == staged.id,
+                renameatx_np(stage, name, target, currentName, UInt32(RENAME_SWAP | RENAME_NOFOLLOW_ANY)) == 0,
                 DirectoryID(stage, name) == staged.id
             else { throw Recovery.required(copy) }
             throw CocoaError(.fileWriteFileExists)
         }
+        guard DirectoryID(target, name) == staged.id else { throw Recovery.required(copy) }
         disposable = update.installed.id
     }
 }

@@ -16,7 +16,7 @@ use std::{
 };
 use zeroize::Zeroizing;
 
-const API: &str = "https://api.github.com/repos/richard-skn/whisperless/releases";
+const API: &str = "https://api.github.com/repos/richard-skn/spokello/releases";
 pub(super) const NETWORK: &str =
     "Die Update-Prüfung ist fehlgeschlagen. Prüfe die Verbindung zu GitHub.";
 const ACCESS: &str = "Kein Zugriff auf die Releases. Prüfe deine Anmeldung bei der GitHub CLI.";
@@ -25,6 +25,7 @@ const ACCESS: &str = "Kein Zugriff auf die Releases. Prüfe deine Anmeldung bei 
 struct Listing {
     tag_name: String,
     draft: bool,
+    prerelease: bool,
     assets: Vec<Entry>,
 }
 
@@ -51,6 +52,7 @@ pub(super) struct Release {
 pub(super) fn newest(bytes: &[u8], platform: Platform) -> Result<Option<Release>> {
     let releases: Vec<Listing> = serde_json::from_slice(bytes).map_err(|_| INVALID)?;
     let mut best = version(env!("CARGO_PKG_VERSION")).ok_or(INVALID)?;
+    let stable = !env!("CARGO_PKG_VERSION").contains('-');
     let mut selected = None;
     let mut incomplete = false;
     for entry in releases {
@@ -60,7 +62,8 @@ pub(super) fn newest(bytes: &[u8], platform: Platform) -> Result<Option<Release>
         let Some(candidate) = version(v) else {
             continue;
         };
-        if entry.draft || candidate <= best {
+        // A higher base version must never opt a stable installation back into previews.
+        if entry.draft || candidate <= best || (stable && (entry.prerelease || v.contains('-'))) {
             continue;
         }
         let find = |name: &str, limit| -> Result<Option<Remote>> {
@@ -246,7 +249,7 @@ pub(super) struct Client {
 impl Client {
     pub fn new(private: bool) -> Result<Self> {
         let http = reqwest::Client::builder()
-            .user_agent(concat!("Whisperless/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("Spokello/", env!("CARGO_PKG_VERSION")))
             .https_only(true)
             .redirect(Policy::none())
             .connect_timeout(Duration::from_secs(10))

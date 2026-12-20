@@ -181,7 +181,7 @@ final class Updates {
                     new Intent(app, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
                     PendingIntent.FLAG_IMMUTABLE);
             manager.notify(NOTICE, new Notification.Builder(app, CHANNEL)
-                    .setSmallIcon(R.drawable.brand).setContentTitle("Whisperless " + ready + " ist bereit")
+                    .setSmallIcon(R.drawable.brand).setContentTitle("Spokello " + ready + " ist bereit")
                     .setContentText("Unter Einstellungen · App-Updates installieren.")
                     .setContentIntent(open).setOnlyAlertOnce(true).setAutoCancel(true).build());
             prefs.edit().putString("notified", ready).apply();

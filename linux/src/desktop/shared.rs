@@ -1,20 +1,39 @@
 //! Common GTK shortcut and app identifiers. Platform adapters never forward raw commands.
 use super::target;
 use crate::Result;
-use std::cell::RefCell;
-type Action = Box<dyn Fn(&str, &str)>;
+use std::{cell::RefCell, time::Instant};
+
+// A registered shortcut can wait in GTK's queue. Keep its original time
+// and, on Windows, a cheap, non-textual focus snapshot from the key thread.
+#[derive(Clone, Copy)]
+pub(crate) struct KeyEdge {
+    pub(crate) at: Instant,
+    #[cfg(windows)]
+    pub(crate) focus: super::Focus,
+}
+impl KeyEdge {
+    pub(crate) fn capture() -> Self {
+        Self {
+            at: Instant::now(),
+            #[cfg(windows)]
+            focus: super::Focus::capture(),
+        }
+    }
+}
+
+type Action = Box<dyn Fn(&str, &str, KeyEdge)>;
 thread_local! {
     static CALLBACK: RefCell<Option<Action>> = const {RefCell::new(None)};
 }
 
-pub fn on_shortcut(handler: impl Fn(&str, &str) + 'static) {
+pub fn on_shortcut(handler: impl Fn(&str, &str, KeyEdge) + 'static) {
     CALLBACK.with(|value| value.replace(Some(Box::new(handler))));
 }
 
-pub(super) fn dispatch(action: &str, mode: &str) {
+pub(super) fn dispatch(action: &str, mode: &str, edge: KeyEdge) {
     CALLBACK.with(|cb| {
         if let Some(f) = cb.borrow().as_ref() {
-            f(action, mode)
+            f(action, mode, edge)
         }
     });
 }
@@ -46,7 +65,8 @@ impl Target {
             .rsplit('.')
             .next()?
             .trim();
-        if name.is_empty() || app_id.to_ascii_lowercase().contains("whisperless") {
+        let lower = app_id.to_ascii_lowercase();
+        if name.is_empty() || lower.contains("whisperless") || lower.contains("spokello") {
             return None;
         }
         Some(Self {
@@ -55,6 +75,15 @@ impl Target {
             pid,
             window,
         })
+    }
+
+    pub(crate) fn assistant(&self) -> Option<&'static str> {
+        match self.icon.to_ascii_lowercase().as_str() {
+            "chatgpt" | "com.openai.chat" => Some("ChatGPT"),
+            "codex" | "com.openai.codex" => Some("Codex"),
+            "claude" | "com.anthropic.claudefordesktop" => Some("Claude"),
+            _ => None,
+        }
     }
 
     pub(super) fn profile(&self) -> &'static str {
@@ -110,8 +139,12 @@ impl Target {
     }
 }
 
-pub fn profile() -> String {
-    target().as_ref().map_or("standard", Target::profile).into()
+pub const UNCERTAIN: &str = "Einfügen nicht bestätigt. Prüfe das Feld vor dem Kopieren.";
+
+pub fn profile() -> (Option<Target>, &'static str) {
+    let target = target();
+    let style = target.as_ref().map_or("standard", Target::profile);
+    (target, style)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -2,13 +2,13 @@ pkgname = whisperless
 pkgbase = whisperless
 xdata = pkgtype=pkg
 pkgver = {version}-1
-pkgdesc = Diktat, Notizen und Meetings mit GTK 4, Hintergrunddienst und CLI
-url = https://github.com/richard-skn/whisperless
+pkgdesc = Spokello – Diktat, Notizen und Meetings mit GTK 4, Hintergrunddienst und CLI
+url = https://github.com/richard-skn/spokello
 builddate = {epoch}
-packager = Whisperless
+packager = Spokello
 size = {size}
 arch = x86_64
-license = LicenseRef-Whisperless-Private-1.0
+license = LicenseRef-Spokello-Private-1.0
 conflict = whisperless-cli
 depend = bash
 depend = glibc>={glibc}

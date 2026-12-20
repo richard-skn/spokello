@@ -41,11 +41,18 @@ impl Drop for Apartment {
 }
 
 pub fn active_capture(pid: u32) -> bool {
-    pid > 1 && pid != std::process::id() && has_session(pid).unwrap_or(false)
+    matches!(capture_pid(pid, false), Ok(Some(_)))
 }
 
-fn has_session(pid: u32) -> windows::core::Result<bool> {
+pub fn capture_pid(pid: u32, browser: bool) -> windows::core::Result<Option<u32>> {
+    if pid <= 1 || pid == std::process::id() {
+        return Ok(None);
+    }
     let com = Apartment::enter()?;
+    // An inaccessible endpoint is not proof that the microphone is idle.
+    // Keep searching, as another endpoint may still confirm the exact owner.
+    let mut result = Ok(None);
+    let mut unavailable = |error| result = Err(error);
     // SAFETY: all typed interfaces and out parameters stay on this worker.
     unsafe {
         let devices = com
@@ -56,33 +63,44 @@ fn has_session(pid: u32) -> windows::core::Result<bool> {
             let Ok(sessions) = endpoint
                 .Activate::<IAudioSessionManager2>(CLSCTX_INPROC_SERVER, None)
                 .and_then(|m| m.GetSessionEnumerator())
+                .map_err(&mut unavailable)
             else {
                 continue;
             };
             for i in 0..sessions.GetCount()?.min(256) {
-                let Ok(session) = sessions.GetSession(i) else {
+                let Ok(session) = sessions.GetSession(i).map_err(&mut unavailable) else {
                     continue;
                 };
                 if !session
                     .GetState()
+                    .map_err(&mut unavailable)
                     .is_ok_and(|s| s == AudioSessionStateActive)
                 {
                     continue;
                 }
-                let Ok(s) = session.cast::<IAudioSessionControl2>() else {
+                let Ok(s) = session
+                    .cast::<IAudioSessionControl2>()
+                    .map_err(&mut unavailable)
+                else {
                     continue;
                 };
                 // GetProcessId can also return a non-error code for a shared session.
                 // The high-level wrapper would discard that distinction. Accept only S_OK.
                 let mut owner = 0;
                 let status = (s.vtable().GetProcessId)(s.as_raw(), &mut owner);
-                if status == S_OK && owner == pid {
-                    return Ok(true);
+                if let Err(error) = status.ok() {
+                    unavailable(error);
+                }
+                if status == S_OK
+                    && owner > 1
+                    && (owner == pid || (browser && crate::desktop::browser_helper(pid, owner)))
+                {
+                    return Ok(Some(owner));
                 }
             }
         }
     }
-    Ok(false)
+    result
 }
 
 /// The device is fixed for the entire meeting. No re-opening on default device changes.

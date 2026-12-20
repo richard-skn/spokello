@@ -18,7 +18,7 @@ final class InstallerSource: NSImageView, NSDraggingSource {
         super.init(frame: frame)
         image = NSWorkspace.shared.icon(forFile: source.path)
         imageScaling = .scaleProportionallyUpOrDown
-        setAccessibilityLabel("Whisperless in den Programme-Ordner ziehen")
+        setAccessibilityLabel(tr("Spokello in den Programme-Ordner ziehen"))
     }
 
     required init?(coder: NSCoder) { nil }
@@ -107,7 +107,7 @@ final class InstallerDestination: NSButton {
         self.highlightTarget = onHover
         self.onInstall = onInstall
         super.init(frame: frame)
-        title = "Installieren"
+        title = tr("Installieren")
         setAccessibilityLabel(title)
         image = NSWorkspace.shared.icon(forFile: "/Applications")
         imagePosition = .imageOnly

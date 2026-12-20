@@ -1,29 +1,35 @@
 <p align="center">
-  <img src="docs/whisperless.svg" alt="Whisperless" width="100%">
+  <img src="docs/spokello.svg" alt="Spokello" width="100%">
 </p>
 
 <p align="center">
   <strong>Dictate where you type. Save a thought. Recap a meeting.</strong><br>
-  Whisperless is a speech-to-text app for macOS, Windows and Linux. Use Whisper for offline dictation or connect a cloud API.
+  Voice typing for macOS, Windows and Linux. Run Whisper on your device or connect a speech API.
 </p>
 
 <p align="center">
-  <a href="https://github.com/richard-skn/whisperless/releases/download/v0.1.0-alpha.9/Whisperless-0.1.0-alpha.9.dmg"><picture><source media="(max-width: 528px)" width="286" srcset="docs/readme/macos.svg"><img src="docs/readme/macos.svg" width="32%" alt="Download for macOS 14 or later on Apple silicon · DMG"></picture></a>
-  <a href="https://github.com/richard-skn/whisperless/releases/download/v0.1.0-alpha.9/Whisperless-0.1.0-alpha.9-windows-x86_64.exe"><picture><source media="(max-width: 528px)" width="286" srcset="docs/readme/windows.svg"><img src="docs/readme/windows.svg" width="32%" alt="Download for Windows 10 or 11 on x64 · EXE"></picture></a>
-  <a href="https://github.com/richard-skn/whisperless/releases/download/v0.1.0-alpha.9/Whisperless-0.1.0-alpha.9-Linux.zip"><picture><source media="(max-width: 528px)" width="286" srcset="docs/readme/linux.svg"><img src="docs/readme/linux.svg" width="32%" alt="Download for Linux on x86_64 · ZIP for Arch, Omarchy, Debian 13 and Fedora 44"></picture></a>
+  <a href="https://github.com/richard-skn/spokello/releases/download/v0.1.0/Spokello-0.1.0.dmg"><picture><source media="(max-width: 528px)" width="286" srcset="docs/readme/macos.svg"><img src="docs/readme/macos.svg" width="32%" alt="Download for macOS 14 or later on Apple silicon · DMG"></picture></a>
+  <a href="https://github.com/richard-skn/spokello/releases/download/v0.1.0/Spokello-0.1.0-windows-x86_64.exe"><picture><source media="(max-width: 528px)" width="286" srcset="docs/readme/windows.svg"><img src="docs/readme/windows.svg" width="32%" alt="Download for Windows 10 or 11 on x64 · EXE"></picture></a>
+  <a href="https://github.com/richard-skn/spokello/releases/download/v0.1.0/Spokello-0.1.0-Linux.zip"><picture><source media="(max-width: 528px)" width="286" srcset="docs/readme/linux.svg"><img src="docs/readme/linux.svg" width="32%" alt="Download for Linux on x86_64 · ZIP for Arch, Omarchy, Debian 13 and Fedora 44"></picture></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/richard-skn/whisperless/releases/tag/v0.1.0-alpha.9"><strong>All downloads</strong></a> ·
+  <a href="https://github.com/richard-skn/spokello/releases/download/v0.1.0/Spokello-0.1.0.apk">Android APK</a> ·
+  <a href="https://github.com/richard-skn/spokello/releases/tag/v0.1.0"><strong>All downloads · v0.1.0</strong></a> ·
   <a href="docs/GETTING-STARTED.md">Setup</a> ·
-  <a href="docs/GETTING-STARTED.md#updates">Updates</a> ·
-  <a href="docs/INSTALLATION.md" lang="de">Anleitung auf Deutsch</a>
+  <a href="docs/INSTALLATION.md" lang="de">Deutsch</a>
 </p>
 
-https://github.com/user-attachments/assets/4598bbd2-0f82-4285-9fb1-3c020c5338d9
+<p align="center">
+  <strong>Coming from Whisperless?</strong> <a href="docs/GETTING-STARTED.md#updates">Install 0.1.0 manually</a> to keep your data and switch to stable updates.
+</p>
 
 <p align="center">
-  <strong>23-second Mac demo</strong> · Unmute for narration · <a href="docs/FILM.md#transcript">Transcript</a>
+  <a href="https://github.com/richard-skn/spokello/releases/download/v0.1.0/Spokello.mp4"><img src="docs/readme/demo.svg" width="100%" alt="Download the 23-second Mac demo with English narration"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/richard-skn/spokello/releases/download/v0.1.0/Spokello.mp4"><strong>Download Mac demo</strong> (MP4 · 23 s)</a> · <a href="https://github.com/richard-skn/spokello/releases/download/v0.1.0/Spokello.vtt">English captions</a> · <a href="docs/FILM.md#transcript">Transcript</a>
 </p>
 
 ## Offline voice typing without an API key
@@ -34,11 +40,15 @@ https://github.com/user-attachments/assets/4598bbd2-0f82-4285-9fb1-3c020c5338d9
 
 You can [change the shortcut](docs/GETTING-STARTED.md#choose-your-shortcuts) or assign a separate one for quick notes. If the shortcut doesn’t work, check the setup for [macOS](docs/en/MAC-SYSTEM.md), [Windows](docs/en/WINDOWS.md#set-up-dictation) or [Linux](docs/en/LINUX.md#set-up-the-desktop-app).
 
+## Teach Spokello a name
+
+Open **Dictionary**, choose a project or **General**, then enter <strong>Spokello</strong> as the preferred spelling. Add <code>Spokelo, Spo kello</code> as recognized forms. Check the result in the test field before you dictate. [Import a word list or review suggestions from an MCP client](docs/en/WOERTERBUCH.md).
+
 ## From voice notes to meeting transcripts
 
 <p align="center">
   <a href="docs/GETTING-STARTED.md#notes"><picture><source media="(max-width: 970px)" width="554" srcset="docs/readme/notes.svg"><img src="docs/readme/notes.svg" width="49%" alt="Notes · An interview checklist alongside projects and a favorite dictation"></picture></a>
-  <a href="docs/GETTING-STARTED.md#meetings"><picture><source media="(max-width: 970px)" width="554" srcset="docs/readme/meetings.svg"><img src="docs/readme/meetings.svg" width="49%" alt="Meetings · Saved calls from FaceTime, Teams and Zoom"></picture></a>
+  <a href="docs/GETTING-STARTED.md#meetings"><picture><source media="(max-width: 970px)" width="554" srcset="docs/readme/meetings.svg"><img src="docs/readme/meetings.svg" width="49%" alt="Meetings · Three saved meetings and controls for checking call detection"></picture></a>
 </p>
 
 - **[History](docs/GETTING-STARTED.md#dictate-into-an-app)** — Find a dictation by app or text. Edit it, copy it, star it or save it as a note.
@@ -52,10 +62,12 @@ Pick speech and text processing separately for dictation, notes and meetings. Fo
 | Method | Options |
 | --- | --- |
 | [On your device](docs/en/LOKAL.md) | Whisper Tiny, Base, Small, Medium, Large v3 Turbo and Large v3 through the open-source [whisper.cpp](https://github.com/ggml-org/whisper.cpp) engine. |
-| [Speech APIs](docs/en/ANBIETER.md#speech-recognition) | OpenAI, Groq, Mistral, Deepgram, ElevenLabs and xAI. OpenAI also supports live transcription in Whisperless. |
-| [Text processing](docs/en/ANBIETER.md#text-processing) | Local formatting and extracts, or an optional model from OpenAI (including GPT-6.3 Astra), Groq or Mistral. |
+| [Speech APIs](docs/en/ANBIETER.md#speech-recognition) | OpenAI, Groq, Mistral, Deepgram, ElevenLabs and xAI. OpenAI also supports live transcription in Spokello. |
+| [Text processing](docs/en/ANBIETER.md#text-processing) | Local formatting and extracts, or an optional model from OpenAI, Anthropic, Groq or Mistral. |
 
 You can also [search Hugging Face](docs/en/LOKAL.md#search-hugging-face) in the app. To keep a meeting transcript on your device, choose local processing for **both** transcription and summaries. Cloud services use your own keys and may charge for usage.
+
+The [Android app](docs/en/ANDROID.md) lets you dictate into a draft, edit it and copy or share the result.
 
 ## Auf Deutsch diktieren
 

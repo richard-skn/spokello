@@ -36,7 +36,7 @@ mod macos {
                 "Bitte zuerst unter Anbieter den passenden API-Schlüssel hinterlegen.".into()
             }
             -128 | -25293 | -25308 => {
-                "Kein Zugriff auf den Schlüsselbund. Entsperre ihn und erlaube Whisperless den Zugriff.".into()
+                "Kein Zugriff auf den Schlüsselbund. Entsperre ihn und erlaube Spokello den Zugriff.".into()
             }
             _ => format!(
                 "Der Schlüsselbund ist nicht verfügbar (macOS {}).",
@@ -72,7 +72,7 @@ fn valid(key: &[u8]) -> bool {
 // Service names are derived only from the speech adapter's fixed allowlist.
 // The previous OpenAI item retains its service and case-sensitive account name.
 fn service(model: &str) -> Result<String, String> {
-    let provider = whisperless_speech::provider_for_model(model)?;
+    let provider = whisperless_speech::credential_provider(model)?;
     Ok(format!(
         "{}{provider}",
         backend::SERVICE.trim_end_matches("openai")
@@ -102,11 +102,44 @@ pub fn exists_for(model: &str) -> Result<bool, String> {
     Ok(read(model)?.is_some())
 }
 
+// A Keychain prompt can outlive the dictation. Only the lookup runs on
+// this worker. No audio, action or continuation can be sent after a timeout.
+#[cfg(target_os = "macos")]
+fn request_key(model: &str) -> Result<Option<Zeroizing<Vec<u8>>>, String> {
+    use std::{
+        sync::{Mutex, mpsc},
+        thread,
+        time::Duration,
+    };
+    use whisperless_speech::KEY_WAIT;
+    static LOOKUP: Mutex<()> = Mutex::new(());
+    let (send, receive) = mpsc::channel();
+    let model = model.to_owned();
+    thread::Builder::new()
+        .name("credential-lookup".into())
+        .spawn(move || {
+            // Do not accumulate prompts after an ignored system dialog.
+            let result = match LOOKUP.try_lock() {
+                Ok(_guard) => read(&model),
+                Err(_) => Err(KEY_WAIT.to_owned()),
+            };
+            // On timeout the receiver is gone, so the late result is zeroized.
+            let _ = send.send(result);
+        })
+        .map_err(|_| KEY_WAIT)?;
+    receive
+        .recv_timeout(Duration::from_secs(12))
+        .map_err(|_| KEY_WAIT)?
+}
+
+#[cfg(not(target_os = "macos"))]
+use read as request_key;
+
 pub fn with_model_key<T>(
     model: &str,
     job: impl FnOnce(&str) -> Result<T, String>,
 ) -> Result<T, String> {
-    let token = read(model)?
+    let token = request_key(model)?
         .ok_or("Hinterlege den passenden API-Schlüssel oder entsperre den Schlüsselbund.")?;
     job(std::str::from_utf8(&token).map_err(|_| "Der Schlüsselbundeintrag ist ungültig.")?)
 }

@@ -11,10 +11,10 @@ enum InsertionGuide: String {
 
     var recovery: String {
         if self == .selectedApps {
-            return "Schon eingerichtet? Prüfe über die Infotaste, ob die Ziel-App ausgewählt ist."
+            return tr("Schon eingerichtet? Prüfe über die Infotaste, ob die Ziel-App ausgewählt ist.")
         }
-        return "Auch nach dem Neustart kein Zugriff? Entferne nur Whisperless aus der Liste (−) "
-            + "und füge diese Kopie neu hinzu (+)."
+        return tr("Auch nach dem Neustart kein Zugriff? Entferne nur Spokello aus der Liste (−) ")
+            + tr("und füge diese Kopie neu hinzu (+).")
     }
 
     init(_ version: OperatingSystemVersion) {
@@ -35,7 +35,7 @@ final class AccessHelper {
     fileprivate static var runningApp: URL? {
         let bundle = Bundle.main
         let url = bundle.bundleURL.resolvingSymlinksInPath()
-        let binary = url.appendingPathComponent("Contents/MacOS/Whisperless")
+        let binary = url.appendingPathComponent("Contents/MacOS/Spokello")
         guard bundle.bundleIdentifier == "app.whisperless.macos",
             bundle.object(forInfoDictionaryKey: "CFBundlePackageType") as? String == "APPL",
             bundle.executableURL?.resolvingSymlinksInPath() == binary,
@@ -47,7 +47,7 @@ final class AccessHelper {
 
     private static func isLocalApp(_ url: URL) -> Bool {
         guard url.isFileURL, url.host?.isEmpty != false, url.query == nil, url.fragment == nil,
-            url.lastPathComponent == "Whisperless.app",
+            url.lastPathComponent == "Spokello.app",
             let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .volumeIsLocalKey, .isSymbolicLinkKey])
         else { return false }
         return values.isDirectory == true && values.volumeIsLocal == true && values.isSymbolicLink == false
@@ -106,7 +106,7 @@ final class AccessHelper {
         let panel = NSPanel(
             contentRect: NSRect(origin: .zero, size: host.fittingSize),
             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        panel.title = "Whisperless · \(guide.rawValue)"
+        panel.title = "Spokello · \(AppLanguage.localized(guide.rawValue))"
         panel.isReleasedWhenClosed = false
         panel.isRestorable = false
         panel.isExcludedFromWindowsMenu = true
@@ -137,14 +137,17 @@ private struct AccessCard: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 6) {
                 Image(systemName: "lock.shield").foregroundStyle(Color.whisper)
-                Text(guide == .deviceControl ? "Gerätesteuerung und\nDatenzugriff" : guide.rawValue)
-                    .font(.headline).accessibilityLabel(guide.rawValue)
-                    .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                Text(
+                    guide == .deviceControl
+                        ? tr("Gerätesteuerung und\nDatenzugriff") : AppLanguage.localized(guide.rawValue)
+                )
+                .font(.headline).accessibilityLabel(AppLanguage.localized(guide.rawValue))
+                .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button(action: dismiss) {
                     Image(systemName: "xmark").font(.system(size: 11, weight: .semibold))
                         .frame(width: 22, height: 22).background(Color.quiet, in: Circle())
-                }.buttonStyle(.plain).accessibilityLabel("Hilfe schließen").help("Schließen")
+                }.buttonStyle(.plain).accessibilityLabel(tr("Hilfe schließen")).help(tr("Schließen"))
             }
             HStack(spacing: 14) {
                 if guide == .selectedApps {
@@ -160,11 +163,12 @@ private struct AccessCard: View {
                                 .allowsHitTesting(false))
                 }
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("Whisperless").font(.system(size: 16, weight: .semibold))
+                    Text("Spokello").font(.system(size: 16, weight: .semibold))
                     Text(
                         guide == .selectedApps
-                            ? "Klicke auf „Apps auswählen“. Markiere nur Apps, in die du diktierst."
-                            : "Aktiviere den Schalter. Fehlt die App, zieh das Symbol in die Liste oder nutze „+“."
+                            ? tr("Klicke auf „Apps auswählen“. Markiere nur Apps, in die du diktierst.")
+                            : tr(
+                                "Aktiviere den Schalter. Fehlt die App, zieh das Symbol in die Liste oder nutze „+“.")
                     ).fixedSize(horizontal: false, vertical: true).lineSpacing(2)
                 }
             }
@@ -176,7 +180,7 @@ private struct AccessCard: View {
                     guard let url = AccessHelper.runningApp else { return }
                     NSWorkspace.shared.activateFileViewerSelecting([url])
                 } label: {
-                    Label("Im Finder zeigen", systemImage: "folder")
+                    Label(tr("Im Finder zeigen"), systemImage: "folder")
                 }.buttonStyle(TextAction())
             }.font(.system(size: 12))
         }
@@ -192,8 +196,8 @@ private struct DraggableIcon: NSViewRepresentable {
         let view = DragSource()
         view.image = icon
         view.imageScaling = .scaleProportionallyUpOrDown
-        view.setAccessibilityLabel("Whisperless in die Liste ziehen")
-        view.toolTip = "Whisperless in die Liste ziehen"
+        view.setAccessibilityLabel(tr("Spokello in die Liste ziehen"))
+        view.toolTip = tr("Spokello in die Liste ziehen")
         return view
     }
     func updateNSView(_ nsView: NSImageView, context: Context) {}

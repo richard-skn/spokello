@@ -19,9 +19,10 @@ def main():
     if not nfpm or not shutil.which("bsdtar"):
         parser.error("Für DEB und RPM werden nFPM und bsdtar im PATH benötigt.")
     common = dict(name="whisperless", arch="amd64", platform="linux", version_schema="none",
-                  version=version.replace("-", "~"), release="1", maintainer="Whisperless", license="LicenseRef-Whisperless-Private-1.0",
+                  version=version.replace("-", "~"), release="1", maintainer="Spokello", license="LicenseRef-Spokello-Private-1.0",
+                  homepage="https://github.com/richard-skn/spokello",
                   section="sound", conflicts=["whisperless-cli"],
-                  description="Whisperless – Diktat, Notizen und Meetings mit GTK 4, Hintergrunddienst und CLI")
+                  description="Spokello – Diktat, Notizen und Meetings mit GTK 4, Hintergrunddienst und CLI")
     deb = dict(common, depends=[
         f"libc6 (>= {glibc})", "libgcc-s1", "libssl3t64", "ca-certificates", "libcairo2",
         "libglib2.0-0t64", "libgtk-4-1 (>= 4.12)", "libgtk4-layer-shell0 (>= 1.0)",
@@ -35,8 +36,8 @@ def main():
     ], recommends=["xdg-desktop-portal"], suggests=["wl-clipboard >= 2.3"])
     with tempfile.TemporaryDirectory() as tmp:
         for kind, name, config in [
-            ("deb", f"whisperless_{version}-1_amd64.deb", deb),
-            ("rpm", f"whisperless-{version}-1.x86_64.rpm", rpm),
+            ("deb", f"spokello_{version}-1_amd64.deb", deb),
+            ("rpm", f"spokello-{version}-1.x86_64.rpm", rpm),
         ]:
             files["usr/share/whisperless/package-format"] = (kind + "\n").encode("ascii")
             package = LINUX["pack_nfpm"](Path(tmp), Path(nfpm).resolve(), kind, name, config, files, epoch)

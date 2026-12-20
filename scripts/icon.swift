@@ -4,7 +4,7 @@ import AppKit
 let fm = FileManager.default
 guard CommandLine.arguments.count == 2 else { exit(64) }
 let output = URL(fileURLWithPath: CommandLine.arguments[1]).standardizedFileURL
-let folder = fm.temporaryDirectory.appendingPathComponent("Whisperless-\(UUID().uuidString).iconset")
+let folder = fm.temporaryDirectory.appendingPathComponent("Spokello-\(UUID().uuidString).iconset")
 try fm.createDirectory(at: folder, withIntermediateDirectories: false)
 defer { try? fm.removeItem(at: folder) }
 
@@ -50,12 +50,12 @@ func render(size: Int) throws -> Data {
     tile.close()
     cg.saveGState()
     cg.setShadow(offset: .init(width: 0, height: -16), blur: 22, color: rgb(8, 7, 12, 0.26).cgColor)
-    rgb(10, 10, 11).setFill()
+    rgb(15, 13, 25).setFill()
     tile.fill()
     cg.restoreGState()
     cg.saveGState()
     tile.addClip()
-    NSGradient(colors: [rgb(10, 10, 11), rgb(30, 30, 33), rgb(59, 59, 65)])!.draw(in: tile.bounds, angle: 70)
+    NSGradient(colors: [rgb(15, 13, 25), rgb(34, 30, 49), rgb(73, 64, 89)])!.draw(in: tile.bounds, angle: 70)
     NSGradient(starting: rgb(156, 153, 169, 0.35), ending: rgb(146, 143, 160, 0))!
         .draw(
             fromCenter: NSPoint(x: 242, y: 960), radius: 0, toCenter: NSPoint(x: 242, y: 960), radius: 710,
@@ -67,7 +67,7 @@ func render(size: Int) throws -> Data {
         tile.lineWidth = 8
         tile.stroke()
     }
-    let heights: [CGFloat] = size <= 32 ? [132, 294, 440, 294, 132] : [96, 216, 338, 460, 338, 216, 96]
+    let heights: [CGFloat] = size <= 32 ? [136, 420, 210, 420, 136] : [108, 236, 448, 202, 448, 236, 108]
     let spacing: CGFloat = size <= 32 ? 116 : 86
     let width: CGFloat = size <= 32 ? 70 : 56
     for (i, height) in heights.enumerated() {
@@ -77,7 +77,7 @@ func render(size: Int) throws -> Data {
             xRadius: width / 2, yRadius: width / 2)
         cg.saveGState()
         cg.setShadow(offset: .init(width: 0, height: -9), blur: 14, color: rgb(1, 1, 5, 0.32).cgColor)
-        NSColor.white.setFill()
+        (abs(i - heights.count / 2) == 1 ? rgb(229, 219, 255) : NSColor.white).setFill()
         bar.fill()
         cg.restoreGState()
     }

@@ -1,14 +1,14 @@
 [Documentation](README.md) · [Getting started](GETTING-STARTED.md) · [Project](../README.md) · [Deutsch](TECHNIK.md)
 
-# Inside Whisperless
+# Inside Spokello
 
-A dictated reply belongs in the text field you are editing. A quick note belongs in your inbox. A conversation needs a transcript you can revisit. Whisperless shares one recognition engine across these workflows and lets you choose where each one runs.
+A dictated reply belongs in the text field you are editing. A quick note belongs in your inbox. A conversation needs a transcript you can revisit. Spokello shares one recognition engine across these workflows and lets you choose where each one runs.
 
 ## From speech to text
 
 1. The desktop app captures the destination and settings when you start a recording. The [Mac app](../macOS/App/Dictation.swift) uses AVFoundation. The [GTK app](../linux/src/audio.rs) uses PipeWire on Linux and WinMM on Windows.
 2. The [Rust engine](../crates/core/src/engine.rs) routes audio to the selected speech model. A local model runs through whisper.cpp. A cloud provider receives audio. Live recognition can start while you are still speaking.
-3. Whisperless can structure the result locally or send text to a separately selected model for correction. Review names, numbers and changes in meaning.
+3. Spokello can structure the result locally or send text to a separately selected model for correction. Review names, numbers and changes in meaning.
 4. The app checks the target again before insertion. If the target is uncertain, review the result. History, when enabled, lets you find, edit and copy previous dictations.
 
 ## Where your data goes
@@ -47,7 +47,7 @@ Use the pinned [Rust toolchain](../rust-toolchain.toml) and the checked-in Cargo
 ./scripts/build.sh debug
 ```
 
-The output is `dist/debug/Whisperless.app`. This creates a local copy in the checkout. The first build may download dependencies, the local recognition engine and its build tools. You do not need a cloud account to build the app.
+The output is `dist/debug/Spokello.app`. This creates a local copy in the checkout. The first build may download dependencies, the local recognition engine and its build tools. You do not need a cloud account to build the app.
 
 - [Build and package the Mac app](en/BUILD.md)
 - [Build the Windows desktop client](en/WINDOWS.md)
@@ -58,8 +58,8 @@ Android has a [separate Java client](en/ANDROID.md) and a different release sche
 
 ## Credits
 
-Whisperless © 2026 Richard Sarksan. The [original German license](../LICENSE) permits private, nonprofessional, noncommercial use. Business use, including internal use by a company, requires prior permission. Third-party components retain their own licenses.
+Spokello © 2026 Richard Sarksan. The [original German license](../LICENSE) permits private, nonprofessional, noncommercial use. Business use, including internal use by a company, requires prior permission. Third-party components retain their own licenses.
 
 [Tux](https://www.kernel.org/doc/Documentation/logo.txt) was created by Larry Ewing using the GIMP. The Linux download uses [the original artwork](https://www.kernel.org/doc/Documentation/logo.gif). [Linux®](https://www.linuxfoundation.org/legal/the-linux-mark) is the registered trademark of Linus Torvalds in the U.S. and other countries.
 
-[Back to Whisperless](../README.md) · [Quick start](GETTING-STARTED.md)
+[Back to Spokello](../README.md) · [Quick start](GETTING-STARTED.md)

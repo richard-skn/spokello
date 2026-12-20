@@ -1,4 +1,8 @@
 //! Local library views. All reads and writes use the same validated Rust operations as macOS.
+mod appointment;
+pub(crate) mod changes;
+pub(crate) use appointment::{appointment, export_usage, save_file};
+pub(crate) mod dictionary;
 mod history;
 mod notes;
 mod projects;
@@ -23,8 +27,33 @@ use std::{
 
 thread_local! {
     // The single application window owns one navigation queue. Never hold the text here.
+    static HANDOFF_APP: RefCell<Option<String>> = const { RefCell::new(None) };
+    static LIVE_REQUEST: RefCell<Option<String>> = const { RefCell::new(None) };
     static REQUEST: RefCell<Option<(String,bool)>> = const { RefCell::new(None) };
     static STYLES: std::cell::OnceCell<gtk::CssProvider> = const { std::cell::OnceCell::new() };
+}
+
+pub(crate) fn open_live_recovery(app: &App) {
+    if app.locked() || app.private() || app.busy() || app.0.terminating.get() {
+        return;
+    }
+    app.sync_live_recovery();
+    let Some(id) = app.0.audio.live_recovery.borrow().clone() else {
+        app.notice(tr!("Die vorübergehende Aufnahme ist nicht mehr verfügbar."));
+        return;
+    };
+    LIVE_REQUEST.with(|request| request.replace(Some(id)));
+    app.go(crate::Page::History);
+    LIVE_REQUEST.with(|request| request.take());
+}
+
+pub(crate) fn open_handoffs(app: &App, target: &str) {
+    if app.locked() || app.private() {
+        return;
+    }
+    HANDOFF_APP.with(|request| request.replace(Some(target.to_owned())));
+    app.go(crate::Page::History);
+    HANDOFF_APP.with(|request| request.take());
 }
 
 pub fn open_note(id: &str) {
@@ -39,6 +68,7 @@ pub fn new_note() {
 }
 
 pub fn reset_session() {
+    dictionary::reset();
     REQUEST.with(|queue| queue.take());
 }
 
@@ -52,14 +82,14 @@ fn note_id(note: &Value) -> Result<String, String> {
         .as_str()
         .filter(|s| !s.is_empty())
         .map(str::to_owned)
-        .ok_or_else(|| "Die Notiz konnte nicht geöffnet werden.".into())
+        .ok_or_else(|| tr!("Die Notiz konnte nicht geöffnet werden.").into())
 }
 
 fn field<'a>(item: &'a Value, key: &str) -> &'a str {
     item[key].as_str().unwrap_or_default()
 }
 
-fn date(unix: &Value) -> (String, String) {
+pub(super) fn date(unix: &Value) -> (String, String) {
     let Ok(at) = glib::DateTime::from_unix_local(unix.as_i64().unwrap_or_default()) else {
         return (String::new(), String::new());
     };
@@ -68,15 +98,15 @@ fn date(unix: &Value) -> (String, String) {
             .map(|s| s.to_string())
             .unwrap_or_default()
     };
-    let mut day = render(&at, "%d.%m.%Y");
+    let mut day = render(&at, crate::i18n::date_pattern());
     if let Ok(now) = glib::DateTime::now_local() {
-        if render(&now, "%d.%m.%Y") == day {
-            day = "Heute".into();
+        if render(&now, crate::i18n::date_pattern()) == day {
+            day = tr!("Heute").into();
         } else if now
             .add_days(-1)
-            .is_ok_and(|d| render(&d, "%d.%m.%Y") == day)
+            .is_ok_and(|d| render(&d, crate::i18n::date_pattern()) == day)
         {
-            day = "Gestern".into();
+            day = tr!("Gestern").into();
         }
     }
     (day, render(&at, "%H:%M"))
@@ -98,14 +128,27 @@ fn month_name(id: &str, abbreviated: bool) -> String {
         "Dezember",
     ];
     if id == "favorites" {
-        return "Favoriten".into();
+        return tr!("Favoriten").into();
     }
     if let Some((year, month)) = id.split_once('-')
         && let Ok(n @ 1..=12) = month.parse::<usize>()
     {
-        let name = MONTHS[n - 1];
+        let name = crate::i18n::text(MONTHS[n - 1]);
+        if matches!(crate::i18n::code(), "zh-Hans" | "ja") {
+            return format!("{year}年{name}");
+        }
         if abbreviated {
-            return format!("{} {year}", name.chars().take(3).collect::<String>());
+            let short = if crate::i18n::code() == "fr" {
+                // "Jui" is ambiguous between juin and juillet.
+                [
+                    "Janv.", "Févr.", "Mars", "Avr.", "Mai", "Juin", "Juil.", "Août", "Sept.",
+                    "Oct.", "Nov.", "Déc.",
+                ][n - 1]
+                    .to_owned()
+            } else {
+                name.chars().take(3).collect::<String>()
+            };
+            return format!("{short} {year}");
         }
         return format!("{name} {year}");
     }
@@ -118,12 +161,12 @@ fn order_button(oldest: &Cell<bool>, action: impl Fn(bool) + 'static) -> gtk::Bu
         let (icon, text) = if ascending {
             (
                 "view-sort-ascending-symbolic",
-                "Älteste zuerst · Neueste zuerst anzeigen",
+                tr!("Älteste zuerst · Neueste zuerst anzeigen"),
             )
         } else {
             (
                 "view-sort-descending-symbolic",
-                "Neueste zuerst · Älteste zuerst anzeigen",
+                tr!("Neueste zuerst · Älteste zuerst anzeigen"),
             )
         };
         b.set_icon_name(icon);
@@ -140,7 +183,7 @@ fn order_button(oldest: &Cell<bool>, action: impl Fn(bool) + 'static) -> gtk::Bu
     button
 }
 
-fn styles() {
+pub(super) fn styles() {
     STYLES.with(|style| {
         style.get_or_init(|| {
             let provider = gtk::CssProvider::new();
@@ -188,7 +231,11 @@ fn rule() -> gtk::Separator {
     gtk::Separator::new(gtk::Orientation::Horizontal)
 }
 
-fn sheet(parent: &impl IsA<gtk::Window>, caption: &str, width: i32) -> (gtk::Window, gtk::Box) {
+pub(super) fn sheet(
+    parent: &impl IsA<gtk::Window>,
+    caption: &str,
+    width: i32,
+) -> (gtk::Window, gtk::Box) {
     let window = gtk::Window::builder()
         .title(caption)
         .modal(true)

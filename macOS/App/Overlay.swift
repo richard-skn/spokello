@@ -15,9 +15,14 @@ enum OverlayDestination {
     case frontmost(icon: NSImage, name: String)
     case note, undetermined, probe
 
-    // AX measures down from the top of the primary screen, AppKit up from its bottom.
     func preferredDisplay(in screens: [CGRect]) -> Int? {
-        guard case .application(_, _, let window?) = self, let primary = screens.first else { return nil }
+        guard case .application(_, _, let window?) = self else { return nil }
+        return Self.preferredDisplay(for: window, in: screens)
+    }
+
+    // AX measures down from the top of the primary screen, AppKit up from its bottom.
+    static func preferredDisplay(for window: CGRect, in screens: [CGRect]) -> Int? {
+        guard let primary = screens.first else { return nil }
         var frame = window
         frame.origin.y = primary.maxY - window.maxY
         var largest: CGFloat = 0
@@ -46,11 +51,11 @@ enum OverlayDestination {
             }
         }
         switch self {
-        case .application(let icon, let name, _): return (icon, "Ziel \(name)")
-        case .frontmost(let icon, let name): return (icon, "\(name), Zielfeld offen")
-        case .note: return (symbol("note.text"), "Ziel Notiz")
-        case .undetermined: return (symbol("questionmark.circle.fill"), "Ziel offen")
-        case .probe: return (NSApp.applicationIconImage, "Probediktat in Whisperless")
+        case .application(let icon, let name, _): return (icon, tr("Ziel {0}", name))
+        case .frontmost(let icon, let name): return (icon, tr("{0}, Zielfeld offen", name))
+        case .note: return (symbol("note.text"), tr("Ziel Notiz"))
+        case .undetermined: return (symbol("questionmark.circle.fill"), tr("Ziel offen"))
+        case .probe: return (NSApp.applicationIconImage, tr("Probediktat in Spokello"))
         }
     }
 }
@@ -59,26 +64,31 @@ final class VoiceBars: NSView {
     static let size = NSSize(width: 164, height: 58)
     private var meter: CGFloat = 0
     private var phase: CGFloat = 0
+    private var processingTime: TimeInterval = 0
     private var working = false
     private var icon: NSImage?
     private var pulse: Timer?
     override var isOpaque: Bool { false }
 
     private func begin(_ destination: OverlayDestination, working: Bool, preview: Bool) {
+        let continueFromVoice = working && !self.working && icon != nil
         stop()
         self.working = working
-        phase = 0
-        meter = 0
+        processingTime = continueFromVoice ? 0 : 0.16
+        if !continueFromVoice {
+            phase = 0
+            meter = 0
+        }
         retarget(destination, preview: preview)
     }
 
     func retarget(_ destination: OverlayDestination, preview: Bool = false) {
         let target = destination.display
         icon = target.icon
-        let state = working ? "Verarbeitung" : "Aufnahme"
+        let state = working ? tr("Verarbeitung") : tr("Aufnahme")
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
-        setAccessibilityLabel((preview ? "Vorschau, " : "") + "\(state), \(target.label)")
+        setAccessibilityLabel((preview ? tr("Vorschau, ") : "") + "\(state), \(target.label)")
         needsDisplay = true
     }
 
@@ -96,23 +106,20 @@ final class VoiceBars: NSView {
 
     func process(destination: OverlayDestination = .undetermined, preview: Bool = false) {
         begin(destination, working: true, preview: preview)
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
-            phase = 1
-            return
-        }
-        let start = ProcessInfo.processInfo.systemUptime
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let start = ProcessInfo.processInfo.systemUptime - processingTime
         let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] timer in
-            guard let self else {
+            guard let self, self.pulse === timer else {
                 timer.invalidate()
                 return
             }
-            self.phase = min(1, (ProcessInfo.processInfo.systemUptime - start) / 0.8)
-            self.needsDisplay = true
-            if self.phase == 1 || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-                self.phase = 1
+            if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
                 timer.invalidate()
                 self.pulse = nil
             }
+            // Drive the crest by elapsed time so a busy frame never queues extra work.
+            self.processingTime = ProcessInfo.processInfo.systemUptime - start
+            self.needsDisplay = true
         }
         pulse = timer
         RunLoop.main.add(timer, forMode: .common)
@@ -122,6 +129,7 @@ final class VoiceBars: NSView {
         pulse?.invalidate()
         pulse = nil
         icon = nil
+        setAccessibilityValue(nil)
         setAccessibilityLabel(nil)
     }
     deinit { pulse?.invalidate() }
@@ -129,7 +137,6 @@ final class VoiceBars: NSView {
     override func draw(_ dirtyRect: NSRect) {
         let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let strong = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-        let progress = working && !reduced ? phase : 1
         let ink = NSColor.labelColor
         let rim = NSColor.windowBackgroundColor.withAlphaComponent(strong ? 1 : 0.90)
         let shadow = NSShadow()
@@ -138,24 +145,30 @@ final class VoiceBars: NSView {
         shadow.shadowOffset = .init(width: 0, height: -1)
         NSGraphicsContext.saveGraphicsState()
         shadow.set()
+        // Contract the final microphone frame into the moving dots. This
+        // transition never delays delivery, even for an immediate response.
+        let t: CGFloat = !working ? 0 : reduced ? 1 : min(1, processingTime / 0.16)
+        let mix = t * t * (3 - 2 * t)
+        let position = (processingTime / 1.3).truncatingRemainder(dividingBy: 1)
+        let silhouette = NSBezierPath()
         for i in 0..<13 {
             let offset = CGFloat(i - 6)
             let x = offset / 6
             let arch = pow(max(0, 1 - x * x * 0.93), 0.8)
             let motion =
-                reduced ? 0.87 : 0.86 + 0.10 * sin(phase - offset * 0.75) + 0.08 * sin(phase * 1.5 + offset * 1.4)
+                reduced || mix == 1 ? 0.87 : 0.86 + 0.10 * sin(phase - offset * 0.75) + 0.08 * sin(phase * 1.5 + offset * 1.4)
             let voice = reduced ? 0.42 : meter
-            let peak = progress < 1 ? exp(-pow((x - (progress * 2.9 - 1.24)) / 0.31, 2)) : 0
-            let h = working ? 3.8 + 8.5 * peak : 3.4 + 2.2 * arch + 36 * voice * motion * arch
-            let w = min(h, working ? 3.1 + 0.8 * peak : 3.2 + arch * 0.85 + voice * 1.25)
+            let peak = working && !reduced ? pow(0.5 + 0.5 * cos(.pi * (x - position * 2)), 5) : 0
+            let h = (1 - mix) * (3.4 + 2.2 * arch + 36 * voice * motion * arch) + mix * (3.8 + 8.5 * peak)
+            let w = min(h, (1 - mix) * (3.2 + arch * 0.85 + voice * 1.25) + mix * (3.1 + 0.8 * peak))
             let rect = NSRect(x: bounds.midX - 21 + 7.2 * offset - w / 2, y: bounds.midY - h / 2, width: w, height: h)
-            let bar = NSBezierPath(roundedRect: rect, xRadius: w / 2, yRadius: w / 2)
-            bar.lineWidth = strong ? 2.2 : 1.4
-            rim.setStroke()
-            bar.stroke()
-            ink.setFill()
-            bar.fill()
+            silhouette.appendRoundedRect(rect, xRadius: w / 2, yRadius: w / 2)
         }
+        silhouette.lineWidth = strong ? 2.2 : 1.4
+        rim.setStroke()
+        silhouette.stroke()
+        ink.setFill()
+        silhouette.fill()
         icon?.draw(in: NSRect(x: bounds.midX + 35, y: bounds.midY - 16, width: 32, height: 32))
         NSGraphicsContext.restoreGraphicsState()
     }
@@ -169,6 +182,10 @@ final class OverlayController {
     private let bars = VoiceBars(frame: NSRect(origin: .zero, size: VoiceBars.size))
     private var dismissal: DispatchWorkItem?
     private var demo: Task<Void, Never>?
+    private var windowTask: Task<Void, Never>?
+    private weak var followedWindow: MacTextTarget?
+    private var targetScreenFrame: CGRect?
+    private var screenObserver: NSObjectProtocol?
     private var promptID: UUID?
     private var meetingID: UUID?
     var onAction: (UUID, DraftAction) -> Void = { _, _ in }
@@ -185,6 +202,83 @@ final class OverlayController {
         panel.animationBehavior = .none
     }
 
+    deinit {
+        windowTask?.cancel()
+        if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
+    }
+
+    private func observeScreens() {
+        guard screenObserver == nil else { return }
+        screenObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.screensChanged() }
+        }
+    }
+
+    private func screensChanged() {
+        guard enabled, screenObserver != nil else { return }
+        // Screen objects and the usable area can change even when the display count stays the same.
+        let screens = NSScreen.screens
+        let previous = targetScreenFrame ?? panel.screen?.frame
+        let screen =
+            screens.first { $0.frame == previous } ?? screens.first { $0.frame.contains(NSEvent.mouseLocation) }
+            ?? screens.first
+        targetScreenFrame = followedWindow == nil ? nil : screen?.frame
+        restartWindowTask()
+        if panel.contentView === bars, let screen { position(VoiceBars.size, on: screen) }
+    }
+
+    private func stopFollowing() {
+        followWindow(nil)
+        if let screenObserver {
+            NotificationCenter.default.removeObserver(screenObserver)
+            self.screenObserver = nil
+        }
+    }
+
+    // Keep following the same window during processing, without reopening focus or reading its text.
+    func followWindow(_ target: MacTextTarget?) {
+        targetScreenFrame = nil
+        followedWindow = enabled ? target : nil
+        if followedWindow != nil { observeScreens() }
+        restartWindowTask()
+    }
+
+    private func restartWindowTask() {
+        windowTask?.cancel()
+        windowTask = nil
+        guard let target = followedWindow, NSScreen.screens.count > 1 else { return }
+        windowTask = Task.detached(priority: .utility) { [weak self, weak target] in
+            while !Task.isCancelled, target != nil {
+                let bounds = target?.windowBounds
+                guard await self?.positionBars(for: bounds) == true else { return }
+                try? await Task.sleep(for: .milliseconds(330))
+            }
+        }
+    }
+
+    private func positionBars(for bounds: CGRect?) -> Bool {
+        guard !Task.isCancelled, enabled else { return false }
+        let screens = NSScreen.screens
+        if screens.count < 2 {
+            targetScreenFrame = screens.first?.frame
+        } else if let bounds, let index = OverlayDestination.preferredDisplay(for: bounds, in: screens.map(\.frame)) {
+            targetScreenFrame = screens[index].frame
+        }
+        if panel.contentView === bars, let targetScreen = screens.first(where: { $0.frame == targetScreenFrame }) {
+            position(VoiceBars.size, on: targetScreen)
+        }
+        return screens.count > 1
+    }
+
+    private func position(_ size: NSSize, on screen: NSScreen, y: CGFloat = 24) {
+        let visible = screen.visibleFrame
+        let frame = NSRect(
+            x: round(visible.midX - size.width / 2), y: visible.minY + y, width: size.width, height: size.height)
+        if panel.frame != frame { panel.setFrame(frame, display: true) }
+    }
+
     private func show(
         _ view: NSView, size: NSSize, interactive: Bool, y: CGFloat = 24,
         destination: OverlayDestination = .undetermined
@@ -194,18 +288,27 @@ final class OverlayController {
         dismissal?.cancel()
         demo?.cancel()
         demo = nil
+        if view === bars {
+            observeScreens()
+        } else {
+            stopFollowing()
+            bars.stop()
+        }
         if panel.contentView !== view { panel.contentView = view }
         panel.hasShadow = interactive
         panel.ignoresMouseEvents = !interactive
         let screens = NSScreen.screens
         let preferred = destination.preferredDisplay(in: screens.map(\.frame))
+        let local: NSScreen?
+        switch destination {
+        case .note, .probe: local = NSApp.keyWindow?.screen ?? NSApp.mainWindow?.screen
+        default: local = nil
+        }
         let screen =
-            preferred.map { screens[$0] } ?? screens.first { $0.frame.contains(NSEvent.mouseLocation) }
-            ?? NSScreen.main
-        guard let visible = screen?.visibleFrame else { return }
-        let frame = NSRect(
-            x: round(visible.midX - size.width / 2), y: visible.minY + y, width: size.width, height: size.height)
-        panel.setFrame(frame, display: true)
+            screens.first { $0.frame == targetScreenFrame } ?? local ?? preferred.map { screens[$0] }
+            ?? screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+        guard let screen else { return }
+        position(size, on: screen, y: y)
         panel.orderFrontRegardless()
     }
 
@@ -223,9 +326,16 @@ final class OverlayController {
     func process(destination: OverlayDestination = .undetermined) {
         guard enabled else { return }
         bars.process(destination: destination)
-        show(bars, size: VoiceBars.size, interactive: false, destination: destination)
+        if panel.contentView !== bars || !panel.isVisible {
+            show(bars, size: VoiceBars.size, interactive: false, destination: destination)
+        }
+    }
+    func finishProcessing() {
+        // Delivery may already have presented a draft or an error in this panel.
+        if panel.contentView === bars && demo == nil { hide() }
     }
     func hide() {
+        stopFollowing()
         meetingID = nil
         promptID = nil
         dismissal?.cancel()
@@ -239,7 +349,7 @@ final class OverlayController {
     /// A short local demonstration. It does not instantiate a microphone or read input levels.
     func preview() {
         guard enabled else { return }
-        let target = OverlayDestination.application(icon: NSApp.applicationIconImage, name: "Whisperless")
+        let target = OverlayDestination.application(icon: NSApp.applicationIconImage, name: "Spokello")
         bars.listen(destination: target, preview: true)
         show(bars, size: VoiceBars.size, interactive: false)
         demo = Task { [weak self] in
@@ -262,12 +372,19 @@ final class OverlayController {
 
     func endPreview() { if demo != nil { hide() } }
 
+    func dismissDraftPrompt() {
+        // Expiry also invalidates a manual prompt during its read-back.
+        // An older draft must never hide another dictation's progress.
+        if promptID != nil { hide() }
+    }
+
     func dismissMeetingHint() {
         if meetingID != nil { hide() }
     }
 
-    func suggestMeeting(_ hint: MeetingHint, prepare: @escaping () -> Void) {
-        guard enabled, !panel.isVisible else { return }
+    @discardableResult
+    func suggestMeeting(_ hint: MeetingHint, prepare: @escaping () -> Void) -> Bool {
+        guard enabled, !panel.isVisible else { return false }
         let id = UUID()
         let view = MeetingHintPanel(hint: hint) { [weak self] open in
             guard let self, self.meetingID == id else { return }
@@ -284,6 +401,7 @@ final class OverlayController {
         }
         dismissal = hideLater
         DispatchQueue.main.asyncAfter(deadline: .now() + 22, execute: hideLater)
+        return panel.isVisible
     }
 
     func toast(_ text: String, error: Bool) {
@@ -329,18 +447,18 @@ struct MeetingHintPanel: View {
         HStack(alignment: .top, spacing: 14) {
             WhisperMark(size: 36, animated: false)
             VStack(alignment: .leading, spacing: 8) {
-                Text("Meeting vorbereiten?").font(.system(size: 16, weight: .semibold))
+                Text(tr("Meeting vorbereiten?")).font(.system(size: 16, weight: .semibold))
                 Text(
                     hint.isBrowser
-                        ? "\(hint.app) verwendet das Mikrofon. Das könnte ein Anruf sein."
-                        : "\(hint.app) verwendet gerade das Mikrofon."
+                        ? tr("{0} verwendet das Mikrofon. Das könnte ein Anruf sein.", hint.app)
+                        : tr("{0} verwendet gerade das Mikrofon.", hint.app)
                 )
                 .fixedSize(horizontal: false, vertical: true)
-                Text("Whisperless nimmt noch nichts auf.").font(.callout).foregroundStyle(Color.supportingText)
+                Text(tr("Spokello nimmt noch nichts auf.")).font(.callout).foregroundStyle(Color.supportingText)
                 HStack {
-                    Button("Jetzt nicht") { action(false) }.buttonStyle(SecondaryButton())
+                    Button(tr("Jetzt nicht")) { action(false) }.buttonStyle(SecondaryButton())
                     Spacer()
-                    Button("Meeting öffnen") { action(true) }.buttonStyle(PrimaryButton())
+                    Button(tr("Meeting öffnen")) { action(true) }.buttonStyle(PrimaryButton())
                 }.padding(.top, 7)
             }
         }
@@ -375,10 +493,10 @@ struct PromptPanel: View {
         VStack(alignment: .leading, spacing: 11) {
             HStack {
                 Image(systemName: "waveform").foregroundStyle(Color.whisper)
-                Text("Whisperless").font(.system(size: 12, weight: .semibold))
+                Text("Spokello").font(.system(size: 12, weight: .semibold))
                 Spacer()
                 HStack(spacing: 4) {
-                    Text("In der Menüleiste noch")
+                    Text(tr("In der Menüleiste noch"))
                     Text(expires, style: .timer).monospacedDigit()
                 }
                 .font(.caption).foregroundStyle(Color.supportingText)
@@ -388,24 +506,25 @@ struct PromptPanel: View {
                 } label: {
                     Image(systemName: "minus").frame(width: 22, height: 20).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).help("In die Menüleiste legen").accessibilityLabel("In die Menüleiste legen")
+                .buttonStyle(.plain).help(tr("In die Menüleiste legen")).accessibilityLabel(
+                    tr("In die Menüleiste legen"))
             }
             Text(title).font(.system(size: 17, weight: .semibold))
                 .lineLimit(2).truncationMode(.middle)
             Text(instructions)
                 .foregroundStyle(Color.supportingText).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 9) {
-                Button("Verwerfen") { action(.discard) }.buttonStyle(.plain).foregroundStyle(Color.supportingText)
+                Button(tr("Verwerfen")) { action(.discard) }.buttonStyle(.plain).foregroundStyle(Color.supportingText)
                 Spacer(minLength: 0)
                 if sample {
-                    Button("Testtext einfügen") { action(.insert) }.buttonStyle(PrimaryButton()).disabled(
+                    Button(tr("Testtext einfügen")) { action(.insert) }.buttonStyle(PrimaryButton()).disabled(
                         app == nil)
                 } else if needsReview {
-                    Button("Text prüfen") { action(.review) }.buttonStyle(PrimaryButton())
+                    Button(tr("Text prüfen")) { action(.review) }.buttonStyle(PrimaryButton())
                 } else {
-                    Button("Kopieren") { action(.copy) }
-                    if allowsNote { Button("Als Notiz") { action(.saveNote) } }
-                    Button("Hier einfügen") { action(.insert) }.buttonStyle(PrimaryButton()).disabled(app == nil)
+                    Button(tr("Kopieren")) { action(.copy) }
+                    if allowsNote { Button(tr("Als Notiz")) { action(.saveNote) } }
+                    Button(tr("Hier einfügen")) { action(.insert) }.buttonStyle(PrimaryButton()).disabled(app == nil)
                 }
             }.controlSize(.regular).padding(.top, 3)
         }
@@ -415,22 +534,22 @@ struct PromptPanel: View {
     }
 
     private var title: String {
-        if sample { return "Einfügen testen" }
-        if needsReview { return "Prüfe dein Diktat" }
-        if let app { return "In \(app) einfügen?" }
-        return "Wo möchtest du das Diktat einfügen?"
+        if sample { return tr("Einfügen testen") }
+        if needsReview { return tr("Prüfe dein Diktat") }
+        if let app { return tr("In {0} einfügen?", app) }
+        return tr("Wo möchtest du das Diktat einfügen?")
     }
 
     private var instructions: String {
         if !hint.isEmpty { return hint }
         if sample {
             return app.map {
-                "„Whisperless-Test“ in das leere Feld in \($0) einfügen? Die Nachricht bleibt ungesendet."
+                tr("„Spokello-Test“ in das leere Feld in {0} einfügen? Die Nachricht bleibt ungesendet.", $0)
             }
-                ?? "Klicke in ein leeres Textfeld, zum Beispiel in ChatGPT. Bestätige den Test anschließend hier."
+                ?? tr("Klicke in ein leeres Textfeld, zum Beispiel in ChatGPT. Bestätige den Test anschließend hier.")
         }
         return app == nil
-            ? "Klicke in das gewünschte Textfeld und bestätige hier."
-            : "Der Text wird an der ausgewählten Stelle eingefügt und bleibt als Entwurf stehen."
+            ? tr("Klicke in das gewünschte Textfeld und bestätige hier.")
+            : tr("Der Text wird an der ausgewählten Stelle eingefügt und bleibt als Entwurf stehen.")
     }
 }

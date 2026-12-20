@@ -1,16 +1,16 @@
-# Build and run Whisperless on Arch Linux
+# Build and run Spokello on Arch Linux
 
-[Documentation](../README.md) · [Getting started](../GETTING-STARTED.md) · [Inside Whisperless](../INSIDE.md) · [Project](../../README.md) · [Deutsch](../ARCH-LINUX.md)
+[Documentation](../README.md) · [Getting started](../GETTING-STARTED.md) · [Inside Spokello](../INSIDE.md) · [Project](../../README.md) · [Deutsch](../ARCH-LINUX.md)
 
-[Get Alpha 9 for Arch x86_64 and Omarchy](GITHUB-INSTALLATION.md#arch-linux-and-omarchy) · [Install, configure shortcuts and start at sign-in](ARCH-PAKET.md)
+[Get 0.1.0 for Arch x86_64 and Omarchy](GITHUB-INSTALLATION.md#arch-linux-and-omarchy) · [Install, configure shortcuts and start at sign-in](ARCH-PAKET.md)
 
 The [GTK desktop app](../../linux/src/main.rs) and the command line share a Rust core. If you just want to run the app, [verify the desktop package](ARCH-PAKET.md#install-the-desktop-package) and install it from your download directory.
 
 ```sh
-sudo pacman -U ./whisperless-0.1.0alpha.9-1-x86_64.pkg.tar.zst
+sudo pacman -U ./spokello-0.1.0-1-x86_64.pkg.tar.zst
 ```
 
-Open **Whisperless** from the application menu. Installation leaves the app and its user service stopped until you start them.
+Open **Spokello** from the application menu. Installation leaves the app and its user service stopped until you start them.
 
 From a trusted source checkout, `./scripts/install.sh` offers a second route. Run it as your regular user at the repository root. It asks Pacman for missing build tools, builds the GTK package under your account and lets you confirm the system-wide installation. Use `--cli` only for the standalone command line.
 
@@ -20,12 +20,12 @@ Use a current x86_64 Arch system with [Rust and Cargo](https://archlinux.org/pac
 
 ```sh
 python3 scripts/package-desktop-arch.py
-sudo pacman -U ./target/arch-desktop/whisperless-0.1.0alpha.9-1-x86_64.pkg.tar.zst
+sudo pacman -U ./target/arch-desktop/spokello-0.1.0-1-x86_64.pkg.tar.zst
 ```
 
 The [packager](../../scripts/package-desktop-arch.py) builds both programs in release mode for `x86_64-unknown-linux-gnu` with `--locked`. GTK uses [linux/Cargo.lock](../../linux/Cargo.lock) and the CLI uses the [workspace lockfile](../../Cargo.lock). [desktop-notices.py](../../scripts/desktop-notices.py) collects notices for both dependency trees from the local Cargo cache. Review [dependencies and licenses](ABHAENGIGKEITEN.md) separately.
 
-For local speech recognition, add `--local-whisper target/linux-whisper` with a [prepared CPU helper](LINUX.md#build-the-desktop-packages), or install a trusted system copy of `whisper-cli`. The published Alpha 9 desktop package includes the helper.
+For local speech recognition, add `--local-whisper target/linux-whisper` with a [prepared CPU helper](LINUX.md#build-the-desktop-packages), or install a trusted system copy of `whisper-cli`. The published 0.1.0 desktop package includes the helper.
 
 ### Package prebuilt binaries in CI
 
@@ -42,7 +42,7 @@ python3 scripts/package-desktop-arch.py \
     --out target/arch-desktop
 ```
 
-Keep the resulting `whisperless-0.1.0alpha.9-1-x86_64.pkg.tar.zst` and its `.sha256` file together. The packager inspects the ELF files without executing them. It checks architecture, version, dynamic loader, OpenSSL and GTK imports. The highest glibc symbol version imported by either binary sets the minimum glibc requirement. [PKGINFO.in](../../linux/packaging/arch/PKGINFO.in) lists the other dependencies.
+Keep the resulting `spokello-0.1.0-1-x86_64.pkg.tar.zst` and its `.sha256` file together. The packager inspects the ELF files without executing them. It checks architecture, version, dynamic loader, OpenSSL and GTK imports. The highest glibc symbol version imported by either binary sets the minimum glibc requirement. [PKGINFO.in](../../linux/packaging/arch/PKGINFO.in) lists the other dependencies.
 
 For repeatable builds use identical inputs and tool versions. `SOURCE_DATE_EPOCH` sets timestamps. The fallback is the current Git revision's timestamp, or Unix time zero without Git. The script writes [`.PKGINFO`](https://alpm.archlinux.page/specifications/PKGINFO.5.html) and `.MTREE` with SHA-256 digests, then checks the compressed package contents. It preserves existing files that differ. Choose a fresh `--out` directory for changed inputs. Packaging neither signs nor publishes the result.
 
@@ -56,7 +56,7 @@ For repeatable builds use identical inputs and tool versions. `SOURCE_DATE_EPOCH
 | `/usr/share/icons/hicolor/scalable/apps/app.whisperless.Desktop.svg` | Icon for the menu entry and GTK application ID. |
 | `/usr/lib/systemd/user/whisperless.service` | Optional background startup in the graphical user session. |
 | `/usr/share/doc/whisperless/` | Quick guide, build information and dependency notices. |
-| `/usr/share/licenses/whisperless/LICENSE` | Whisperless license. |
+| `/usr/share/licenses/whisperless/LICENSE` | Spokello license. |
 
 The [user service](../../linux/packaging/common/whisperless.service) runs `whisperless-gtk --background`. With [`Type=dbus`](https://man.archlinux.org/man/systemd.service.5.en), service state follows the bus name `app.whisperless.Desktop`. The [graphical session target](https://man.archlinux.org/man/systemd.special.7.en) controls ordering and shutdown. Manually launched instances stay independent. Before sending `--quit`, the unit confirms that the main process still owns the bus name. There is no D-Bus activation file or system-wide autostart entry. An inactive unit can coexist with a running app.
 
@@ -74,7 +74,7 @@ The following installation paths are for terminal use. If you already installed 
 
 [check-arch.sh](../../scripts/check-arch.sh) checks the system, architecture and required files. Omit `--build` to skip build tools. Exit codes are `0` for files present, `1` for missing files, `2` for an unsupported platform and `64` for incorrect usage. It installs nothing and does not inspect devices, windows, credentials or session services. Check library versions and running services separately.
 
-The following package versions describe the Alpha 9 environment. Except where a minimum is stated, they are reference versions. An [Arch base installation](https://archlinux.org/packages/core/any/base/) already includes glibc and [the GCC runtime](https://archlinux.org/packages/core/x86_64/gcc-libs/). Add only what is missing.
+The following package versions describe the 0.1.0 environment. Except where a minimum is stated, they are reference versions. An [Arch base installation](https://archlinux.org/packages/core/any/base/) already includes glibc and [the GCC runtime](https://archlinux.org/packages/core/x86_64/gcc-libs/). Add only what is missing.
 
 | Task | Packages and session requirements |
 | --- | --- |
@@ -142,7 +142,7 @@ Run [package-arch.py](../../scripts/package-arch.py) from a clean checkout with 
 
 This builds offline for `x86_64-unknown-linux-gnu`. On a different host OS, supply a cross-linker, the Rust target libraries and OpenSSL 4 headers and libraries. The script does not set up the toolchain.
 
-The result is `dist/Whisperless-0.1.0-alpha.9-Arch-x86_64.tar.gz` and a checksum. The archive contains the program, its digest, build information, the [quick guide](ARCH-PAKET.md), two installation scripts and [license notices](ABHAENGIGKEITEN.md). Preserve any different archive with the same name before rebuilding.
+The result is `dist/Spokello-0.1.0-Arch-x86_64.tar.gz` and a checksum. The archive contains the program, its digest, build information, the [quick guide](ARCH-PAKET.md), two installation scripts and [license notices](ABHAENGIGKEITEN.md). Preserve any different archive with the same name before rebuilding.
 
 Verify the complete archive independently before running anything inside. In the extracted directory, `./scripts/check-arch.sh --prebuilt` checks the Linux loader and OpenSSL 4 files. `./scripts/install.sh --prebuilt` checks the copied binary's SHA-256 and ELF header without executing it.
 
@@ -155,56 +155,56 @@ Verify the complete archive independently before running anything inside. In the
 Use a [foreground terminal](../../crates/arch-cli/src/terminal.rs) without redirection and speak at your normal volume.
 
 ```sh
-whisperless mic test
+spokello mic test
 ```
 
-The default is your session's input source. For another microphone, use [`wpctl status --name`](https://man.archlinux.org/man/extra/wireplumber/wpctl.1.en) and look under **Audio → Sources**. Avoid desktop monitors. Pass the leading ID to `wpctl inspect ID`, then use `node.name` or `object.serial` in `whisperless mic test --input NODE`.
+The default is your session's input source. For another microphone, use [`wpctl status --name`](https://man.archlinux.org/man/extra/wireplumber/wpctl.1.en) and look under **Audio → Sources**. Avoid desktop monitors. Pass the leading ID to `wpctl inspect ID`, then use `node.name` or `object.serial` in `spokello mic test --input NODE`.
 
 The [input parser](../../crates/arch-cli/src/main.rs) accepts up to 255 ASCII letters, digits, periods, underscores, colons and hyphens. It rejects a leading hyphen and the value `0`. Repeat `--input NODE` on every `dictate`, `press` and `toggle` invocation.
 
-With a pinned device, Whisperless asks [PipeWire](https://man.archlinux.org/man/extra/pipewire-audio/pw-cat.1.en) for that source and sets `node.dont-fallback`, `node.dont-reconnect` and `node.dont-move` to `true` and `node.follow-default-target` to `false`. A session manager's [linking policy](https://pipewire.pages.freedesktop.org/wireplumber/policies/linking.html) determines whether it honors these requests. Try a deliberately nonexistent source with the local level meter first. It should show no signal.
+With a pinned device, Spokello asks [PipeWire](https://man.archlinux.org/man/extra/pipewire-audio/pw-cat.1.en) for that source and sets `node.dont-fallback`, `node.dont-reconnect` and `node.dont-move` to `true` and `node.follow-default-target` to `false`. A session manager's [linking policy](https://pipewire.pages.freedesktop.org/wireplumber/policies/linking.html) determines whether it honors these requests. Try a deliberately nonexistent source with the local level meter first. It should show no signal.
 
 The [level meter](../../crates/arch-cli/src/record.rs) requires PipeWire and a private `XDG_RUNTIME_DIR`. It uses no keyring, cloud, library or clipboard. `pw-record` supplies 24 kHz, 16-bit mono samples. The CLI detects supported options. [Older versions](https://github.com/PipeWire/pipewire/blob/0.3.65/src/tools/pw-cat.c#L1792-L1794) return raw data for `-`. On [newer versions](https://github.com/PipeWire/pipewire/blob/1.6.12/src/tools/pw-cat.c#L2432-L2435) it requests `--raw` explicitly.
 
-Measurement ends after five seconds or 120,000 samples, whichever comes first. Cancel with Ctrl+C or `whisperless cancel` in a second terminal. **Mikrofontest abgebrochen.** confirms cancellation, even before the first reading. Each bar covers 100 ms. **Spitze** is the highest peak so far as a percentage. Very low or clipped input produces a warning. Digital silence, under 100 ms of usable data or an interrupted stream produces an error and exit status `1`. A moving bar can also reflect background noise.
+Measurement ends after five seconds or 120,000 samples, whichever comes first. Cancel with Ctrl+C or `spokello cancel` in a second terminal. **Mikrofontest abgebrochen.** confirms cancellation, even before the first reading. Each bar covers 100 ms. **Spitze** is the highest peak so far as a percentage. Very low or clipped input produces a warning. Digital silence, under 100 ms of usable data or an interrupted stream produces an error and exit status `1`. A moving bar can also reflect background noise.
 
 ### Use a local model
 
 [Local recognition](LOKAL.md) needs `whisper-cli` in `/usr/lib/whisperless/`, `/usr/bin/` or `/usr/local/bin/`. Both this helper and `secret-tool` are optional in the standalone file check because they serve different modes. Local dictation needs no Secret Service.
 
 ```sh
-whisperless models
-whisperless models download local/tiny
-whisperless dictate --copy --model local/tiny --languages en
+spokello models
+spokello models download local/tiny
+spokello dictate --copy --model local/tiny --languages en
 ```
 
-The first command lists the helper and all five models. Tiny downloads about 32 MB from Hugging Face. Whisperless checks the size and SHA-256 digest. After download the model works offline. **Specify the local model for every dictation and every shortcut that starts one.** It is incompatible with `--live` and `--text-model`. Errors never trigger cloud fallback. Remove just Tiny with `whisperless models remove local/tiny`.
+The first command lists the helper and all five models. Tiny downloads about 32 MB from Hugging Face. Spokello checks the size and SHA-256 digest. After download the model works offline. **Specify the local model for every dictation and every shortcut that starts one.** It is incompatible with `--live` and `--text-model`. Errors never trigger cloud fallback. Remove just Tiny with `spokello models remove local/tiny`.
 
 ### Manage provider keys
 
-The [provider guide](ANBIETER.md) covers OpenAI, Groq, Mistral, Deepgram, ElevenLabs and xAI. All models from one provider share one key. `key` and `status` default to OpenAI. For a different provider use a complete model ID from `whisperless --help`.
+The [provider guide](ANBIETER.md) covers OpenAI, Groq, Mistral, Deepgram, ElevenLabs and xAI. All models from one provider share one key. `key` and `status` default to OpenAI. For a different provider use a complete model ID from `spokello --help`.
 
 ```sh
-whisperless key set deepgram/nova-3
-whisperless status --model deepgram/nova-3
-whisperless key test deepgram/nova-3
+spokello key set deepgram/nova-3
+spokello status --model deepgram/nova-3
+spokello key test deepgram/nova-3
 ```
 
-Enter the key only at the [hidden prompt](../../crates/arch-cli/src/terminal.rs). Press Enter to confirm or Esc to cancel. After a successful read request, Whisperless [saves or replaces](../../crates/core/src/vault.rs) that provider's entry. A rejected request preserves the existing key. `status` checks local availability. `key test` repeats the read request without sending audio or dictated text. Model selection applies to one command.
+Enter the key only at the [hidden prompt](../../crates/arch-cli/src/terminal.rs). Press Enter to confirm or Esc to cancel. After a successful read request, Spokello [saves or replaces](../../crates/core/src/vault.rs) that provider's entry. A rejected request preserves the existing key. `status` checks local availability. `key test` repeats the read request without sending audio or dictated text. Model selection applies to one command.
 
 ElevenLabs can return the model list even with an invalid key. Only a billable dictation confirms Scribe access. Deepgram and xAI expose key status. For OpenAI, Groq and Mistral the app checks whether it can access the chosen model.
 
-`whisperless key remove` deletes the local OpenAI entry. For another provider, use a command such as `whisperless key remove --model deepgram/nova-3`. This affects all its models. Revoke the key with the provider separately if needed. Key commands bypass the dictation database, need a private `XDG_RUNTIME_DIR` and run one at a time outside active recording or output.
+`spokello key remove` deletes the local OpenAI entry. For another provider, use a command such as `spokello key remove --model deepgram/nova-3`. This affects all its models. Revoke the key with the provider separately if needed. Key commands bypass the dictation database, need a private `XDG_RUNTIME_DIR` and run one at a time outside active recording or output.
 
 ## Dictate and control recording
 
-Cloud dictation sends audio to the selected provider and may cost money. The defaults are OpenAI and `standard` mode. After configuring the OpenAI key with `whisperless key set`, run the following.
+Cloud dictation sends audio to the selected provider and may cost money. The defaults are OpenAI and `standard` mode. After configuring the OpenAI key with `spokello key set`, run the following.
 
 ```sh
-whisperless dictate --copy
+spokello dictate --copy
 ```
 
-For Deepgram use `whisperless dictate --copy --model deepgram/nova-3`. Add `--input NODE` to pin the microphone. Wait for **Aufnahme läuft.**, speak and press Enter on an empty line to process the audio. Ctrl+C cancels.
+For Deepgram use `spokello dictate --copy --model deepgram/nova-3`. Add `--input NODE` to pin the microphone. Wait for **Aufnahme läuft.**, speak and press Enter on an empty line to process the audio. Ctrl+C cancels.
 
 `standard` structures the dictation and keeps the original with possible local formatting if editing is rejected. `raw` preserves the recognized wording. `corrected` requests corrections and `prompt` turns the dictation into an instruction. The latter two modes return the raw text on a warning. The CLI does not detect a destination app.
 
@@ -218,7 +218,7 @@ For Deepgram use `whisperless dictate --copy --model deepgram/nova-3`. Add `--in
 | `whisperless press raw --copy` and `whisperless release raw` | Start and finish a hold, copying the recognized wording. |
 | `whisperless toggle --copy` | Start with one invocation and finish with the next. |
 | `whisperless press prompt --note` and `whisperless release prompt` | Turn the dictation into an instruction and save it as a note. |
-| `whisperless cancel` | Cancel a dictation or microphone check. Data already transmitted cannot be recalled. |
+| `spokello cancel` | Cancel a dictation or microphone check. Data already transmitted cannot be recalled. |
 | `whisperless stats` | Show local counters and estimated time saved. |
 | `whisperless notes` | Confirm with `j` to show up to five notes on `/dev/tty`. Each new page requires confirmation. Consider who can see the terminal and its scrollback. |
 
@@ -226,14 +226,14 @@ Choose exactly one destination. `--note` saves a persistent note. For `--copy`, 
 
 ### Languages, models and private mode
 
-The [CLI](../../crates/arch-cli/src/main.rs) reads options at the start of `dictate`, `press` or `toggle` and keeps them until the end. `whisperless --help` lists the supported models and 21 language codes. Unknown models, duplicate options and empty language selections are rejected before opening the microphone.
+The [CLI](../../crates/arch-cli/src/main.rs) reads options at the start of `dictate`, `press` or `toggle` and keeps them until the end. `spokello --help` lists the supported models and 21 language codes. Unknown models, duplicate options and empty language selections are rejected before opening the microphone.
 
 - `--private` disables statistics for this dictation without changing saved settings. Cloud processing remains active if selected, and `--note` still saves a note.
 - `--languages de,en` is the default. Use lowercase codes once each without spaces. `--languages auto` omits the provider's language hint.
 - `--model` selects a [file model](ANBIETER.md) for processing after recording. The default is `gpt-transcribe`. `--live` excludes `--model` and streams audio to OpenAI's `gpt-live-transcribe`.
 - `--text-model` applies to `standard`, `corrected` and `prompt`. OpenAI defaults to `gpt-6-luna`. Alternatives are `gpt-6.2-sol` and `gpt-6.3-astra`. `raw` excludes this option.
 
-With other cloud providers, formatting stays local unless you explicitly add a text model. For example, `whisperless dictate --copy --model deepgram/nova-3 --text-model gpt-6-luna` also sends the transcript to OpenAI and requires a separate OpenAI key. [Recording](../../crates/arch-cli/src/record.rs) starts only if all necessary keys are available. Read [Speech processing](SPRACHE.md) and [OpenAI's data controls](https://developers.openai.com/api/docs/guides/your-data/) before choosing. The CLI reads no chat and never triggers Paste or Send.
+With other cloud providers, formatting stays local unless you explicitly add a text model. For example, `spokello dictate --copy --model deepgram/nova-3 --text-model gpt-6-luna` also sends the transcript to OpenAI and requires a separate OpenAI key. [Recording](../../crates/arch-cli/src/record.rs) starts only if all necessary keys are available. Read [Speech processing](SPRACHE.md) and [OpenAI's data controls](https://developers.openai.com/api/docs/guides/your-data/) before choosing. The CLI reads no chat and never triggers Paste or Send.
 
 ## Shortcuts on Omarchy and Hyprland
 
@@ -256,7 +256,7 @@ The desktop can launch `release` before `press`. The control channel waits about
 
 ### Screen locks and cancellation
 
-Before dictation or a microphone check, Whisperless queries [`loginctl show-session auto`](https://man.archlinux.org/man/core/systemd/loginctl.1.en). This checks the caller's session or, for a user service, the graphical session when appropriate. [`LockedHint`](https://www.freedesktop.org/software/systemd/man/latest/org.freedesktop.login1.html) depends on the desktop reporting locks to logind.
+Before dictation or a microphone check, Spokello queries [`loginctl show-session auto`](https://man.archlinux.org/man/core/systemd/loginctl.1.en). This checks the caller's session or, for a user service, the graphical session when appropriate. [`LockedHint`](https://www.freedesktop.org/software/systemd/man/latest/org.freedesktop.login1.html) depends on the desktop reporting locks to logind.
 
 When `HYPRLAND_INSTANCE_SIGNATURE` is set or `XDG_CURRENT_DESKTOP` or `XDG_SESSION_DESKTOP` identifies Hyprland, the CLI also requires a current instance identifier and `false` from [`hyprctl locked`](https://wiki.hypr.land/configuring/core/advanced-configuration/using-hyprctl/). Run the first command on your unlocked desktop and the second only on Hyprland.
 

@@ -1,0 +1,2 @@
+"NSMicrophoneUsageDescription" = "Spokello は、音量のテスト、音声入力、開始した会議の録音にマイクを使用します。音声認識はこの Mac 上で行うか、選択したプロバイダに依頼します。";
+"NSAudioCaptureUsageDescription" = "Spokello は、会議で共有するアプリを選択した場合に限り、そのアプリの音声も録音します。";

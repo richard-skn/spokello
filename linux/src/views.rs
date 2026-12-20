@@ -19,14 +19,14 @@ fn words(n: u64) -> String {
         .rev()
         .map(|s| std::str::from_utf8(s).unwrap_or_default())
         .collect::<Vec<_>>()
-        .join(".")
+        .join(i18n::thousands_separator())
 }
 fn chart(stats: &Value) -> gtk::Box {
     let chart = column(9);
     chart.set_hexpand(true);
-    let header = hint("Wörter der letzten 7 Tage");
+    let header = hint(tr!("Wörter der letzten 7 Tage"));
     chart.append(&header);
-    let bars = row(7);
+    let bars = row(3);
     bars.set_homogeneous(true);
     let Ok(now) = glib::DateTime::now_local() else {
         return chart;
@@ -35,7 +35,15 @@ fn chart(stats: &Value) -> gtk::Box {
         .filter_map(|n| {
             let d = now.add_days(n).ok()?;
             let date = d.format("%Y-%m-%d").ok()?;
-            let day = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"][(d.day_of_week() - 1) as usize];
+            let day = [
+                tr!("Mo"),
+                tr!("Di"),
+                tr!("Mi"),
+                tr!("Do"),
+                tr!("Fr"),
+                tr!("Sa"),
+                tr!("So"),
+            ][(d.day_of_week() - 1) as usize];
             let total = stats["daily"]
                 .as_array()
                 .into_iter()
@@ -63,12 +71,18 @@ fn chart(stats: &Value) -> gtk::Box {
         if i == 6 {
             bar.add_css_class("last")
         }
-        bar.set_height_request(5 + (82. * total as f64 / max as f64) as i32);
+        bar.set_height_request((60. * total as f64 / max as f64).max(5.) as i32);
+        bar.set_visible(total != 0);
         bar.set_valign(Align::End);
         bar.set_vexpand(true);
         let day = hint(name);
+        day.set_wrap(false);
         day.set_xalign(0.5);
-        let caption = format!("{name} · {} Wörter", words(total));
+        let caption = if total == 1 {
+            tr!("{0} · 1 Wort", name)
+        } else {
+            tr!("{0} · {1} Wörter", name, words(total))
+        };
         stack.set_tooltip_text(Some(&caption));
         bar.update_property(&[gtk::accessible::Property::Label(&caption)]);
         track.append(&bar);
@@ -76,11 +90,29 @@ fn chart(stats: &Value) -> gtk::Box {
         stack.append(&day);
         bars.append(&stack)
     }
-    bars.set_height_request(105);
+    bars.set_height_request(82);
     chart.append(&bars);
     chart
 }
-fn metrics(stats: &Value) -> gtk::Box {
+fn copy_from_overview(app: &App, id: Option<&str>) {
+    if app.locked() || app.private() || app.busy() {
+        return;
+    }
+    let result = match id {
+        Some(id) => app.call("dictationText", json!({"id":id})),
+        None => app.call("latestDictation", json!({})),
+    };
+    match result {
+        Ok(Value::String(text)) if !text.is_empty() => app.copy(&text),
+        Ok(_) => {
+            app.refresh();
+            app.notice(tr!("Kein Diktat zum Kopieren vorhanden."))
+        }
+        Err(error) => app.notice(&error),
+    }
+}
+
+fn metrics(app: &App, stats: &Value) -> gtk::Box {
     let card = panel();
     card.set_vexpand(false);
     let top = row(22);
@@ -93,9 +125,20 @@ fn metrics(stats: &Value) -> gtk::Box {
     let tiles = row(8);
     pad(&tiles, 20, 11);
     tiles.set_homogeneous(true);
-    let indices = ["Diktate", "Gesprochen", "Gespart · ca."].map(|t| {
+    let indices = [
+        ("audio-input-microphone-symbolic", tr!("Diktate")),
+        ("audio-volume-medium-symbolic", tr!("Gesprochen")),
+        ("document-open-recent-symbolic", tr!("Gespart · ca.")),
+    ]
+    .map(|(symbol, t)| {
         let group = column(5);
-        group.append(&hint(t));
+        let title = row(6);
+        let image = gtk::Image::from_icon_name(symbol);
+        image.add_css_class("muted");
+        image.set_pixel_size(14);
+        title.append(&image);
+        title.append(&hint(t));
+        group.append(&title);
         let v = label("0");
         v.add_css_class("figure");
         group.append(&v);
@@ -115,18 +158,126 @@ fn metrics(stats: &Value) -> gtk::Box {
         indices[2].set_text(&duration(n("savedSeconds")));
     };
     show(0);
-    let tabs = segmented("Zeitraum", &["Gesamt", "Heute"], 0, show);
+    let tabs = segmented(tr!("Zeitraum"), &[tr!("Gesamt"), tr!("Heute")], 0, show);
     tabs.set_halign(Align::Start);
-    figure.append(&tabs);
+    let actions = row(10);
+    pad(&actions, 20, 0);
+    actions.set_margin_top(14);
+    tabs.set_hexpand(true);
+    actions.append(&tabs);
+    if !app.private() {
+        if let Some(rows) = stats["assistants"]
+            .as_array()
+            .filter(|rows| !rows.is_empty())
+        {
+            let apps = gtk::MenuButton::builder().label(tr!("KI-Apps")).build();
+            let popover = gtk::Popover::new();
+            let list = column(10);
+            pad(&list, 12, 12);
+            list.append(&heading(tr!("Bestätigte Übergaben")));
+            for record in rows {
+                let line = row(14);
+                let target = record["app"].as_str().unwrap_or_default().to_owned();
+                let name = column(2);
+                name.set_hexpand(true);
+                name.append(&label(&target));
+                let count = record["dictations"].as_u64().unwrap_or_default();
+                name.append(&hint(&format!(
+                    "{count} {}",
+                    if count == 1 {
+                        tr!("Diktat")
+                    } else {
+                        tr!("Diktate")
+                    }
+                )));
+                line.append(&name);
+                let word_count = record["words"].as_u64().unwrap_or_default();
+                let word_text = if word_count == 1 {
+                    tr!("1 Wort").to_owned()
+                } else {
+                    tr!("{0} Wörter", words(word_count))
+                };
+                let saved = duration(record["savedSeconds"].as_u64().unwrap_or_default());
+                for value in [word_text, format!("≈ {saved}")] {
+                    let metric = label(&value);
+                    metric.set_wrap(false);
+                    line.append(&metric);
+                }
+                line.append(&gtk::Image::from_icon_name("go-next-symbolic"));
+                let model = app.clone();
+                let action = button(
+                    "",
+                    glib::clone!(
+                        #[weak]
+                        popover,
+                        move || {
+                            popover.popdown();
+                            library::open_handoffs(&model, &target);
+                        }
+                    ),
+                );
+                action.add_css_class("flat");
+                action.set_child(Some(&line));
+                action.set_tooltip_text(Some(tr!("Zum Verlauf")));
+                list.append(&action);
+            }
+            let detail = hint(tr!(
+                "Diktate im Verlauf. Geschätzte Tippzeit abzüglich Aufnahme, Wartezeit und freiwillig einbezogener Bearbeitungszeit."
+            ));
+            detail.set_max_width_chars(42);
+            list.append(&detail);
+            if let Some(ms) = stats["assistantEditMs"].as_u64().filter(|&ms| ms > 0) {
+                let time = if ms < 1000 {
+                    format!("{ms} ms")
+                } else {
+                    duration(ms / 1000)
+                };
+                let editing = label(&tr!("Einbezogene Bearbeitungszeit · {0}", time));
+                editing.set_max_width_chars(42);
+                list.append(&editing);
+            }
+            let model = app.clone();
+            let export = button(
+                tr!("Zahlen als JSON sichern …"),
+                glib::clone!(
+                    #[weak]
+                    popover,
+                    move || {
+                        popover.popdown();
+                        library::export_usage(&model)
+                    }
+                ),
+            );
+            export.set_tooltip_text(Some(tr!(
+                "Für Codex oder Claude über MCP. Enthält keine Texte."
+            )));
+            list.append(&export);
+            popover.set_child(Some(&list));
+            apps.set_popover(Some(&popover));
+            actions.append(&apps);
+        }
+        let model = app.clone();
+        let copy = button("", move || copy_from_overview(&model, None));
+        let content = row(7);
+        content.append(&gtk::Image::from_icon_name("edit-copy-symbolic"));
+        content.append(&label(tr!("Letztes Diktat kopieren")));
+        copy.set_child(Some(&content));
+        copy.set_sensitive(stats["hasLatest"] == true && !app.busy());
+        copy.update_property(&[gtk::accessible::Property::Label(tr!(
+            "Letztes Diktat kopieren"
+        ))]);
+        actions.append(&copy);
+    }
+    card.append(&actions);
     figure.append(&number);
-    figure.append(&heading("Wörter diktiert"));
+    figure.append(&heading(tr!("Wörter diktiert")));
     top.append(&figure);
     top.append(&chart(stats));
     card.append(&top);
     line(&card);
     card.append(&tiles);
-    tiles.set_tooltip_text(Some(&format!(
-        "Geschätzt bei {} getippten Wörtern pro Minute.",
+    tiles.set_tooltip_text(Some(&tr!(
+        "Tippdauer bei {0} Wörtern pro Minute abzüglich der Diktierzeit. Wartezeit und Korrekturen sind nicht enthalten.",
         stats["typingWpm"].as_u64().unwrap_or(45)
     )));
     card
@@ -213,7 +364,7 @@ fn section(name: &str, action: &str, go: impl Fn() + 'static) -> gtk::Box {
 
 fn local_issue(catalog: &Value, id: &str) -> Option<&'static str> {
     if catalog["runtime"] == false {
-        return Some("Helfer fehlt");
+        return Some(tr!("Helfer fehlt"));
     }
     let row = catalog["models"]
         .as_array()
@@ -221,17 +372,17 @@ fn local_issue(catalog: &Value, id: &str) -> Option<&'static str> {
         .flatten()
         .find(|m| m["id"] == id);
     match row {
-        Some(m) if m["downloading"] == true => Some("Modell lädt"),
-        Some(m) if m["installed"] == false => Some("Modell fehlt"),
+        Some(m) if m["downloading"] == true => Some(tr!("Modell lädt")),
+        Some(m) if m["installed"] == false => Some(tr!("Modell fehlt")),
         Some(m) if m["sizeOK"] == true => None,
-        _ => Some("Modell prüfen"),
+        _ => Some(tr!("Modell prüfen")),
     }
 }
 
 impl App {
     fn dictation_action(&self, prefs: &Prefs) -> gtk::Button {
         let app = self.clone();
-        let action = button("Diktat starten", move || {
+        let action = button(tr!("Diktat starten"), move || {
             if app.0.local_issue.get().is_some() {
                 app.0.task.set(Task::Dictation);
                 app.go(Page::Account);
@@ -258,10 +409,10 @@ impl App {
                     }
                     let issue = match result {
                         Ok(catalog) => local_issue(&catalog, &model),
-                        Err(_) => Some("Modell prüfen"),
+                        Err(_) => Some(tr!("Modell prüfen")),
                     };
                     if let Some(message) = issue {
-                        button.set_label("Zum Modell");
+                        button.set_label(tr!("Zum Modell"));
                         button.set_tooltip_text(Some(&format!(
                             "{} · {message}",
                             preferences::model_title(&model)
@@ -281,9 +432,6 @@ impl App {
         if let Some(panel) = self.live_panel() {
             page.append(&panel)
         }
-        if let Some(draft) = self.draft_panel() {
-            page.append(&draft)
-        }
         let p = self.prefs();
         if !self.0.key_error.borrow().is_empty() {
             let card = panel();
@@ -291,47 +439,65 @@ impl App {
             item(
                 &card,
                 "dialog-warning-symbolic",
-                "Kürzel nicht aktiv",
-                "Prüfe die Freigabe deines Desktops.",
-                &button("Prüfen", move || app.go(Page::Shortcuts)),
+                tr!("Kürzel nicht aktiv"),
+                tr!("Prüfe die Freigabe deines Desktops."),
+                &button(tr!("Prüfen"), move || app.go(Page::Shortcuts)),
             );
             page.append(&card)
         }
         match self.call("stats", json!({})) {
-            Ok(stats) => page.append(&metrics(&stats)),
+            Ok(stats) => page.append(&metrics(self, &stats)),
             Err(e) => page.append(&label(&e)),
         }
         let app = self.clone();
         let group = column(6);
-        let header = section("Tastenkürzel", "Anpassen", move || app.go(Page::Shortcuts));
+        if let Some(draft) = self.draft_panel() {
+            page.append(&draft)
+        }
+        let header = section(tr!("Tastenkürzel"), tr!("Anpassen"), move || {
+            app.go(Page::Shortcuts)
+        });
         if !self.busy() {
             header.append(&self.dictation_action(&p));
         }
         group.append(&header);
         let shortcuts = panel();
+        let style = match p.style.as_str() {
+            "toggle" => tr!("Umschalten"),
+            "hybrid" => tr!("Kombiniert"),
+            _ => tr!("Halten"),
+        };
         for i in p.visible_keys() {
+            let binding = row(12);
+            let gesture = hint(style);
+            gesture.set_wrap(false);
+            binding.append(&gesture);
+            binding.append(&caps(&p.keys[i]));
             item(
                 &shortcuts,
                 "audio-input-microphone-symbolic",
-                MODES[i].1,
+                i18n::text(MODES[i].1),
                 "",
-                &caps(&p.keys[i]),
+                &binding,
             )
         }
         group.append(&shortcuts);
         page.append(&group);
         let app = self.clone();
         let group = column(6);
-        group.append(&section("Zuletzt diktiert", "Verlauf", move || {
-            app.go(Page::History)
-        }));
+        group.append(&section(
+            tr!("Zuletzt diktiert"),
+            tr!("Zum Verlauf"),
+            move || app.go(Page::History),
+        ));
         let latest = panel();
         if !self.private()
-            && let Ok(records) = self.call("history", json!({"limit":3,"favoritesFirst":false}))
+            && let Ok(records) = self.call("recentDictations", json!({}))
             && let Some(rows) = records.as_array()
         {
             for record in rows {
-                let Some(text) = record["text"].as_str().filter(|t| !t.is_empty()) else {
+                let (Some(id), Some(text)) = (record["id"].as_str(), record["text"].as_str())
+                else {
                     continue;
                 };
                 if latest.first_child().is_some() {
@@ -344,23 +510,27 @@ impl App {
                 preview.set_single_line_mode(true);
                 preview.set_hexpand(true);
                 r.append(&preview);
+                let (day, time) = library::date(&record["createdAt"]);
+                let stamp = hint(&format!("{day}, {time}"));
+                stamp.set_wrap(false);
+                r.append(&stamp);
                 let app = self.clone();
-                let text = text.to_string();
-                r.append(&icon_button(
-                    "edit-copy-symbolic",
-                    "Diktat kopieren",
-                    move || app.copy(&text),
-                ));
+                let id = id.to_owned();
+                let copy = icon_button("edit-copy-symbolic", tr!("Diktat kopieren"), move || {
+                    copy_from_overview(&app, Some(&id))
+                });
+                copy.set_sensitive(!self.busy());
+                r.append(&copy);
                 latest.append(&r)
             }
         }
         if latest.first_child().is_none() {
             let t = if self.private() {
-                "Privatmodus ist aktiv."
+                tr!("Privatmodus ist aktiv.")
             } else if self.settings()["historyDays"] == 0 {
-                "Dein Verlauf ist ausgeschaltet."
+                tr!("Dein Verlauf ist ausgeschaltet.")
             } else {
-                "Hier erscheinen deine nächsten Diktate."
+                tr!("Hier erscheinen deine nächsten Diktate.")
             };
             let app = self.clone();
             item(
@@ -368,14 +538,14 @@ impl App {
                 "document-open-recent-symbolic",
                 t,
                 "",
-                &button("Datenschutz", move || app.go(Page::Privacy)),
+                &button(tr!("Datenschutz"), move || app.go(Page::Privacy)),
             )
         }
         group.append(&latest);
         page.append(&group);
         pad(&page, 26, 15);
         page.set_vexpand(true);
-        page.update_property(&[gtk::accessible::Property::Label("Übersicht")]);
+        page.update_property(&[gtk::accessible::Property::Label(tr!("Übersicht"))]);
         let viewport = scroll(&page);
         fit_home(&page, &viewport, &shortcuts, &group, &latest);
         viewport
@@ -387,12 +557,15 @@ impl App {
         let header = row(8);
         pad(&header, 25, 10);
         header.append(&mark(28));
-        let brand = label("Whisperless");
+        let brand = label("Spokello");
         brand.add_css_class("wordmark");
         brand.set_hexpand(true);
         header.append(&brand);
+        if step == 0 {
+            header.append(&self.interface_language_picker());
+        }
         let app = self.clone();
-        let skip = button("Überspringen", move || app.complete_setup());
+        let skip = button(tr!("Überspringen"), move || app.complete_setup());
         skip.add_css_class("flat");
         header.append(&skip);
         canvas.append(&header);
@@ -402,11 +575,11 @@ impl App {
         inner.set_width_request(564);
         pad(&inner, 26, 29);
         let heading = centered(match step {
-            0 => "Sprich, was du schreiben willst.",
-            1 => "Welches Mikrofon nutzt du?",
-            2 => "Wie möchtest du diktieren?",
-            3 => "Sag einen Satz.",
-            _ => "Bereit für dein erstes Diktat.",
+            0 => tr!("Sprich, was du schreiben willst."),
+            1 => tr!("Welches Mikrofon nutzt du?"),
+            2 => tr!("Wie möchtest du diktieren?"),
+            3 => tr!("Sag einen Satz."),
+            _ => tr!("Bereit für dein erstes Diktat."),
         });
         heading.add_css_class("setup-title");
         inner.append(&heading);
@@ -419,8 +592,9 @@ impl App {
                 let key = caps(&p.keys[p.visible_keys()[0]]);
                 key.set_halign(Align::Center);
                 practice.append(&key);
-                let prompt =
-                    centered("Drücke das Kürzel zum Ausprobieren. Dein Mikrofon bleibt aus.");
+                let prompt = centered(tr!(
+                    "Drücke das Kürzel zum Ausprobieren. Dein Mikrofon bleibt aus."
+                ));
                 self.0.practice.replace(Some(prompt.clone()));
                 practice.append(&prompt);
                 let choices = self.style_picker();
@@ -443,9 +617,9 @@ impl App {
                 item(
                     &list,
                     "input-keyboard-symbolic",
-                    "Globale Kürzel",
-                    "Damit du auch in anderen Apps diktieren kannst.",
-                    &switch("Globale Kürzel", p.shortcuts, move |v| {
+                    tr!("Globale Kürzel"),
+                    tr!("Damit du auch in anderen Apps diktieren kannst."),
+                    &switch(tr!("Globale Kürzel"), p.shortcuts, move |v| {
                         app.save(|p| p.shortcuts = v);
                     }),
                 );
@@ -453,10 +627,10 @@ impl App {
                 item(
                     &list,
                     "document-open-recent-symbolic",
-                    "Diktate aufbewahren",
-                    "30 Tage auf diesem Gerät, ohne neue Audioaufnahmen.",
+                    tr!("Diktate aufbewahren"),
+                    tr!("30 Tage auf diesem Gerät, ohne neue Audioaufnahmen."),
                     &switch(
-                        "Diktate aufbewahren",
+                        tr!("Diktate aufbewahren"),
                         self.settings()["historyDays"] != 0,
                         move |v| app.set_retention(json!({"historyDays":if v{30}else{0}}), !v),
                     ),
@@ -470,14 +644,16 @@ impl App {
         pad(&next, 25, 28);
         if step > 0 {
             let app = self.clone();
-            next.append(&button("Zurück", move || app.go(Page::Setup(step - 1))))
+            next.append(&button(tr!("Zurück"), move || {
+                app.go(Page::Setup(step - 1))
+            }))
         }
         let app = self.clone();
         let start = primary(
             if step == 4 {
-                "Whisperless öffnen"
+                tr!("Spokello öffnen")
             } else {
-                "Weiter"
+                tr!("Weiter")
             },
             move || {
                 if step == 4 {
@@ -507,8 +683,8 @@ impl App {
         let p = self.prefs();
         let app = self.clone();
         segmented(
-            "Bedienung",
-            &["Halten", "Umschalten", "Kombiniert"],
+            tr!("Bedienung"),
+            &[tr!("Halten"), tr!("Umschalten"), tr!("Kombiniert")],
             styles.iter().position(|s| *s == p.style).unwrap_or(0),
             move |i| app.change_keys(|p| p.style = styles[i].into()),
         )
@@ -517,12 +693,12 @@ impl App {
         let page = column(15);
         let p = self.prefs();
         let toolbar = row(10);
-        let standard = heading("Standardbedienung");
+        let standard = heading(tr!("Standardbedienung"));
         standard.set_hexpand(true);
         toolbar.append(&standard);
-        toolbar.append(&label("Erweitert"));
+        toolbar.append(&label(tr!("Erweitert")));
         let app = self.clone();
-        toolbar.append(&switch("Erweitert", p.advanced, move |v| {
+        toolbar.append(&switch(tr!("Erweitert"), p.advanced, move |v| {
             app.change_keys(|p| p.advanced = v)
         }));
         toolbar.set_sensitive(!self.busy());
@@ -535,9 +711,9 @@ impl App {
         item(
             &card,
             "input-keyboard-symbolic",
-            "Globale Kürzel",
+            tr!("Globale Kürzel"),
             "",
-            &switch("Globale Kürzel", p.shortcuts, move |v| {
+            &switch(tr!("Globale Kürzel"), p.shortcuts, move |v| {
                 app.change_keys(|p| p.shortcuts = v)
             }),
         );
@@ -545,30 +721,30 @@ impl App {
         item(
             &card,
             "document-edit-symbolic",
-            "Schnelle Notiz",
+            tr!("Schnelle Notiz"),
             "",
-            &switch("Schnelle Notiz", p.note, move |v| {
+            &switch(tr!("Schnelle Notiz"), p.note, move |v| {
                 app.change_keys(|p| p.note = v)
             }),
         );
         card.set_sensitive(!self.busy());
         page.append(&card);
-        page.append(&heading("Belegung"));
+        page.append(&heading(tr!("Belegung")));
         let list = panel();
         for i in p.visible_keys() {
             let app = self.clone();
             let b = button("", move || {
                 app.0.bind_editor.set(Some(i));
-                app.notice("Drücke jetzt dein neues Kürzel. Esc bricht ab.")
+                app.notice(tr!("Drücke jetzt dein neues Kürzel. Esc bricht ab."))
             });
             b.set_child(Some(&caps(&p.keys[i])));
             b.add_css_class("flat");
-            b.set_tooltip_text(Some("Tastenkürzel ändern"));
-            b.update_property(&[gtk::accessible::Property::Label(&format!(
-                "{} ändern",
-                MODES[i].1
+            b.set_tooltip_text(Some(tr!("Tastenkürzel ändern")));
+            b.update_property(&[gtk::accessible::Property::Label(&tr!(
+                "{0} ändern",
+                i18n::text(MODES[i].1)
             ))]);
-            item(&list, "", MODES[i].1, "", &b)
+            item(&list, "", i18n::text(MODES[i].1), "", &b)
         }
         list.set_sensitive(!self.busy());
         page.append(&list);
@@ -584,19 +760,19 @@ impl App {
         let active = self.0.key_active.get();
         let checking = self.0.registering.get();
         let message = if checking {
-            "Einrichtung läuft …".into()
+            tr!("Einrichtung läuft …").into()
         } else if !p.shortcuts {
-            "Nur in Whisperless".into()
+            tr!("Nur in Spokello").into()
         } else if active {
-            "Globale Kürzel sind aktiv.".into()
+            tr!("Globale Kürzel sind aktiv.").into()
         } else {
-            self.0.key_error.borrow().clone()
+            i18n::error(self.0.key_error.borrow().clone())
         };
         let try_again = button(
             if p.shortcuts {
-                "Erneut verbinden"
+                tr!("Erneut verbinden")
             } else {
-                "Einrichten"
+                tr!("Einrichten")
             },
             move || {
                 if app.prefs().shortcuts {
@@ -615,7 +791,7 @@ impl App {
             } else if desktop::hyprland() {
                 "Hyprland · Lua"
             } else {
-                "Desktop-Portal"
+                tr!("Desktop-Portal")
             },
             &message,
             &try_again,

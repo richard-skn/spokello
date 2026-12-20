@@ -202,34 +202,64 @@ pub fn mark(size: i32) -> gtk::DrawingArea {
         .valign(Align::Center)
         .halign(Align::Center)
         .build();
-    mark.set_draw_func(|_, cr, w, h| {
-        cr.scale(w as f64 / 128., h as f64 / 128.);
-        let paint = gtk::cairo::LinearGradient::new(0., 0., 0., 128.);
-        paint.add_color_stop_rgb(0., 0.29, 0.29, 0.31);
-        paint.add_color_stop_rgb(1., 0.06, 0.06, 0.08);
-        let _ = cr.set_source(&paint);
-        for (i, (x, y)) in [(91., 37.), (91., 91.), (37., 91.), (37., 37.)]
-            .iter()
-            .enumerate()
-        {
-            let a = i as f64 * std::f64::consts::FRAC_PI_2;
-            cr.arc(*x, *y, 33., a - std::f64::consts::FRAC_PI_2, a);
-        }
-        cr.close_path();
-        let _ = cr.fill();
-        cr.set_source_rgb(1., 1., 1.);
-        cr.set_line_width(8.);
-        cr.set_line_cap(gtk::cairo::LineCap::Round);
-        for i in 0..7i32 {
-            let x = 64. + (i - 3) as f64 * 12.4;
-            let a = 34. - f64::from((i - 3).abs()) * 9.5;
-            cr.move_to(x, 64. - a);
-            cr.line_to(x, 64. + a);
-        }
-        let _ = cr.stroke();
-    });
+    mark.set_draw_func(|_, cr, w, h| draw_mark(cr, w.min(h), None));
     mark
 }
+
+// Use the same five-bar miniature as scripts/icon.swift on small surfaces.
+// A second set of closely spaced strokes blurs together at 100% scaling.
+pub fn draw_mark(cr: &gtk::cairo::Context, size: i32, voice: Option<f64>) {
+    let side = f64::from(size);
+    let inset = 0.5;
+    let radius = side * 0.267;
+    let near = inset + radius;
+    let far = side - near;
+    let paint = gtk::cairo::LinearGradient::new(0., 0., 0., side);
+    if voice.is_some() {
+        paint.add_color_stop_rgb(0., 0.51, 0.37, 0.86);
+        paint.add_color_stop_rgb(1., 0.26, 0.15, 0.57);
+    } else {
+        paint.add_color_stop_rgb(0., 73. / 255., 64. / 255., 89. / 255.);
+        paint.add_color_stop_rgb(1., 15. / 255., 13. / 255., 25. / 255.);
+    }
+    let _ = cr.set_source(&paint);
+    for (i, (x, y)) in [(far, near), (far, far), (near, far), (near, near)]
+        .into_iter()
+        .enumerate()
+    {
+        let a = i as f64 * std::f64::consts::FRAC_PI_2;
+        cr.arc(x, y, radius, a - std::f64::consts::FRAC_PI_2, a);
+    }
+    cr.close_path();
+    let _ = cr.fill_preserve();
+    cr.set_line_width(0.7);
+    cr.set_source_rgba(1., 1., 1., 0.27);
+    let _ = cr.stroke();
+    // Same 1024-unit grid and round-cap heights as the packaged SVGs.
+    let (bars, step, width): (&[f64], f64, f64) = if size <= 32 {
+        (&[160., 500., 250., 500., 160.], 128., 80.)
+    } else {
+        (&[108., 236., 448., 202., 448., 236., 108.], 86., 56.)
+    };
+    let unit = side / 1024.;
+    cr.set_line_width(width * unit);
+    cr.set_line_cap(gtk::cairo::LineCap::Round);
+    for (i, &height) in bars.iter().enumerate() {
+        let x = side / 2. + (i as f64 - (bars.len() / 2) as f64) * step * unit;
+        let tall = i.abs_diff(bars.len() / 2) == 1;
+        if tall {
+            cr.set_source_rgb(229. / 255., 219. / 255., 1.);
+        } else {
+            cr.set_source_rgb(1., 1., 1.);
+        }
+        let gain = voice.map_or(1., |v| if tall { 0.8 + v * 0.48 } else { 1.1 - v * 0.38 });
+        let half = unit * (height * gain - width) / 2.;
+        cr.move_to(x, side / 2. - half);
+        cr.line_to(x, side / 2. + half);
+        let _ = cr.stroke();
+    }
+}
+
 pub fn confirm(
     window: &gtk::ApplicationWindow,
     question: &str,
@@ -240,7 +270,7 @@ pub fn confirm(
     let alert = gtk::AlertDialog::builder()
         .message(question)
         .detail(details)
-        .buttons(["Abbrechen", ok])
+        .buttons([tr!("Abbrechen"), ok])
         .default_button(0)
         .cancel_button(0)
         .modal(true)
@@ -251,17 +281,32 @@ pub fn confirm(
         }
     })
 }
+// GTK 4.20 added a system color scheme. Keep older Linux runtimes loadable.
+fn system_is_dark(settings: &gtk::Settings, name: &str) -> bool {
+    if settings.has_property("gtk-interface-color-scheme")
+        && let Some((_class, scheme)) =
+            gtk::glib::EnumValue::from_value(&settings.property_value("gtk-interface-color-scheme"))
+    {
+        match scheme.nick() {
+            "dark" => return true,
+            "light" => return false,
+            _ => (),
+        }
+    }
+    name.contains("dark") || settings.property::<bool>("gtk-application-prefer-dark-theme")
+}
+
 pub fn theme(provider: &gtk::CssProvider, mode: &str) {
     let settings = gtk::Settings::default().expect("GTK");
     let name = settings
         .gtk_theme_name()
         .map(|s| s.to_lowercase())
         .unwrap_or_default();
-    #[cfg(windows)]
-    let prefers_dark = settings.gtk_interface_color_scheme() == gtk::InterfaceColorScheme::Dark;
-    #[cfg(target_os = "linux")]
-    let prefers_dark = settings.is_gtk_application_prefer_dark_theme();
-    let dark = mode == "dark" || (mode != "light" && (name.contains("dark") || prefers_dark));
+    let dark = match mode {
+        "dark" => true,
+        "light" => false,
+        _ => system_is_dark(&settings, &name),
+    };
     let contrasting = name.contains("highcontrast") || name.contains("high-contrast");
     let colors = if dark {
         [

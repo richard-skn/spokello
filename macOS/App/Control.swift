@@ -3,12 +3,19 @@ import AppKit
 import Carbon.HIToolbox
 
 extension AppModel {
-    func installKeys() {
+    func installKeys(resumeModifiers: Bool = false) {
         guard !isolated else { return }
         do {
-            try shortcuts.install(prefs.visibleShortcuts.filter(\.enabled).map(\.binding))
+            if resumeModifiers {
+                try shortcuts.startModifierMonitoring()
+            } else {
+                try shortcuts.install(prefs.visibleShortcuts.filter(\.enabled).map(\.binding))
+            }
             shortcutError = ""
-        } catch { shortcutError = error.localizedDescription }
+        } catch {
+            shortcutError = error.localizedDescription
+            refreshIssue("WL-SHORTCUT-01")
+        }
     }
 
     @discardableResult
@@ -50,7 +57,8 @@ extension AppModel {
             clearPractice()
             return true
         } catch {
-            report(error.localizedDescription, error: true)
+            refreshIssue("WL-SHORTCUT-01")
+            report(error.localizedDescription, error: true, issue: true)
             return false
         }
     }
@@ -111,8 +119,11 @@ extension AppModel {
         }
     }
 
-    private func gesture(_ operation: String, _ event: String, _ key: Shortcut) -> String {
-        let time = UInt64(ProcessInfo.processInfo.systemUptime * 1000)
+    private func gesture(_ operation: String, _ event: String, _ key: Shortcut, at timestamp: TimeInterval = 0)
+        -> String
+    {
+        let now = ProcessInfo.processInfo.systemUptime
+        let time = UInt64((timestamp > 0 && timestamp <= now ? timestamp : now) * 1000)
         let values: Fields = [
             "id": key.id, "event": event, "style": (key.customStyle ?? prefs.style).rawValue, "ms": time,
         ]
@@ -167,26 +178,26 @@ extension AppModel {
         applyPractice(shortcut, event: down ? "down" : "up")
     }
 
-    func applyPractice(_ shortcut: Shortcut, event: String) {
-        switch gesture("practice", event, shortcut) {
+    func applyPractice(_ shortcut: Shortcut, event: String, at timestamp: TimeInterval = 0) {
+        switch gesture("practice", event, shortcut, at: timestamp) {
         case "start":
             practiceShortcutID = shortcut.id
             practiceActive = true
-            practiceLabel = "\(shortcut.name) · Taste erkannt"
+            practiceLabel = tr("{0} · Taste erkannt", shortcut.name)
         case "finish":
             practiceActive = false
-            practiceLabel = "\(shortcut.name) · Test erfolgreich"
+            practiceLabel = tr("{0} · Test erfolgreich", shortcut.name)
         case "latched":
-            practiceLabel = "Freihändig · erneut drücken zum Beenden"
+            practiceLabel = tr("Freihändig · erneut drücken zum Beenden")
         case "wait":
-            let item = DispatchWorkItem { [weak self] in self?.applyPractice(shortcut, event: "timeout") }
-            resetPractice = item
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.32, execute: item)
+            resetPractice = shortcuts.waitForSecondTap(shortcut.id) { [weak self] in
+                self?.applyPractice(shortcut, event: "timeout")
+            }
         default: break
         }
     }
 
-    func handle(id: Int, down: Bool) {
+    func handle(id: Int, down: Bool, at timestamp: TimeInterval = 0) {
         guard !closing, !isLocked, !meeting.active, insertionCheck == nil, editingKey == nil,
             let key = prefs.visibleShortcuts.first(where: { $0.id == id && $0.enabled })
         else { return }
@@ -195,7 +206,7 @@ extension AppModel {
             return
         }
         if !busy && mainVisible && (setup ? prefs.step == 0 : selected == .shortcuts) {
-            practice(key, down: down)
+            applyPractice(key, event: down ? "down" : "up", at: timestamp)
             return
         }
         let internalTest = showsProbe
@@ -209,21 +220,32 @@ extension AppModel {
             // Opening the wizard can make it key before the shortcut is released.
             guard down else { return }
             if !internalTest {
-                report("Bei „Dein erstes Diktat“ kannst du das Kürzel mit deiner Stimme testen.")
+                report(tr("Bei „Dein erstes Diktat“ kannst du das Kürzel mit deiner Stimme testen."))
                 return
             }
         }
         if phase == .processing || (active != nil && active?.shortcut.id != id) { return }
-        react(gesture("gesture", down ? "down" : "up", key), key: key, test: internalTest)
+        react(gesture("gesture", down ? "down" : "up", key, at: timestamp), key: key, test: internalTest)
     }
 
     private func react(_ command: String, key: Shortcut, test: Bool) {
         switch command {
-        case "start": startTaking(key: key, test: test)
+        case "start":
+            startTaking(key: key, test: test)
+            // Option/Fn need a passive monitor even when the window is closed.
+            // Once both permissions are gone a release or second tap may never arrive.
+            guard !isolated, let take = active, MacChord.modifier(for: key.code) != nil else { return }
+            modifierWatch = Task { @MainActor [weak self, weak take] in
+                while !Task.isCancelled {
+                    do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                    guard let self, let take, self.active === take, self.phase == .listening else { return }
+                    self.refreshPermissions()
+                }
+            }
         case "finish": finishTaking()
         case "wait":
             let current = active?.job
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) { [weak self] in
+            shortcuts.waitForSecondTap(key.id) { [weak self] in
                 guard let self, let current, self.active?.job == current else { return }
                 self.react(self.gesture("gesture", "timeout", key), key: key, test: test)
             }
@@ -288,7 +310,7 @@ extension AppModel {
             return false
         }
         guard NSWorkspace.shared.open(url) else {
-            report("Öffne in den Systemeinstellungen „Datenschutz & Sicherheit“.", error: true)
+            report(tr("Öffne in den Systemeinstellungen „Datenschutz & Sicherheit“."), error: true)
             return false
         }
         return true
@@ -318,11 +340,18 @@ extension AppModel {
         }
     }
 
-    func audioError(_ message: String) {
+    func audioError(_ message: String, providerFailed: Bool = false) {
         let probe = active?.probe == true
         if busy { cancel(silent: true) }
         stopMeter()
         updateSystem()
-        report(message, error: true, probe: probe)
+        // A failed provider start can precede the first mic packet.
+        if providerFailed {
+            refreshIssue()
+            if lastIssue == nil { refreshIssue("WL-LIVE-07") }
+        } else {
+            refreshIssue(hasMic ? "WL-MIC-02" : "WL-MIC-03")
+        }
+        report(message, error: true, probe: probe, issue: true)
     }
 }

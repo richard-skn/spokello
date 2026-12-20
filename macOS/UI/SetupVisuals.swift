@@ -8,7 +8,7 @@ struct PracticeKeyboard: View {
 
     var body: some View {
         PressPad(
-            label: "Tastenkürzel ausprobieren, \(shortcut.spokenKeys)",
+            label: tr("Tastenkürzel ausprobieren, {0}", shortcut.spokenKeys),
             changed: { model.practice(shortcut, down: $0) },
             accessible: {
                 model.practice(shortcut, down: true)
@@ -22,7 +22,7 @@ struct PracticeKeyboard: View {
             }.padding(.vertical, 11)
         }
         .accessibilityValue(model.practiceLabel)
-        .help("Hier drücken oder die Tasten auf der Tastatur ausprobieren. Das Mikrofon bleibt aus.")
+        .help(tr("Hier drücken oder die Tasten auf der Tastatur ausprobieren. Das Mikrofon bleibt aus."))
         .disabled(model.busy || model.editingKey != nil)
     }
 }

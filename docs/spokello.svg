@@ -1,19 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1180" height="220" viewBox="0 0 1180 220" role="img" aria-labelledby="title description">
-  <title id="title">Whisperless</title>
+  <title id="title">Spokello</title>
   <desc id="description">Silver waveforms follow the spoken example in the dictation demo.</desc>
   <defs>
     <radialGradient id="room" cx=".51" cy="-.04" r=".95">
-      <stop stop-color="#1e1e23"/><stop offset=".48" stop-color="#0e0e11"/><stop offset="1" stop-color="#050506"/>
+      <stop stop-color="#242131"/><stop offset=".48" stop-color="#12111a"/><stop offset="1" stop-color="#050506"/>
     </radialGradient>
     <radialGradient id="light">
-      <stop stop-color="#cbc7dc" stop-opacity=".16"/><stop offset="1" stop-color="#9a9aaf" stop-opacity="0"/>
+      <stop stop-color="#cbc7dc" stop-opacity=".16"/><stop offset="1" stop-color="#9b83ee" stop-opacity="0"/>
     </radialGradient>
     <linearGradient id="silver" x2="0" y2="1">
       <stop stop-color="#75747d"/><stop offset=".32" stop-color="#c4c3cf"/><stop offset=".49" stop-color="#fdfdff"/>
       <stop offset=".66" stop-color="#c7c6d1"/><stop offset="1" stop-color="#73727b"/>
     </linearGradient>
     <linearGradient id="tile" x1=".1" x2=".8" y1=".02" y2="1">
-      <stop stop-color="#635f6c"/><stop offset=".19" stop-color="#3a393f"/><stop offset="1" stop-color="#09090a"/>
+      <stop stop-color="#494059"/><stop offset=".19" stop-color="#3d354e"/><stop offset="1" stop-color="#0F0D19"/>
     </linearGradient>
     <linearGradient id="edge" x1=".22" x2=".4" y1="0" y2="1">
       <stop stop-color="#c4c1ce"/><stop offset="1" stop-color="#353438"/>
@@ -106,17 +106,12 @@
   <ellipse cx="1026" cy="110" rx="260" ry="104" fill="url(#light)"/>
   <use xlink:href="#wave"/>
   <use xlink:href="#wave" transform="translate(1180 0) scale(-1 1)"/>
-  <g transform="translate(-4 0)">
-    <path d="M411 62c40 0 48 8 48 48s-8 48-48 48-48-8-48-48 8-48 48-48" fill="url(#tile)" stroke="url(#edge)" stroke-width="1.5"/>
-    <g fill="white">
-      <rect x="379.9" y="105" rx="3" width="5.8" height="10"/>
-      <rect x="389.3" y="99" rx="3" width="5.8" height="22"/>
-      <rect x="398.7" y="92" rx="3" width="5.8" height="36"/>
-      <rect x="408.1" y="84" rx="3" width="5.8" height="52"/>
-      <rect x="417.5" y="92" rx="3" width="5.8" height="36"/>
-      <rect x="426.9" y="99" rx="3" width="5.8" height="22"/>
-      <rect x="436.3" y="105" rx="3" width="5.8" height="10"/>
+  <g transform="translate(395 62)">
+    <path d="M48 0C88 0 96 8 96 48S88 96 48 96 0 88 0 48 8 0 48 0" fill="url(#tile)" stroke="url(#edge)" stroke-width="1.5"/>
+    <g transform="translate(-6 -6) scale(.10546875)" fill="none" stroke-width="56" stroke-linecap="round">
+      <path d="M254 486v52 M340 422v180 M512 439v146 M684 422v180 M770 486v52" stroke="white"/>
+      <path d="M426 316v392 M598 316v392" stroke="#E5DBFF"/>
     </g>
-    <text x="480" y="133" font-size="65" textLength="346" lengthAdjust="spacingAndGlyphs" fill="#fcfcff">Whisperless</text>
+    <text x="116" y="71" font-size="73" fill="#fcfcff">Spokello</text>
   </g>
 </svg>

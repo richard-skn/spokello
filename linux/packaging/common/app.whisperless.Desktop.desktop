@@ -1,10 +1,24 @@
 [Desktop Entry]
 Type=Application
-Name=Whisperless
+Name=Spokello
 GenericName=Dictation
 GenericName[de]=Diktierprogramm
+GenericName[es]=Dictado
+GenericName[fr]=Dictée
+GenericName[it]=Dettatura
+GenericName[pt]=Ditado
+GenericName[zh_CN]=听写
+GenericName[zh_SG]=听写
+GenericName[ja]=音声入力
 Comment=Dictate text, take notes and transcribe meetings
 Comment[de]=Texte diktieren, Notizen schreiben und Meetings transkribieren
+Comment[es]=Dictar texto, tomar notas y transcribir reuniones
+Comment[fr]=Dicter du texte, prendre des notes et transcrire des réunions
+Comment[it]=Detta testi, prendi appunti e trascrivi riunioni
+Comment[pt]=Ditar textos, fazer anotações e transcrever reuniões
+Comment[zh_CN]=听写文本、记录笔记并转写会议
+Comment[zh_SG]=听写文本、记录笔记并转写会议
+Comment[ja]=音声入力で文章やメモを作成し、会議を文字起こし
 Exec=/usr/bin/whisperless-gtk
 TryExec=/usr/bin/whisperless-gtk
 Icon=app.whisperless.Desktop
@@ -12,13 +26,34 @@ Terminal=false
 Categories=AudioVideo;Audio;Recorder;GTK;
 Keywords=Speech;Transcription;Notes;Meetings;
 Keywords[de]=Diktat;Sprache;Transkription;Notizen;Meetings;
+Keywords[es]=Dictado;Voz;Transcripción;Notas;Reuniones;
+Keywords[fr]=Dictée;Voix;Transcription;Notes;Réunions;
+Keywords[it]=Dettatura;Voce;Trascrizione;Note;Riunioni;
+Keywords[pt]=Ditado;Voz;Transcrição;Notas;Reuniões;
+Keywords[zh_CN]=听写;语音;转写;笔记;会议;
+Keywords[zh_SG]=听写;语音;转写;笔记;会议;
+Keywords[ja]=音声入力;音声;文字起こし;メモ;会議;
 Actions=NewNote;Meetings;
 
 [Desktop Action NewNote]
 Name=New Note
 Name[de]=Neue Notiz
+Name[es]=Nueva nota
+Name[fr]=Nouvelle note
+Name[it]=Nuova nota
+Name[pt]=Nova nota
+Name[zh_CN]=新建笔记
+Name[zh_SG]=新建笔记
+Name[ja]=新規メモ
 Exec=/usr/bin/whisperless-gtk --note
 
 [Desktop Action Meetings]
 Name=Meetings
+Name[es]=Reuniones
+Name[fr]=Réunions
+Name[it]=Riunioni
+Name[pt]=Reuniões
+Name[zh_CN]=会议
+Name[zh_SG]=会议
+Name[ja]=会議
 Exec=/usr/bin/whisperless-gtk --meetings

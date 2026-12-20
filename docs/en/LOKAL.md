@@ -1,8 +1,8 @@
-[Documentation](../README.md) · [Getting started](../GETTING-STARTED.md) · [Inside Whisperless](../INSIDE.md) · [Project](../../README.md) · [Deutsch](../LOKAL.md)
+[Documentation](../README.md) · [Getting started](../GETTING-STARTED.md) · [Inside Spokello](../INSIDE.md) · [Project](../../README.md) · [Deutsch](../LOKAL.md)
 
 # Local Whisper and Hugging Face
 
-With a model installed, Whisperless can recognize speech without an internet connection, API account or usage charge. The desktop app runs the open-source [whisper.cpp](https://github.com/ggml-org/whisper.cpp) engine on your machine after you stop recording. A missing or damaged model stops local recognition. It never triggers an automatic cloud fallback.
+With a model installed, Spokello can recognize speech without an internet connection, API account or usage charge. The desktop app runs the open-source [whisper.cpp](https://github.com/ggml-org/whisper.cpp) engine on your machine after you stop recording. A missing or damaged model stops local recognition. It never triggers an automatic cloud fallback.
 
 ## Choose a first model
 
@@ -55,9 +55,13 @@ Q5 and Q8 store the weights at lower precision to reduce the download size. F16 
 
 Type a public model name such as `whisper-small` in the model search box. The local catalog filters as you type. Submitting a Hub search sends the query to the [Hugging Face Hub API](https://huggingface.co/docs/hub/api). Search needs an internet connection. It requires no Hugging Face account.
 
-Whisperless requests up to twelve public speech recognition results, sorted by downloads. You can open a result’s model card. Only supported files from the [whisper.cpp model repository](https://huggingface.co/ggerganov/whisper.cpp) are available for direct installation. An arbitrary search result cannot supply executable code or a download address to the app.
+Spokello requests up to twelve public speech recognition results, sorted by downloads. You can open a result’s model card. Only supported files from the [whisper.cpp model repository](https://huggingface.co/ggerganov/whisper.cpp) are available for direct installation. An arbitrary search result cannot supply executable code or a download address to the app.
 
 The [model manager](../../crates/core/src/models.rs) pins a repository revision, file name, byte length and SHA-256 digest. It downloads to a temporary file and checks the bytes before publishing the model to the local catalog. Keep private content and access credentials out of search queries.
+
+During regular dictation with a local model up to 512 MiB, the [core](../../crates/core/src/engine.rs) can start the helper during speech. It checks a short level window about every 250 ms. The audio pipe stays empty until recording ends and the model passes another check. Cancellation stops the helper. A process that exits before receiving audio can be replaced once. After delivery begins, the app never retries automatically. Larger models, setup tests, retries and meeting segments keep the normal start after recording.
+
+Below 30 seconds the helper uses its short recording mode. For 30 seconds or more, whisper.cpp uses timestamps while decoding. These help it resume after the last recognized segment. Spokello removes the helper’s time labels and keeps the original text, including spoken times. A helper already waiting when you cross 30 seconds is replaced before receiving audio. Only the final helper gets the recording. This can take longer for extended speech.
 
 ## If a model will not run
 

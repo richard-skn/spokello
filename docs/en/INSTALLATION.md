@@ -1,17 +1,17 @@
-# Install Whisperless
+# Install Spokello
 
-[Documentation](../README.md) · [Getting started](../GETTING-STARTED.md) · [Inside Whisperless](../INSIDE.md) · [Project](../../README.md) · [Deutsch](../INSTALLATION.md)
+[Documentation](../README.md) · [Getting started](../GETTING-STARTED.md) · [Inside Spokello](../INSIDE.md) · [Project](../../README.md) · [Deutsch](../INSTALLATION.md)
 
-[Download desktop Alpha 9](https://github.com/richard-skn/whisperless/releases/tag/v0.1.0-alpha.9) · [Desktop checksums](https://github.com/richard-skn/whisperless/releases/download/v0.1.0-alpha.9/SHA256SUMS) · [Android Alpha 8](ANDROID.md)
+[Download Spokello 0.1.0](https://github.com/richard-skn/spokello/releases/tag/v0.1.0) · [Desktop checksums](https://github.com/richard-skn/spokello/releases/download/v0.1.0/SHA256SUMS) · [Android 0.1.0](ANDROID.md)
 
-Choose **one download** for your system. The files are public and require no GitHub account or compiler. On desktop, version `0.1.0-alpha.9` is build 9. If you already have desktop Alpha 8, you can [update in the app](#updates) instead.
+**Upgrading from Whisperless** · Back up important notes and quit your previous copy. Install [Spokello 0.1.0](https://github.com/richard-skn/spokello/releases/tag/v0.1.0) once by hand. The Alpha updater expects the old package names. Use the installer in the Mac disk image and confirm the replacement, run the Windows installer, upgrade the existing Linux package or install the signed Android APK in place. Keep your existing data folders.
 
 | System | Single installer or package | ZIP with installation script |
 | --- | --- | --- |
-| [macOS](#macos) 14 or later on Apple Silicon | [DMG](https://github.com/richard-skn/whisperless/releases/download/v0.1.0-alpha.9/Whisperless-0.1.0-alpha.9.dmg) | [macOS ZIP](https://github.com/richard-skn/whisperless/releases/download/v0.1.0-alpha.9/Whisperless-0.1.0-alpha.9-macOS.zip) |
-| [Windows](#windows) 10 or 11 on x64 | [Setup EXE](https://github.com/richard-skn/whisperless/releases/download/v0.1.0-alpha.9/Whisperless-0.1.0-alpha.9-windows-x86_64.exe) | [Windows ZIP](https://github.com/richard-skn/whisperless/releases/download/v0.1.0-alpha.9/Whisperless-0.1.0-alpha.9-Windows.zip) |
-| [Linux](#linux) on x86_64 | [Arch or Omarchy](#arch-linux-and-omarchy), [Debian 13](#debian-13), [Fedora 44](#fedora-44) | [Linux ZIP](https://github.com/richard-skn/whisperless/releases/download/v0.1.0-alpha.9/Whisperless-0.1.0-alpha.9-Linux.zip) |
-| [Android](#android) 12 or later | [Alpha 8 APK](https://github.com/richard-skn/whisperless/releases/download/v0.1.0-alpha.8/Whisperless-0.1.0-alpha.8.apk) | No ZIP needed |
+| [macOS](#macos) 14 or later on Apple Silicon | [DMG](https://github.com/richard-skn/spokello/releases/download/v0.1.0/Spokello-0.1.0.dmg) | [macOS ZIP](https://github.com/richard-skn/spokello/releases/download/v0.1.0/Spokello-0.1.0-macOS.zip) |
+| [Windows](#windows) 10 or 11 on x64 | [Setup EXE](https://github.com/richard-skn/spokello/releases/download/v0.1.0/Spokello-0.1.0-windows-x86_64.exe) | [Windows ZIP](https://github.com/richard-skn/spokello/releases/download/v0.1.0/Spokello-0.1.0-Windows.zip) |
+| [Linux](#linux) on x86_64 | [Arch or Omarchy](#arch-linux-and-omarchy), [Debian 13](#debian-13), [Fedora 44](#fedora-44) | [Linux ZIP](https://github.com/richard-skn/spokello/releases/download/v0.1.0/Spokello-0.1.0-Linux.zip) |
+| [Android](#android) 12 or later | [0.1.0 APK](https://github.com/richard-skn/spokello/releases/download/v0.1.0/Spokello-0.1.0.apk) | No ZIP needed |
 
 ## Before you start
 
@@ -21,25 +21,25 @@ For a ZIP, open a terminal in your download directory and use the command for yo
 
 | System | Command |
 | --- | --- |
-| macOS | `shasum -a 256 Whisperless-0.1.0-alpha.9-macOS.zip` |
-| Windows PowerShell | `Get-FileHash .\Whisperless-0.1.0-alpha.9-Windows.zip -Algorithm SHA256` |
-| Linux | `sha256sum Whisperless-0.1.0-alpha.9-Linux.zip` |
+| macOS | `shasum -a 256 Spokello-0.1.0-macOS.zip` |
+| Windows PowerShell | `Get-FileHash .\Spokello-0.1.0-Windows.zip -Algorithm SHA256` |
+| Linux | `sha256sum Spokello-0.1.0-Linux.zip` |
 
-Extract the **entire ZIP** into a new directory. Keep its contents together. Open a terminal in the extracted folder and use your regular account. The bundled script verifies the enclosed installer or package before running it. The app uses German controls, so the steps below include the labels you will see.
+Extract the **entire ZIP** into a new directory. Keep its contents together. Open a terminal in the extracted folder and use your regular account. The bundled script verifies the enclosed installer or package before running it. The steps below use the English labels. If you are upgrading an existing German profile, change the [app language](../GETTING-STARTED.md#change-the-app-language) under **Allgemein**.
 
 ## macOS
 
-Whisperless is locally signed and has not been notarized by Apple. The DMG is the simplest route for a first install or a manual update.
+Spokello is locally signed and has not been notarized by Apple. The DMG is the simplest route for a first install or a manual update.
 
 ### Install with Finder
 
-1. Download the [DMG](https://github.com/richard-skn/whisperless/releases/download/v0.1.0-alpha.9/Whisperless-0.1.0-alpha.9.dmg) or the [Installer ZIP](https://github.com/richard-skn/whisperless/releases/download/v0.1.0-alpha.9/Whisperless-0.1.0-alpha.9-Installer.zip). Check it with `shasum -a 256 Whisperless-0.1.0-alpha.9.dmg` or `shasum -a 256 Whisperless-0.1.0-alpha.9-Installer.zip`.
-2. Open the disk image or extract the Installer ZIP. Double-click **Whisperless installieren**. Drag the app icon onto **Programme** or click the folder. Confirm replacement if updating an older copy.
-3. Close the installer, eject the disk image if applicable and open **Whisperless** from Applications.
+1. Download the [DMG](https://github.com/richard-skn/spokello/releases/download/v0.1.0/Spokello-0.1.0.dmg) or the [Installer ZIP](https://github.com/richard-skn/spokello/releases/download/v0.1.0/Spokello-0.1.0-Installer.zip). Check it with `shasum -a 256 Spokello-0.1.0.dmg` or `shasum -a 256 Spokello-0.1.0-Installer.zip`.
+2. Open the disk image or extract the Installer ZIP. Double-click **Install Spokello**. Drag the app icon onto **Applications** or click the folder. Confirm replacement if updating an older copy.
+3. Close the installer, eject the disk image if applicable and open **Spokello** from Applications.
 
 ### Install from Terminal
 
-For a first installation, extract `Whisperless-0.1.0-alpha.9-macOS.zip`. Leave the inner `-macos-arm64.zip` intact. That inner ZIP is also used by the updater. Run this in the folder containing `install.sh`.
+For a first installation, extract `Spokello-0.1.0-macOS.zip`. Leave the inner `-macos-arm64.zip` intact. That inner ZIP is also used by the updater. Run this in the folder containing `install.sh`.
 
 ```sh
 bash install.sh
@@ -49,24 +49,24 @@ The script verifies the archive and app signature, then installs into `~/Applica
 
 ### Make your first Mac dictation
 
-Allow microphone access. For direct insertion, check **System Settings → Privacy & Security → Accessibility → Whisperless**. During setup select **Tiny → Laden & nutzen** to download and activate the model. In the main app, **Anbieter → Lokal · Open Source** separates download and assignment. The local helper is included.
+Allow microphone access. For direct insertion, check **System Settings → Privacy & Security → Accessibility → Spokello**. During setup select **Tiny → Download & use** to download and activate the model. In the main app, **Providers → Local · Open source** separates download and assignment. The local helper is included.
 
 Click in a blank text field, hold **Control–Option–2** (⌃⌥2), speak and release the keys. Review the result before sending. For removal, quit from the menu bar and move the installed app to the Trash in Finder. The library stays on your Mac. See [Mac settings and permissions](MAC-SYSTEM.md).
 
 ## Windows
 
-Alpha 9 has no Authenticode signature. Setup installs for your account in `%LOCALAPPDATA%\Programs\Whisperless`.
+0.1.0 has no Authenticode signature. Setup installs for your account in `%LOCALAPPDATA%\Programs\Whisperless`.
 
-- **Setup wizard.** In PowerShell, check the EXE with `Get-FileHash .\Whisperless-0.1.0-alpha.9-windows-x86_64.exe -Algorithm SHA256`. Double-click the verified installer and follow the wizard.
-- **ZIP.** Choose **Extract All** for `Whisperless-0.1.0-alpha.9-Windows.zip`. In PowerShell, open the folder containing both `install.cmd` and the EXE. Run the command below. The script checks the EXE with [Get-FileHash](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/get-filehash?view=powershell-5.1), runs setup silently and waits for it to finish.
+- **Setup wizard.** In PowerShell, check the EXE with `Get-FileHash .\Spokello-0.1.0-windows-x86_64.exe -Algorithm SHA256`. Double-click the verified installer and follow the wizard.
+- **ZIP.** Choose **Extract All** for `Spokello-0.1.0-Windows.zip`. In PowerShell, open the folder containing both `install.cmd` and the EXE. Run the command below. The script checks the EXE with [Get-FileHash](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/get-filehash?view=powershell-5.1), runs setup silently and waits for it to finish.
 
 ```powershell
 .\install.cmd
 ```
 
-Open **Whisperless** from the Start menu. Allow desktop apps to use the microphone, then follow [Desktop setup on Windows and Linux](#desktop-setup-on-windows-and-linux). The GTK runtime and local helper are included.
+Open **Spokello** from the Start menu. Allow desktop apps to use the microphone, then follow [Desktop setup on Windows and Linux](#desktop-setup-on-windows-and-linux). The GTK runtime and local helper are included.
 
-If setup reports the app is still running, select **Whisperless beenden** and retry. To uninstall, quit and select **Installed apps → Whisperless → Uninstall** in Windows settings. Your profile remains. See [Windows installation and recovery](WINDOWS.md).
+If setup reports the app is still running, select **Quit Spokello** and retry. To uninstall, quit and select **Installed apps → Spokello → Uninstall** in Windows settings. Your profile remains. See [Windows installation and recovery](WINDOWS.md).
 
 ## Linux
 
@@ -78,11 +78,11 @@ uname -m
 getconf GNU_LIBC_VERSION
 ```
 
-All three desktop packages require x86_64 (amd64), glibc 2.39 or later, GTK 4.12 or later and GTK4 Layer Shell. Arch and Omarchy use OpenSSL 4. Debian and Fedora use OpenSSL 3. Alpha 9 provides no supported desktop package for Ubuntu, Mint, Alpine, ARM64 or other distribution versions. Older `.tar.gz` archives contain CLI tools only.
+All three desktop packages require x86_64 (amd64), glibc 2.39 or later, GTK 4.12 or later and GTK4 Layer Shell. Arch and Omarchy use OpenSSL 4. Debian and Fedora use OpenSSL 3. 0.1.0 provides no supported desktop package for Ubuntu, Mint, Alpine, ARM64 or other distribution versions. Older `.tar.gz` archives contain CLI tools only.
 
 ### Let the Linux ZIP choose a package
 
-In the extracted `Whisperless-0.1.0-alpha.9-Linux` folder, check that `install.sh` and all three packages are present. Run the script as your regular user.
+In the extracted `Spokello-0.1.0-Linux` folder, check that `install.sh` and all three packages are present. Run the script as your regular user.
 
 ```sh
 bash install.sh
@@ -96,34 +96,34 @@ If you prefer a single download, choose only your distribution below. Leave the 
 
 #### Arch Linux and Omarchy
 
-[Download the Pacman package](https://github.com/richard-skn/whisperless/releases/download/v0.1.0-alpha.9/whisperless-0.1.0alpha.9-1-x86_64.pkg.tar.zst)
+[Download the Pacman package](https://github.com/richard-skn/spokello/releases/download/v0.1.0/spokello-0.1.0-1-x86_64.pkg.tar.zst)
 
 ```sh
-sha256sum ./whisperless-0.1.0alpha.9-1-x86_64.pkg.tar.zst
-sudo pacman -U ./whisperless-0.1.0alpha.9-1-x86_64.pkg.tar.zst
+sha256sum ./spokello-0.1.0-1-x86_64.pkg.tar.zst
+sudo pacman -U ./spokello-0.1.0-1-x86_64.pkg.tar.zst
 ```
 
 #### Debian 13
 
-[Download the DEB](https://github.com/richard-skn/whisperless/releases/download/v0.1.0-alpha.9/whisperless_0.1.0-alpha.9-1_amd64.deb)
+[Download the DEB](https://github.com/richard-skn/spokello/releases/download/v0.1.0/spokello_0.1.0-1_amd64.deb)
 
 ```sh
-sha256sum ./whisperless_0.1.0-alpha.9-1_amd64.deb
-sudo apt install ./whisperless_0.1.0-alpha.9-1_amd64.deb
+sha256sum ./spokello_0.1.0-1_amd64.deb
+sudo apt install ./spokello_0.1.0-1_amd64.deb
 ```
 
 #### Fedora 44
 
-[Download the RPM](https://github.com/richard-skn/whisperless/releases/download/v0.1.0-alpha.9/whisperless-0.1.0-alpha.9-1.x86_64.rpm)
+[Download the RPM](https://github.com/richard-skn/spokello/releases/download/v0.1.0/spokello-0.1.0-1.x86_64.rpm)
 
 ```sh
-sha256sum ./whisperless-0.1.0-alpha.9-1.x86_64.rpm
-sudo dnf install ./whisperless-0.1.0-alpha.9-1.x86_64.rpm
+sha256sum ./spokello-0.1.0-1.x86_64.rpm
+sudo dnf install ./spokello-0.1.0-1.x86_64.rpm
 ```
 
 ### Start and troubleshoot on Linux
 
-Open **Whisperless** from the application menu or run `/usr/bin/whisperless-gtk` without `sudo`. Use `/usr/bin/whisperless-gtk --version` to confirm Alpha 9. The package includes `whisperless-cli` and `/usr/lib/whisperless/whisper-cli`. Run `whisperless-cli models` to check helper availability.
+Open **Spokello** from the application menu or run `/usr/bin/whisperless-gtk` without `sudo`. Use `/usr/bin/whisperless-gtk --version` to confirm 0.1.0. The package includes `whisperless-cli` and `/usr/lib/whisperless/whisper-cli`. Run `whisperless-cli models` to check helper availability.
 
 - **No window or only an old CLI.** Try the absolute GTK path above. Use `command -v whisperless` to look for an earlier copy in `~/.local/bin`. If libraries are missing, check your distribution and its normal package sources. Do not force installation.
 - **No input level.** Use an unlocked graphical session with a user D-Bus, logind, PipeWire and a running session manager. With WirePlumber, inspect `wpctl status` and choose a microphone instead of an output monitor. Run `whisperless-cli mic test` for a five-second local level check.
@@ -134,16 +134,16 @@ See [Linux](LINUX.md) for package requirements, CLI use and source builds.
 
 ## Desktop setup on Windows and Linux
 
-1. Under **Audio & Sprache**, choose your microphone and check its level.
-2. For [local recognition](LOKAL.md), choose **Anbieter → Lokal & Open Source → Diktate**. Select **Tiny** (about 32 MB), click **Laden**, then **Verwenden**. The assignment changes only after verification.
-3. Alternatively, configure a [cloud provider](ANBIETER.md) under **Anbieter** with your own key. It receives the recording and may charge you. On Linux you need an unlocked Secret Service keyring.
-4. Dictate in the window, choose an unused shortcut under **Tastenkürzel** and try it in an empty field. On Linux, global shortcuts need Hyprland or a compatible GlobalShortcuts portal. If insertion fails, copy the result from **Übersicht**.
-5. Enable **Allgemein → Im Hintergrund aktiv** if you want shortcuts to keep working after closing the window.
+1. Under **Audio & Language**, choose your microphone and check its level.
+2. For [local recognition](LOKAL.md), choose **Providers → Local & Open Source → Dictations**. Select **Tiny** (about 32 MB), click **Download**, then **Use**. The assignment changes only after verification.
+3. Alternatively, configure a [cloud provider](ANBIETER.md) under **Providers** with your own key. It receives the recording and may charge you. On Linux you need an unlocked Secret Service keyring.
+4. Dictate in the window, choose an unused shortcut under **Shortcuts** and try it in an empty field. On Linux, global shortcuts need Hyprland or a compatible GlobalShortcuts portal. If insertion fails, copy the result from **Overview**.
+5. Enable **General → Run in the background** if you want shortcuts to keep working after closing the window.
 
 ## Android
 
-Use the [Alpha 8 APK](ANDROID.md) on Android 12 or later. There is no Android package in Alpha 9. Install over an existing copy only when the signing identity matches. Removing the app deletes its local settings and keys.
+Install the [signed Android APK](ANDROID.md) for Android 12 or later. Open the APK over the previous installation to keep your data.
 
 ## Updates
 
-Desktop Alpha 8 and later can [download signed updates](UPDATES.md) without signing in. Leave private GitHub access off in **Allgemein**. On macOS select **Jetzt prüfen**, on Windows and Linux select **Prüfen**. A prepared Mac update can install when you quit fully. From Alpha 6 or 7, upgrade manually once. The standalone Linux CLI has no built-in updater.
+Spokello checks for [signed updates](UPDATES.md) in **General**. Public downloads work without a GitHub account.

@@ -36,12 +36,14 @@ def build(arch):
     env["CC_SHELL_ESCAPED_FLAGS"] = "1"
     env["CFLAGS"] = shlex.join([*shlex.split(env.get("CFLAGS", "")),
                                 f"-ffile-prefix-map={Path.home()}=~", f"-ffile-prefix-map={ROOT}=."])
-    for manifest, binary in (("linux/Cargo.toml", "whisperless-gtk"), ("crates/arch-cli/Cargo.toml", "whisperless")):
+    for manifest, binary in (("linux/Cargo.toml", "whisperless-gtk"),
+                             ("crates/arch-cli/Cargo.toml", "whisperless"),
+                             ("crates/library/Cargo.toml", "whisperless-mcp")):
         subprocess.run(["/usr/bin/cargo" if arch else "cargo", "build", "--locked", "--release", "--target", TRIPLE,
                         "--target-dir", target, "--manifest-path", manifest, "--bin", binary],
                        cwd=ROOT, env=env, check=True)
     release = target / TRIPLE / "release"
-    return release / "whisperless-gtk", release / "whisperless"
+    return release / "whisperless-gtk", release / "whisperless", release / "whisperless-mcp"
 
 
 def read_input(path):
@@ -83,12 +85,19 @@ def executable(path, version, gtk, ssl=4):
     info = subprocess.check_output(["/usr/bin/objdump", "-p", path.resolve()], text=True,
                                    env=dict(os.environ, LC_ALL="C"))
     needed = set(re.findall(r"^\s*NEEDED\s+(\S+)", info, re.M))
-    required = {f"libssl.so.{ssl}", f"libcrypto.so.{ssl}", "libc.so.6"}
+    required = {"libc.so.6"}
+    if ssl:
+        required.update((f"libssl.so.{ssl}", f"libcrypto.so.{ssl}"))
+    elif (b"spokello_dictionary_propose" not in data
+          or b"spokello-mcp " + version.encode() + b"\n" not in data):
+        raise SystemExit("Falscher MCP-Helfer.")
     if gtk:
+        if not re.search(rb"Spokello/" + re.escape(version.encode()) + rb"(?![0-9.+-])", data):
+            raise SystemExit("Falsche Spokello-Version.")
         required.update(("libgtk-4.so.1", "libgtk4-layer-shell.so.0"))
     versions = [tuple(map(int, v.split("."))) for v in re.findall(r"\bGLIBC_([0-9.]+)", info)]
     if (not versions or not required <= needed or ("libgtk-4.so.1" in needed) != gtk
-            or set(re.findall(r"\bOPENSSL_([0-9.]+)", info)) != {f"{ssl}.0.0"}
+            or set(re.findall(r"\bOPENSSL_([0-9.]+)", info)) != ({f"{ssl}.0.0"} if ssl else set())
             or any(tag in info for tag in ("RPATH", "RUNPATH", "GLIBC_PRIVATE"))):
         raise SystemExit(f"Unerwartete Bibliotheksanforderung: {path.name}")
     return data, max(versions)
@@ -142,12 +151,13 @@ def archive(files, epoch):
 def desktop_inputs(parser, arch):
     parser.add_argument("--gtk", type=Path, help="Vorgebautes whisperless-gtk")
     parser.add_argument("--cli", type=Path, help="Vorgebautes whisperless aus crates/arch-cli")
+    parser.add_argument("--mcp", type=Path, help="Vorgebautes whisperless-mcp für lokale Freigaben")
     parser.add_argument("--notices", type=Path, help="Geprüfte Rust-Hinweise für beide Programme")
     parser.add_argument("--local-whisper", type=Path, help="Geprüfter x86_64-Helfer für lokale Transkription")
     parser.add_argument("--out", type=Path, default=ROOT / ("target/arch-desktop" if arch else "target/linux-desktop"))
     args = parser.parse_args()
-    if bool(args.gtk) != bool(args.cli):
-        parser.error("--gtk und --cli gemeinsam angeben.")
+    if bool(args.gtk) != bool(args.cli) or (args.mcp and not args.gtk):
+        parser.error("--gtk und --cli gemeinsam angeben, optional mit --mcp.")
     if args.out.is_symlink() or args.out.parent.is_symlink():
         parser.error("Verlinktes Ausgabeverzeichnis.")
     version = ARCH["version"]()
@@ -159,25 +169,36 @@ def desktop_inputs(parser, arch):
     if epoch is not None and (not re.fullmatch("[0-9]{1,10}", epoch) or int(epoch) >= 8**11):
         parser.error("SOURCE_DATE_EPOCH muss ein gültiger Unix-Zeitstempel für USTAR sein.")
     epoch = int(epoch or 0)
-    gtk_path, cli_path = (args.gtk, args.cli) if args.gtk else build(arch)
+    gtk_path, cli_path, mcp_path = (args.gtk, args.cli, args.mcp) if args.gtk else build(arch)
     ssl = 4 if arch else 3
     gtk, gtk_libc = executable(gtk_path, version, True, ssl)
     cli, cli_libc = executable(cli_path, version, False, ssl)
+    launcher = read_input(COMMON / "whisperless")
     files = {
-        "usr/bin/whisperless": read_input(COMMON / "whisperless"),
+        "usr/bin/spokello": launcher,
+        "usr/bin/whisperless": launcher,
         "usr/bin/whisperless-gtk": gtk,
         "usr/bin/whisperless-cli": cli,
         "usr/lib/systemd/user/whisperless.service": read_input(COMMON / "whisperless.service"),
         f"usr/share/applications/{APP}.desktop": read_input(COMMON / f"{APP}.desktop"),
         f"usr/share/icons/hicolor/scalable/apps/{APP}.svg": read_input(ROOT / "linux/icons/whisperless.svg"),
         "usr/share/doc/whisperless/README.md": read_input(ROOT / ("docs/ARCH-PAKET.md" if arch else "docs/LINUX.md")),
-        "usr/share/doc/whisperless/Build.txt": f"Whisperless {version}\nGTK 4 + CLI\n{TRIPLE}\n".encode(),
+        "usr/share/doc/whisperless/Build.txt": f"Spokello {version}\nGTK 4 + CLI\n{TRIPLE}\n".encode(),
         "usr/share/doc/whisperless/ThirdPartyNotices.txt": notices(args.notices),
         "usr/share/licenses/whisperless/LICENSE": read_input(ROOT / "LICENSE"),
     }
+    mini = read_input(ROOT / "linux/icons/spokello-mini.svg")
+    for size in (16, 24, 32):
+        files[f"usr/share/icons/hicolor/{size}x{size}/apps/{APP}.svg"] = mini
     if args.local_whisper:
         files.update(local_whisper(args.local_whisper))
-    glibc = ".".join(map(str, max(gtk_libc, cli_libc)))
+    versions = [gtk_libc, cli_libc]
+    if mcp_path:
+        mcp, mcp_libc = executable(mcp_path, version, False, ssl=None)
+        files["usr/bin/whisperless-mcp"] = mcp
+        files["usr/bin/spokello-mcp"] = b'#!/bin/sh\nexec /usr/bin/whisperless-mcp "$@"\n'
+        versions.append(mcp_libc)
+    glibc = ".".join(map(str, max(versions)))
     return args, version, epoch, files, glibc
 
 
@@ -189,7 +210,7 @@ def main():
     files[".PKGINFO"] = metadata.format(version=pkgver, epoch=epoch, glibc=glibc,
                                        size=sum(map(len, files.values()))).encode()
     package = archive(files, epoch)
-    name = f"whisperless-{pkgver}-1-x86_64.pkg.tar.zst"
+    name = f"spokello-{pkgver}-1-x86_64.pkg.tar.zst"
     digest = ARCH["checksum"](name, package)
     args.out.mkdir(parents=True, exist_ok=True)
     ARCH["write_once"](args.out / name, package)

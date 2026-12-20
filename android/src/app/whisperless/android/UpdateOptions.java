@@ -88,7 +88,7 @@ final class UpdateOptions implements SharedPreferences.OnSharedPreferenceChangeL
 
     private void install() {
         if (!app.getPackageManager().canRequestPackageInstalls()) {
-            updates.status("Erlaube Whisperless in Android die Installation und tippe danach auf Installieren.");
+            updates.status("Erlaube Spokello in Android die Installation und tippe danach auf Installieren.");
             settings(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                     Uri.parse("package:" + app.getPackageName())));
         } else updates.install();
@@ -103,7 +103,7 @@ final class UpdateOptions implements SharedPreferences.OnSharedPreferenceChangeL
         EditText input = (EditText) app.getLayoutInflater().inflate(R.layout.secret, null);
         input.setHint("Fine-grained Token");
         AlertDialog.Builder builder = new AlertDialog.Builder(app).setTitle("Private Releases")
-                .setMessage("Nur für richard-skn/whisperless mit Leserechten für „Contents“. "
+                .setMessage("Nur für richard-skn/spokello mit Leserechten für „Contents“. "
                         + "Prüfe die Rechte auf GitHub. Der Zugang wird getrennt verschlüsselt.")
                 .setView(input).setNegativeButton("Abbrechen", null).setPositiveButton("Speichern", null);
         if (updates.keys.hasGitHub()) builder.setNeutralButton("Entfernen", (d, i) -> updates.credential(null));

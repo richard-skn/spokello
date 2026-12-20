@@ -398,7 +398,7 @@ pub fn dictate(
         };
         if key != true {
             return Err(format!(
-                "Entsperre deinen Schlüsselbund oder nutze whisperless key set {model}."
+                "Entsperre deinen Schlüsselbund oder nutze spokello key set {model}."
             ));
         }
     }

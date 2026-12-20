@@ -16,11 +16,8 @@ extension AppModel {
                     let text = prefs.textChoice(for: use)
                     return text.isEmpty ? nil : SpeechCatalog.provider(text)
                 })
-        let checks = SpeechCatalog.providers.compactMap { provider -> (String, String)? in
-            guard catalog || services.contains(provider),
-                let id = SpeechCatalog.models.first(where: { SpeechCatalog.provider($0) == provider })
-            else { return nil }
-            return (provider, id)
+        let checks = SpeechCatalog.credentials.filter { provider, _ in
+            catalog || services.contains(provider)
         }
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let results = checks.map { provider, id in
@@ -48,7 +45,7 @@ extension AppModel {
     func checkKey(_ candidate: String? = nil, for model: String) {
         guard !keyBusy, !busy, !transformBusy, !isLocked, !closing, !isolated else { return }
         let provider = SpeechCatalog.provider(model)
-        guard SpeechCatalog.providers.contains(provider) else { return }
+        guard SpeechCatalog.credentials[provider] != nil else { return }
         keyLookupID = UUID()
         keyProvider = provider
         keyBusy = true
@@ -75,14 +72,17 @@ extension AppModel {
                     let checked =
                         SpeechCatalog.verifiesModel(provider)
                         ? SpeechCatalog.title(model) : SpeechCatalog.name(provider)
-                    let success = provider == "elevenlabs" ? "Modellliste abgerufen" : "\(checked) erreichbar"
+                    let success =
+                        provider == "elevenlabs" ? tr("Modellliste abgerufen") : tr("{0} erreichbar", checked)
                     self.keyResult = "\(success) · \(ms) ms"
                 case .failure(let error):
                     self.keyProblem = true
+                    let code = self.recordFailure(error, fallback: "WL-KEY-01")
                     self.keyResult =
                         error.localizedDescription
                         + (candidate != nil && self.connected(provider)
-                            ? " Dein bisheriger Schlüssel bleibt erhalten." : "")
+                            ? tr(" Dein bisheriger Schlüssel bleibt erhalten.") : "")
+                        + (code.map { " · " + $0 } ?? "")
                 }
                 self.refreshKeyStatus(catalog: self.selected == .account)
             }
@@ -91,7 +91,7 @@ extension AppModel {
 
     func removeKey(for id: String) {
         let provider = SpeechCatalog.provider(id)
-        guard SpeechCatalog.providers.contains(provider), !busy, !keyBusy, !transformBusy, !isLocked, !closing,
+        guard SpeechCatalog.credentials[provider] != nil, !busy, !keyBusy, !transformBusy, !isLocked, !closing,
             !isolated
         else { return }
         do {
@@ -104,7 +104,7 @@ extension AppModel {
             clearProbe()
             keyResult = ""
             keyProblem = false
-            report("Der Schlüssel für \(SpeechCatalog.name(provider)) wurde von diesem Mac entfernt.")
-        } catch { showError(error) }
+            report(tr("Der Schlüssel für {0} wurde von diesem Mac entfernt.", SpeechCatalog.name(provider)))
+        } catch { showError(error, issue: recordFailure(error, fallback: "WL-KEY-01") != nil) }
     }
 }

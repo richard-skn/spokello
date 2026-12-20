@@ -114,65 +114,6 @@ fn language(languages: &[String]) -> Result<String, String> {
     })
 }
 
-/// Run the local CLI on a worker thread with an absolute, caller-verified GGML model.
-pub fn transcribe_local(
-    cancel: &Cancellation,
-    model: &Path,
-    languages: &[String],
-    pcm: &[i16],
-) -> Result<String, String> {
-    cancel.check()?;
-    let cli = runtime_path().ok_or(UNAVAILABLE)?;
-    transcribe(cancel, &cli, model, languages, pcm)
-}
-
-fn transcribe(
-    cancel: &Cancellation,
-    cli: &Path,
-    model: &Path,
-    languages: &[String],
-    pcm: &[i16],
-) -> Result<String, String> {
-    if pcm.len() > MAX_SAMPLES {
-        return Err(TOO_LONG.into());
-    }
-    if pcm.iter().all(|&sample| sample == 0) {
-        return Err(EMPTY.into());
-    }
-    #[cfg(not(windows))]
-    if !model.is_absolute()
-        || !model
-            .symlink_metadata()
-            .is_ok_and(|m| m.is_file() && m.len() > 0)
-    {
-        return Err("Das lokale Whisper-Modell fehlt oder ist nicht lesbar.".into());
-    }
-    // Keep the checked files open without write or delete sharing until the helper exits.
-    #[cfg(windows)]
-    let _model = windows::regular_file(model)
-        .ok_or("Das lokale Whisper-Modell fehlt oder ist nicht lesbar.")?;
-    #[cfg(windows)]
-    let _cli = windows::regular_file(cli).ok_or(UNAVAILABLE)?;
-    let mut command = Command::new(cli);
-    command
-        .arg("--model")
-        .arg(model)
-        .arg("--language")
-        .arg(language(languages)?);
-    // With stdin and no explicit output base, 1.9.x disables its stdout callback.
-    // Select the callback without enabling any file writer (even with an older CLI).
-    command.args([
-        "--no-prints",
-        "--no-timestamps",
-        "--output-file",
-        if cfg!(windows) { "NUL" } else { "/dev/null" },
-        "--file",
-        "-",
-    ]);
-    let audio = Zeroizing::new(http::wav(pcm));
-    run(cancel, command, &audio, DEADLINE)
-}
-
 // Kill and reap before the scoped I/O workers join, including on any early error.
 // Killing the CLI also unblocks a writer stuck while the model is loading.
 struct Running(Child);
@@ -184,21 +125,95 @@ impl Drop for Running {
     }
 }
 
-fn run(
+/// A single-use CLI. It receives no audio until transcribe is called. Dropping an
+/// unused instance kills and reaps it, including on cancellation or a failed check.
+pub struct PreparedLocal {
+    child: Running,
+    timed: bool,
+    #[cfg(unix)]
+    stdin: UnixStream,
+    #[cfg(not(unix))]
+    stdin: std::process::ChildStdin,
+    #[cfg(windows)]
+    _model: (std::fs::File, std::fs::File),
+    #[cfg(windows)]
+    _cli: (std::fs::File, std::fs::File),
+}
+
+fn check_samples(pcm: &[i16]) -> Result<(), String> {
+    if pcm.len() > MAX_SAMPLES {
+        return Err(TOO_LONG.into());
+    }
+    if pcm.iter().all(|&sample| sample == 0) {
+        return Err(EMPTY.into());
+    }
+    Ok(())
+}
+
+/// Run the local CLI on a worker thread with an absolute, caller-verified GGML model.
+pub fn transcribe_local(
     cancel: &Cancellation,
-    mut command: Command,
-    input: &[u8],
-    timeout: Duration,
+    model: &Path,
+    languages: &[String],
+    pcm: &[i16],
 ) -> Result<String, String> {
     cancel.check()?;
-    let failed = AtomicBool::new(false);
-    let output = thread::scope(|scope| {
-        let start = Instant::now();
+    check_samples(pcm)?;
+    PreparedLocal::start(cancel, model, languages, pcm.len())?.finish(cancel, pcm)
+}
+
+impl PreparedLocal {
+    // In whisper.cpp 1.9.6 --no-timestamps also changes decoding: the
+    // cursor advances by a full 30 s even if speech in that window was missed.
+    pub const WINDOW: usize = 30 * super::RATE;
+
+    /// The caller verifies the model before starting and before delivering audio.
+    pub fn start(
+        cancel: &Cancellation,
+        model: &Path,
+        languages: &[String],
+        samples: usize,
+    ) -> Result<Self, String> {
+        cancel.check()?;
+        let cli = runtime_path().ok_or(UNAVAILABLE)?;
+        #[cfg(not(windows))]
+        if !model.is_absolute()
+            || !model
+                .symlink_metadata()
+                .is_ok_and(|m| m.is_file() && m.len() > 0)
+        {
+            return Err("Das lokale Whisper-Modell fehlt oder ist nicht lesbar.".into());
+        }
+        // Keep the checked files open without write or delete sharing until the helper exits.
+        #[cfg(windows)]
+        let _model = windows::regular_file(model)
+            .ok_or("Das lokale Whisper-Modell fehlt oder ist nicht lesbar.")?;
+        #[cfg(windows)]
+        let _cli = windows::regular_file(&cli).ok_or(UNAVAILABLE)?;
+        let mut command = Command::new(cli);
+        command
+            .arg("--model")
+            .arg(model)
+            .arg("--language")
+            .arg(language(languages)?)
+            .arg("--no-prints");
+        let timed = samples >= Self::WINDOW;
+        if !timed {
+            command.arg("--no-timestamps");
+        }
+        // With stdin and no explicit output base, 1.9.x disables its stdout callback.
+        // Select the callback without enabling any file writer (even with an older CLI).
+        command.args([
+            "--output-file",
+            if cfg!(windows) { "NUL" } else { "/dev/null" },
+            "--file",
+            "-",
+        ]);
         // A Swift host can retain the default SIGPIPE disposition. Socket::pair sets
         // SO_NOSIGPIPE on Apple, and UnixStream writes use MSG_NOSIGNAL on Linux.
         // Never change process-wide signal handlers when canceling one dictation.
         #[cfg(unix)]
-        let mut stdin = {
+        let stdin = {
             let (write, read) =
                 Socket::pair(Domain::UNIX, Type::STREAM, None).map_err(|_| FAILED)?;
             command.stdin(OwnedFd::from(read));
@@ -222,7 +237,7 @@ fn run(
         }
         #[cfg(not(windows))]
         command.current_dir("/");
-        let mut child = Running(
+        let child = Running(
             command
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
@@ -232,62 +247,127 @@ fn run(
         // Command still owns the child's read endpoint after spawning.
         drop(command);
         #[cfg(not(unix))]
-        let mut stdin = child.0.stdin.take().ok_or(FAILED)?;
-        let stdout = child.0.stdout.take().ok_or(FAILED)?;
-        let failure = &failed;
-        let writer = thread::Builder::new()
-            .spawn_scoped(scope, move || {
-                if stdin.write_all(input).is_err() {
-                    failure.store(true, Ordering::Relaxed);
-                }
-            })
-            .map_err(|_| FAILED)?;
-        let reader = thread::Builder::new()
-            .spawn_scoped(scope, move || {
-                let mut output = Zeroizing::new(Vec::new());
-                if stdout
-                    .take(MAX_RESPONSE as u64 + 1)
-                    .read_to_end(&mut output)
-                    .is_err()
-                    || output.len() > MAX_RESPONSE
-                {
-                    failure.store(true, Ordering::Relaxed);
-                }
-                output
-            })
-            .map_err(|_| FAILED)?;
-        loop {
+        let mut child = child;
+        #[cfg(not(unix))]
+        let stdin = child.0.stdin.take().ok_or(FAILED)?;
+
+        Ok(Self {
+            child,
+            timed,
+            stdin,
+            #[cfg(windows)]
+            _model,
+            #[cfg(windows)]
+            _cli,
+        })
+    }
+
+    /// A helper that exited before receiving any input can be replaced safely.
+    pub fn waiting(&mut self) -> bool {
+        matches!(self.child.0.try_wait(), Ok(None))
+    }
+
+    pub fn transcribe(self, cancel: &Cancellation, pcm: &[i16]) -> Result<String, String> {
+        cancel.check()?;
+        check_samples(pcm)?;
+        self.finish(cancel, pcm)
+    }
+
+    fn finish(self, cancel: &Cancellation, pcm: &[i16]) -> Result<String, String> {
+        let audio = Zeroizing::new(http::wav(pcm));
+        let input = &audio[..];
+        let failed = AtomicBool::new(false);
+        let output = thread::scope(|scope| {
+            // Take ownership inside the scope so an early error kills the process
+            // before the scoped workers are joined, even with backpressure.
+            let mut child = self.child;
+            let mut stdin = self.stdin;
             cancel.check()?;
-            if failed.load(Ordering::Relaxed) {
-                return Err(FAILED.to_owned());
-            }
-            if let Some(status) = child.0.try_wait().map_err(|_| FAILED)? {
-                if !status.success() {
+            let start = Instant::now();
+            let stdout = child.0.stdout.take().ok_or(FAILED)?;
+            let failure = &failed;
+            let writer = thread::Builder::new()
+                .spawn_scoped(scope, move || {
+                    if stdin.write_all(input).is_err() {
+                        failure.store(true, Ordering::Relaxed);
+                    }
+                })
+                .map_err(|_| FAILED)?;
+            let reader = thread::Builder::new()
+                .spawn_scoped(scope, move || {
+                    let mut output = Zeroizing::new(Vec::new());
+                    if stdout
+                        .take(MAX_RESPONSE as u64 + 1)
+                        .read_to_end(&mut output)
+                        .is_err()
+                        || output.len() > MAX_RESPONSE
+                    {
+                        failure.store(true, Ordering::Relaxed);
+                    }
+                    output
+                })
+                .map_err(|_| FAILED)?;
+            loop {
+                cancel.check()?;
+                if failed.load(Ordering::Relaxed) {
                     return Err(FAILED.to_owned());
                 }
-                break;
+                if let Some(status) = child.0.try_wait().map_err(|_| FAILED)? {
+                    if !status.success() {
+                        return Err(FAILED.to_owned());
+                    }
+                    break;
+                }
+                if start.elapsed() >= DEADLINE {
+                    return Err("Die lokale Spracherkennung hat zu lange gedauert.".to_owned());
+                }
+                thread::sleep(Duration::from_millis(15));
             }
-            if start.elapsed() >= timeout {
-                return Err("Die lokale Spracherkennung hat zu lange gedauert.".to_owned());
-            }
-            thread::sleep(Duration::from_millis(15));
+            writer.join().map_err(|_| FAILED)?;
+            reader.join().map_err(|_| FAILED.to_owned())
+        })?;
+        cancel.check()?;
+        if failed.load(Ordering::Relaxed) {
+            return Err(FAILED.into());
         }
-        writer.join().map_err(|_| FAILED)?;
-        reader.join().map_err(|_| FAILED.to_owned())
-    })?;
-    cancel.check()?;
-    if failed.load(Ordering::Relaxed) {
-        return Err(FAILED.into());
+        let raw = std::str::from_utf8(&output).map_err(|_| FAILED)?;
+        let segments;
+        let text = if self.timed {
+            segments = Zeroizing::new(join_segments(raw)?);
+            segments.trim()
+        } else {
+            raw.trim()
+        };
+        if text.split_whitespace().all(|part| part == "[BLANK_AUDIO]") {
+            return Err(EMPTY.into());
+        }
+        if text
+            .chars()
+            .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+        {
+            return Err(FAILED.into());
+        }
+        Ok(text.to_owned())
     }
-    let text = std::str::from_utf8(&output).map_err(|_| FAILED)?.trim();
-    if text.split_whitespace().all(|part| part == "[BLANK_AUDIO]") {
-        return Err(EMPTY.into());
+}
+
+/// Only strip the CLI's own prefix. Preserve the words, punctuation, and
+/// spaces from each segment, including spoken brackets and clock times.
+fn join_segments(raw: &str) -> Result<String, &'static str> {
+    const PREFIX: &[u8] = b"[00:00:00.000 --> 00:00:00.000]  ";
+    let mut joined = String::new();
+    for line in raw.lines().filter(|line| !line.is_empty()) {
+        let (prefix, text) = line.split_at_checked(PREFIX.len()).ok_or(FAILED)?;
+        if !prefix.bytes().zip(PREFIX).all(|(b, &p)| {
+            if p == b'0' {
+                b.is_ascii_digit()
+            } else {
+                b == p
+            }
+        }) {
+            return Err(FAILED);
+        }
+        joined.push_str(text);
     }
-    if text
-        .chars()
-        .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
-    {
-        return Err(FAILED.into());
-    }
-    Ok(text.to_owned())
+    Ok(joined)
 }

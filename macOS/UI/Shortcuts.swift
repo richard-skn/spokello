@@ -4,7 +4,7 @@ struct ModeChooser: View {
     @EnvironmentObject private var model: AppModel
     var body: some View {
         ChoiceStrip(
-            title: "Bedienung",
+            title: tr("Bedienung"),
             selection: Binding(
                 get: { model.prefs.activeStyle },
                 set: { style in
@@ -71,27 +71,30 @@ struct KeyEditor: View {
                 model.startEditingKey(item.id)
             } label: {
                 if model.editingKey == item.id {
-                    Text("Kürzel drücken …").foregroundStyle(Color.whisper).font(.system(size: 12, weight: .medium))
-                        .padding(.horizontal, 10).frame(height: 26).background(
-                            Color.whisper.opacity(0.11), in: Capsule())
+                    Text(tr("Kürzel drücken …")).foregroundStyle(Color.whisper).font(
+                        .system(size: 12, weight: .medium)
+                    )
+                    .padding(.horizontal, 10).frame(height: 26).background(
+                        Color.whisper.opacity(0.11), in: Capsule())
                 } else if !item.enabled {
-                    Text("Belegen & aktivieren").font(.callout).foregroundStyle(Color.whisper)
+                    Text(tr("Belegen & aktivieren")).font(.callout).foregroundStyle(Color.whisper)
                 } else {
                     KeyCaps(shortcut: item)
                 }
             }
-            .buttonStyle(.plain).help("Ändern · zum Abbrechen Esc drücken")
+            .buttonStyle(.plain).help(tr("Ändern · zum Abbrechen Esc drücken"))
             .accessibilityLabel(
                 item.enabled
-                    ? "\(item.name) ändern, bisher \(item.spokenKeys)" : "\(item.name) belegen und aktivieren")
+                    ? tr("{0} ändern, bisher {1}", item.name, item.spokenKeys)
+                    : tr("{0} belegen und aktivieren", item.name))
             Menu {
-                Button("Kombination aufnehmen") { model.startEditingKey(item.id) }
+                Button(tr("Kombination aufnehmen")) { model.startEditingKey(item.id) }
                 Divider()
-                Button("Linke Wahltaste ⌥") { model.chooseKey(item.id, code: 58, label: "⌥ links") }
-                Button("Rechte Wahltaste ⌥") { model.chooseKey(item.id, code: 61, label: "⌥ rechts") }
-                Button("Fn / Globus") { model.chooseKey(item.id, code: 63, label: "fn") }
+                Button(tr("Linke Wahltaste ⌥")) { model.chooseKey(item.id, code: 58, label: "⌥ links") }
+                Button(tr("Rechte Wahltaste ⌥")) { model.chooseKey(item.id, code: 61, label: "⌥ rechts") }
+                Button(tr("Fn / Globus")) { model.chooseKey(item.id, code: 63, label: "fn") }
                 Divider()
-                Button("Standard wiederherstellen") {
+                Button(tr("Standard wiederherstellen")) {
                     let original = Shortcut.defaults[item.unified == true ? 1 : item.id]
                     model.chooseKey(item.id, code: original.code, label: original.key, flags: original.flags)
                 }
@@ -100,7 +103,7 @@ struct KeyEditor: View {
                     .secondary)
             }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 22).accessibilityLabel(
-                "Weitere Belegungen")
+                tr("Weitere Belegungen"))
         }.disabled(model.busy)
     }
 }
@@ -137,31 +140,32 @@ struct KeyboardList: View {
                         KeyEditor(item: key)
                         if !compact {
                             Toggle(
-                                "Aktiv",
+                                tr("Aktiv"),
                                 isOn: field(key, \.enabled)
-                            ).labelsHidden().toggleStyle(.switch).controlSize(.small).disabled(model.busy)
+                            ).labelsHidden().toggleStyle(WhisperSwitch()).controlSize(.small).disabled(model.busy)
                         }
                     }
                     if !compact && key.enabled {
                         HStack(spacing: 14) {
                             if key.unified != true {
                                 SettingMenu(
-                                    "Bedienung", key.customStyle?.name ?? "Standard · \(model.prefs.style.name)",
+                                    tr("Bedienung"),
+                                    key.customStyle?.name ?? tr("Standard · {0}", model.prefs.style.name),
                                     width: 176
                                 ) {
-                                    Picker("Bedienung", selection: field(key, \.customStyle)) {
-                                        Text("Standard · \(model.prefs.style.name)").tag(GestureStyle?.none)
+                                    Picker(tr("Bedienung"), selection: field(key, \.customStyle)) {
+                                        Text(tr("Standard · {0}", model.prefs.style.name)).tag(GestureStyle?.none)
                                         ForEach(GestureStyle.allCases) { type in Text(type.name).tag(Optional(type)) }
                                     }.pickerStyle(.inline).labelsHidden()
                                 }
                             }
                             if key.unified != true { Spacer(minLength: 0) }
                             if key.id < 3 {
-                                Text("Ziel").foregroundStyle(Color.supportingText)
+                                Text(tr("Ziel")).foregroundStyle(Color.supportingText)
                                     .padding(.leading, key.unified == true ? 46 : 0)
                                 if key.unified == true { Spacer(minLength: 0) }
-                                SettingMenu("Ziel", key.destination.name) {
-                                    Picker("Ziel", selection: field(key, \.destination)) {
+                                SettingMenu(tr("Ziel"), key.destination.name) {
+                                    Picker(tr("Ziel"), selection: field(key, \.destination)) {
                                         ForEach(Destination.allCases) { value in Text(value.name).tag(value) }
                                     }.pickerStyle(.inline).labelsHidden()
                                 }
@@ -180,10 +184,10 @@ struct ShortcutSettings: View {
         PageColumn {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Text("Standardbedienung").font(.headline)
+                    Text(tr("Standardbedienung")).font(.headline)
                     Spacer()
-                    Toggle("Erweitert", isOn: Binding(get: { model.prefs.advancedModes }, set: model.setAdvanced))
-                        .toggleStyle(.switch).controlSize(.small).disabled(model.busy)
+                    Toggle(tr("Erweitert"), isOn: Binding(get: { model.prefs.advancedModes }, set: model.setAdvanced))
+                        .toggleStyle(WhisperSwitch()).controlSize(.small).disabled(model.busy)
                 }
                 ModeChooser().help(model.prefs.activeStyle.hint)
                 if !model.practiceLabel.isEmpty {
@@ -195,19 +199,22 @@ struct ShortcutSettings: View {
                 HStack {
                     Text(model.shortcutError).foregroundStyle(Color.red)
                     Spacer()
-                    Button("Kürzel aktivieren") { model.installKeys() }
+                    Button(tr("Kürzel aktivieren")) { model.installKeys() }
                 }
             }
             KeyboardList()
             PanelGroup {
-                PreferenceRow("Diktat bereithalten", icon: "timer") {
+                PreferenceRow(tr("Diktat bereithalten"), icon: "timer") {
                     let duration = model.prefs.timeout
-                    SettingMenu("Dauer", duration % 60 == 0 ? "\(duration / 60) Minuten" : "\(duration) Sekunden") {
-                        Picker("Dauer", selection: $model.prefs.timeout) {
-                            Text("30 Sekunden").tag(30)
-                            Text("90 Sekunden").tag(90)
-                            Text("3 Minuten").tag(180)
-                            Text("5 Minuten").tag(300)
+                    SettingMenu(
+                        tr("Dauer"),
+                        duration % 60 == 0 ? tr("{0} Minuten", duration / 60) : tr("{0} Sekunden", duration)
+                    ) {
+                        Picker(tr("Dauer"), selection: $model.prefs.timeout) {
+                            Text(tr("30 Sekunden")).tag(30)
+                            Text(tr("90 Sekunden")).tag(90)
+                            Text(tr("3 Minuten")).tag(180)
+                            Text(tr("5 Minuten")).tag(300)
                         }.pickerStyle(.inline).labelsHidden()
                     }
                 }

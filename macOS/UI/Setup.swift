@@ -5,22 +5,22 @@ struct LoginRow: View {
     @EnvironmentObject private var model: AppModel
     var body: some View {
         PreferenceRow(
-            "Beim Anmelden starten",
+            tr("Beim Anmelden starten"),
             model.autostart == .requiresApproval
-                ? "macOS wartet auf deine Freigabe." : "",
+                ? tr("macOS wartet auf deine Freigabe.") : "",
             icon: "power"
         ) {
             HStack {
                 if model.autostart == .requiresApproval {
-                    Button("Anmeldeobjekte") { SMAppService.openSystemSettingsLoginItems() }
+                    Button(tr("Anmeldeobjekte")) { SMAppService.openSystemSettingsLoginItems() }
                 }
                 Toggle(
-                    "Beim Anmelden starten",
+                    tr("Beim Anmelden starten"),
                     isOn: Binding(
                         get: {
                             model.autostart == .enabled || model.autostart == .requiresApproval
                         }, set: model.setAutostart)
-                ).labelsHidden().toggleStyle(.switch).controlSize(.small)
+                ).labelsHidden().toggleStyle(WhisperSwitch()).controlSize(.small)
             }
         }
     }
@@ -45,23 +45,25 @@ struct SetupView: View {
     private var storageHint: String {
         if model.privateMode {
             return model.prefs.isLocal
-                ? "Keine automatische Ablage. Deine Diktate bleiben auf diesem Mac."
-                : "Keine automatische Ablage. Diktate werden weiterhin von \(model.prefs.providerName) verarbeitet."
+                ? tr("Keine automatische Ablage. Deine Diktate bleiben auf diesem Mac.")
+                : tr(
+                    "Keine automatische Ablage. Diktate werden weiterhin von {0} verarbeitet.",
+                    model.prefs.providerName)
         }
         let history: String
         switch model.settings.int("historyDays") {
-        case 0: history = "Kein Textverlauf"
-        case -1: history = "Textverlauf ohne Frist"
-        case 1: history = "1 Tag Textverlauf"
-        case let days: history = "\(days) Tage Textverlauf"
+        case 0: history = tr("Kein Textverlauf")
+        case -1: history = tr("Textverlauf ohne Frist")
+        case 1: history = tr("1 Tag Textverlauf")
+        case let days: history = tr("{0} Tage Textverlauf", days)
         }
         let audio: String
         switch model.settings.string("audioMode") {
-        case "all": audio = "Ton wird gespeichert"
-        case "failures": audio = "Ton nur bei Fehlern"
-        default: audio = "kein gespeicherter Ton"
+        case "all": audio = tr("Ton wird gespeichert")
+        case "failures": audio = tr("Ton nur bei Fehlern")
+        default: audio = tr("kein gespeicherter Ton")
         }
-        return "\(history), \(audio). Der Privatmodus pausiert auch Statistik, Kontext und Lernen."
+        return tr("{0}, {1}. Der Privatmodus pausiert auch Statistik, Kontext und Lernen.", history, audio)
     }
 
     var body: some View {
@@ -73,13 +75,18 @@ struct SetupView: View {
                     Button {
                         model.goToStep(step - 1)
                     } label: {
-                        Text("Zurück")
+                        Text(tr("Zurück"))
                     }
                 }
                 Spacer()
-                Button("Überspringen") { model.dismissSetup() }
-                    .help("Du kannst die Einrichtung später unter „Allgemein“ erneut öffnen.")
+                if step == 0 {
+                    Image(systemName: "globe").accessibilityHidden(true)
+                    AppLanguageMenu(width: 186).padding(.trailing, 12)
+                }
+                Button(tr("Überspringen")) { model.dismissSetup() }
+                    .help(tr("Du kannst die Einrichtung später unter „Allgemein“ erneut öffnen."))
             }
+            .accessibilityElement(children: .contain).accessibilityLabel(tr("Einrichtung"))
             .disabled(navigationBlocked).buttonStyle(.plain)
             .font(.system(size: 13, weight: .medium)).foregroundStyle(Color.supportingText)
             .frame(height: 36).padding(.top, 36).padding(.horizontal, 32)
@@ -102,7 +109,7 @@ struct SetupView: View {
             Button {
                 if last { model.dismissSetup() } else { model.goToStep(step + 1) }
             } label: {
-                Text(last ? "Whisperless öffnen" : "Weiter")
+                Text(last ? tr("Spokello öffnen") : tr("Weiter"))
                     .font(.system(size: 14, weight: .semibold))
                     .frame(minWidth: 110, minHeight: 41)
             }
@@ -126,11 +133,11 @@ struct SetupView: View {
         let result = !model.practiceLabel.isEmpty
         return VStack(spacing: 24) {
             PracticeKeyboard(shortcut: example)
-            title("Diktieren per Tastendruck", style.hint)
+            title(tr("Diktieren per Tastendruck"), style.hint)
             HStack(spacing: 7) {
                 Image(
                     systemName: result ? (model.practiceActive ? "keyboard" : "checkmark.circle.fill") : "mic.slash")
-                Text(result ? model.practiceLabel : "Probier’s aus. Das Mikrofon bleibt aus.")
+                Text(result ? model.practiceLabel : tr("Probier’s aus. Das Mikrofon bleibt aus."))
             }.font(.system(size: 13, weight: .medium))
                 .foregroundStyle(result ? Color.whisper : Color.secondary)
                 .accessibilityElement(children: .combine)
@@ -138,14 +145,17 @@ struct SetupView: View {
                 HelpLine(model.shortcutError, icon: "exclamationmark.triangle")
             } else if !example.enabled {
                 HelpLine(
-                    "Alle Kürzel sind ausgeschaltet. Du kannst die Tasten hier mit der Maus testen.", icon: "keyboard"
+                    tr("Alle Kürzel sind ausgeschaltet. Du kannst die Tasten hier mit der Maus testen."),
+                    icon: "keyboard"
                 )
             }
-            SetupOptions(name: "Tastenkürzel und Bedienung") {
+            SetupOptions(name: tr("Tastenkürzel und Bedienung")) {
                 ModeChooser()
                 KeyboardList(compact: true)
                 HelpLine(
-                    "Klicke auf ein Kürzel, um es neu zu belegen. Individuelle Bedienarten änderst du unter „Tastenkürzel“.",
+                    tr(
+                        "Klicke auf ein Kürzel, um es neu zu belegen. Individuelle Bedienarten änderst du unter „Tastenkürzel“."
+                    ),
                     icon: "keyboard")
             }
         }
@@ -154,9 +164,9 @@ struct SetupView: View {
     @ViewBuilder private var section: some View {
         switch step {
         case 1:
-            title("Berechtigungen", "Erlaube das Mikrofon und das Einfügen in Textfelder.")
+            title(tr("Berechtigungen"), tr("Erlaube das Mikrofon und das Einfügen in Textfelder."))
             PermissionControls()
-            SetupOptions(name: "Mikrofon und Sprachen") {
+            SetupOptions(name: tr("Mikrofon und Sprachen")) {
                 PanelGroup {
                     MicrophoneControl()
                     FineLine()
@@ -165,25 +175,31 @@ struct SetupView: View {
             }
         case 2:
             title(
-                "Spracherkennung wählen",
-                "Bei einem API-Anbieter fallen je nach Modell Kosten an. Lokale Modelle verarbeiten Ton auf deinem Mac."
+                tr("Spracherkennung wählen"),
+                tr(
+                    "Bei einem API-Anbieter fallen je nach Modell Kosten an. Lokale Modelle verarbeiten Ton auf deinem Mac."
+                )
             )
             ProviderCatalog(editing: $editingCredential)
                 .onAppear { model.refreshKeyStatus(catalog: true) }
         case 3:
-            title("Dein erstes Diktat", "Lies den Satz vor oder sag etwas Eigenes. Der Text bleibt hier im Test.")
+            title(
+                tr("Dein erstes Diktat"),
+                tr("Lies den Satz vor oder sag etwas Eigenes. Der Text bleibt hier im Test."))
             PanelGroup { ProbeControl() }
         default:
             title(
-                "In deiner Menüleiste",
-                "Über das Wellensymbol erreichst du Mikrofon, Bedienung und Privatmodus, auch wenn du das Fenster schließt."
+                tr("In deiner Menüleiste"),
+                tr(
+                    "Über das Wellensymbol erreichst du Mikrofon, Bedienung und Privatmodus, auch wenn du das Fenster schließt."
+                )
             )
             PanelGroup {
-                PreferenceRow("Privatmodus", storageHint, icon: "hand.raised") {
+                PreferenceRow(tr("Privatmodus"), storageHint, icon: "hand.raised") {
                     Toggle(
-                        "Privatmodus",
+                        tr("Privatmodus"),
                         isOn: Binding(get: { model.privateMode }, set: { model.storage("privateMode", $0) })
-                    ).labelsHidden().toggleStyle(.switch).controlSize(.small).disabled(model.busy)
+                    ).labelsHidden().toggleStyle(WhisperSwitch()).controlSize(.small).disabled(model.busy)
                 }
                 FineLine()
                 LoginRow()
@@ -203,10 +219,10 @@ private struct SetupOptions<Content: View>: View {
             Button {
                 expanded.toggle()
             } label: {
-                Text(expanded ? "Weniger anzeigen" : name)
+                Text(expanded ? tr("Weniger anzeigen") : name)
             }
             .buttonStyle(TextAction())
-            .accessibilityValue(expanded ? "Erweitert" : "Reduziert")
+            .accessibilityValue(expanded ? tr("Erweitert") : tr("Reduziert"))
             .disabled(model.busy || model.keyBusy || model.editingKey != nil)
             if expanded { content() }
         }

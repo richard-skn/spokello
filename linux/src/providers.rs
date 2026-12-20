@@ -1,6 +1,6 @@
 use super::*;
 use preferences::{LIVE, model_title, provider};
-use whisperless_core::BATCH_MODELS;
+use whisperless_core::{BATCH_MODELS, CHAT_MODELS};
 mod local;
 use zeroize::Zeroizing;
 
@@ -93,8 +93,8 @@ impl App {
             .unwrap_or(current.starts_with("local/"));
         let bar = row(8);
         let tabs = segmented(
-            "Verarbeitung",
-            &["API", "Lokal & Open Source"],
+            tr!("Verarbeitung"),
+            &["API", tr!("Lokal & Open Source")],
             usize::from(local),
             move |i| {
                 app.0.browse_local.set(Some(i == 1));
@@ -142,7 +142,7 @@ impl App {
             let title = label(name);
             title.add_css_class("label-strong");
             labels.append(&title);
-            let status = hint("Prüfen …");
+            let status = hint(tr!("Prüfen …"));
             statuses.push(status.downgrade());
             labels.append(&status);
             inner.append(&labels);
@@ -162,21 +162,23 @@ impl App {
                         .into_iter()
                         .map(|name| {
                             let id = models(name)[0];
-                            match engine.call("hasKey", json!({"model":id})) {
-                                Ok(Value::Bool(true)) => "Verbunden",
-                                Ok(_) => "Nicht verbunden",
-                                Err(_) => "Nicht verfügbar",
-                            }
+                            engine
+                                .call("hasKey", json!({"model":id}))
+                                .ok()
+                                .and_then(|v| v.as_bool())
                         })
                         .collect::<Vec<_>>())
                 },
                 move |values| {
-                    let values =
-                        values.unwrap_or_else(|_| vec!["Nicht verfügbar"; statuses.len()]);
+                    let values = values.unwrap_or_else(|_| vec![None; statuses.len()]);
                     for (status, value) in statuses.into_iter().zip(values) {
                         if let Some(status) = status.upgrade() {
-                            status.set_text(value);
-                            if value == "Verbunden" {
+                            status.set_text(match value {
+                                Some(true) => tr!("Verbunden"),
+                                Some(false) => tr!("Nicht verbunden"),
+                                None => tr!("Nicht verfügbar"),
+                            });
+                            if value == Some(true) {
                                 status.add_css_class("accent")
                             }
                         }
@@ -198,7 +200,7 @@ impl App {
             .iter()
             .map(|id| {
                 if *id == LIVE {
-                    "Live-Vorschau"
+                    tr!("Live-Vorschau")
                 } else {
                     model_title(id)
                 }
@@ -206,23 +208,23 @@ impl App {
             .collect::<Vec<_>>();
         let choice = Rc::new(Cell::new(key_model));
         let value = choice.clone();
-        let picker = select("Sprachmodell", &titles, shown, move |idx| {
+        let picker = select(tr!("Sprachmodell"), &titles, shown, move |idx| {
             value.set(options[idx])
         });
         actions.append(&picker);
         let app = self.clone();
-        actions.append(&button("Verwenden", move || {
+        actions.append(&button(tr!("Verwenden"), move || {
             app.choose_speech(task, Some(choice.get()))
         }));
         item(
             &list,
             "",
             match task {
-                Task::Dictation => "Diktate",
-                Task::Note => "Notizen",
-                Task::Meeting => "Meetings",
+                Task::Dictation => tr!("Diktate"),
+                Task::Note => tr!("Notizen"),
+                Task::Meeting => tr!("Meetings"),
             },
-            &format!("Aktiv · {}", model_title(current)),
+            &tr!("Aktiv · {0}", model_title(current)),
             &actions,
         );
         if !setup {
@@ -230,13 +232,17 @@ impl App {
             item(
                 &list,
                 "",
-                "Sprache & Nachbearbeitung",
+                tr!("Sprache & Nachbearbeitung"),
                 "",
-                &button("Einstellen", move || app.go(Page::Audio)),
+                &button(tr!("Einstellen"), move || app.go(Page::Audio)),
             );
         }
         list.set_sensitive(!self.busy());
         page.append(&list);
+        if !setup && let Some(id) = CHAT_MODELS.iter().find(|id| provider(id) == "Anthropic") {
+            page.append(&hint(tr!("Nur Text · Korrektur, Notizen und Meetings")));
+            page.append(&self.credential(id, provider(id)));
+        }
         page
     }
 
@@ -245,74 +251,75 @@ impl App {
         let inner = column(9);
         pad(&inner, 16, 14);
         section.append(&inner);
-        inner.append(&heading(&format!("{name} · API-Schlüssel")));
+        inner.append(&heading(&tr!("{0} · API-Schlüssel", name)));
         let password = gtk::PasswordEntry::builder()
-            .placeholder_text("Schlüssel einfügen")
+            .placeholder_text(tr!("Schlüssel einfügen"))
             .hexpand(true)
             .build();
-        password.update_property(&[gtk::accessible::Property::Label(&format!(
-            "{name} API-Schlüssel"
+        password.update_property(&[gtk::accessible::Property::Label(&tr!(
+            "{0} API-Schlüssel",
+            name
         ))]);
         let field = row(10);
         field.append(&password);
         let app = self.clone();
         let model = model.to_owned();
         let id = model.clone();
-        let action = primary("Prüfen & speichern", move || {
+        let action = primary(tr!("Prüfen & speichern"), move || {
             let token = Zeroizing::new(password.text().to_string());
             password.set_text("");
             if token.trim().is_empty() {
-                app.notice("Füge zuerst deinen Schlüssel ein.");
+                app.notice(tr!("Füge zuerst deinen Schlüssel ein."));
                 return;
             }
             let check = id.clone();
             app.key_action(&id, move |_| {
                 whisperless_core::validate_and_save_key(token.trim(), &check)?;
-                Ok("Zugang geprüft und gespeichert.".into())
+                Ok(tr!("Zugang geprüft und gespeichert.").into())
             })
         });
         field.append(&action);
         inner.append(&field);
         let actions = row(7);
-        let info = hint("Beim Prüfen können Kosten entstehen.");
+        let info = hint(tr!("Beim Prüfen können Kosten entstehen."));
         info.set_hexpand(true);
         if self.0.checking_key.get() {
-            info.set_text("Zugang wird geprüft …")
+            info.set_text(tr!("Zugang wird geprüft …"))
         } else if self.0.key_info.borrow().0 == model {
             info.set_text(&self.0.key_info.borrow().1)
         }
         actions.append(&info);
         let app = self.clone();
         let id = model.clone();
-        actions.append(&button("Testen", move || {
+        actions.append(&button(tr!("Testen"), move || {
             let check = id.clone();
             app.key_action(&id, move |engine| {
                 let result = engine.call("checkKey", json!({"model":check}))?;
-                Ok(format!(
-                    "{} ist erreichbar · {} ms",
+                Ok(tr!(
+                    "{0} ist erreichbar · {1} ms",
                     model_title(&check),
                     result["latencyMs"]
                 ))
             })
         }));
         let app = self.clone();
-        let question = format!("Schlüssel für {name} entfernen?");
+        let question = tr!("Schlüssel für {0} entfernen?", name);
         actions.append(&icon_button(
             "user-trash-symbolic",
-            "Schlüssel entfernen",
+            tr!("Schlüssel entfernen"),
             move || {
                 let app = app.clone();
                 let id = model.clone();
                 confirm(
                     &app.window(),
                     &question,
-                    "Die Diktate bleiben erhalten.",
-                    "Entfernen",
+                    tr!("Die Diktate bleiben erhalten."),
+                    tr!("Entfernen"),
                     move || {
                         let check = id.clone();
                         app.key_action(&id, move |engine| {
                             engine.call("removeKey", json!({"model":check}))?;
-                            Ok("Schlüssel entfernt.".into())
+                            Ok(tr!("Schlüssel entfernt.").into())
                         })
                     },
                 )
@@ -373,7 +380,7 @@ impl App {
                     app.refresh()
                 }
                 match result {
-                    Ok(_) => app.notice("Modell geladen und geprüft."),
+                    Ok(_) => app.notice(tr!("Modell geladen und geprüft.")),
                     Err(e) => app.notice(&e),
                 }
             },

@@ -1,4 +1,6 @@
 use super::*;
+mod typing;
+
 impl App {
     fn devices(&self) {
         if self.0.device_query.replace(true) {
@@ -13,7 +15,7 @@ impl App {
                     app.0
                         .input_error
                         .replace(if app.0.devices.borrow().is_empty() {
-                            "Kein Aufnahmegerät erkannt.".into()
+                            tr!("Kein Aufnahmegerät erkannt.").into()
                         } else {
                             String::new()
                         });
@@ -34,12 +36,12 @@ impl App {
         }
         let p = self.prefs();
         let card = panel();
-        let mut rows = vec![(String::new(), "Systemstandard".to_owned())];
+        let mut rows = vec![(String::new(), tr!("Systemstandard").to_owned())];
         rows.extend(self.0.devices.borrow().iter().cloned());
         let mut status = self.0.input_error.borrow().clone();
         if !rows.iter().any(|(id, _)| *id == p.input) {
-            rows.push((p.input.clone(), "Nicht verfügbar".into()));
-            status = "Wähle ein verbundenes Gerät.".into()
+            rows.push((p.input.clone(), tr!("Nicht verfügbar").into()));
+            status = tr!("Wähle ein verbundenes Gerät.").into()
         }
         let active = rows
             .iter()
@@ -58,7 +60,7 @@ impl App {
             .collect::<Vec<_>>();
         let app = self.clone();
         let input = select(
-            "Mikrofon",
+            tr!("Mikrofon"),
             &short.iter().map(String::as_str).collect::<Vec<_>>(),
             active,
             move |i| {
@@ -73,15 +75,15 @@ impl App {
         let app = self.clone();
         controls.append(&icon_button(
             "view-refresh-symbolic",
-            "Geräte neu laden",
+            tr!("Geräte neu laden"),
             move || app.devices(),
         ));
         item(
             &card,
             "audio-input-microphone-symbolic",
-            "Mikrofon",
+            tr!("Mikrofon"),
             if self.0.device_query.get() {
-                "Geräte werden gesucht …"
+                tr!("Geräte werden gesucht …")
             } else {
                 &status
             },
@@ -92,25 +94,63 @@ impl App {
     }
     pub(super) fn set_retention(&self, patch: Value, reduces: bool) {
         let app = self.clone();
-        let apply = move || match app.call("setSettings", patch.clone()) {
-            Ok(_) => {
-                if patch["privateMode"] == true {
-                    app.disarm()
-                }
-                app.refresh()
+        let privacy = patch["privateMode"].is_boolean();
+        let pending = self.0.audio.newest_draft();
+        let apply = move || {
+            if app.locked() || app.busy() || app.0.terminating.get() {
+                return;
             }
-            Err(e) => {
+            // A confirmation for an older set of drafts cannot clear a newer one.
+            if privacy
+                && app
+                    .0
+                    .audio
+                    .newest_draft()
+                    .is_some_and(|now| Some(now) != pending)
+            {
                 app.refresh();
-                app.notice(&e)
+                return;
+            }
+            match app.call("setSettings", patch.clone()) {
+                Ok(_) => {
+                    if privacy {
+                        crate::library::dictionary::reset();
+                        app.0.audio.clear_drafts();
+                        app.0.audio.clear_probe();
+                    }
+                    if patch["privateMode"] == true {
+                        app.disarm();
+                        app.clear_session_reports()
+                    }
+                    app.refresh()
+                }
+                Err(e) => {
+                    app.refresh_issue(Some("WL-STORE-01"));
+                    app.refresh();
+                    app.notice(&e)
+                }
             }
         };
-        if reduces {
+        if privacy && pending.is_some() {
             self.refresh();
             confirm(
                 &self.window(),
-                "Aufbewahrung verkürzen?",
-                "Ältere Einträge außerhalb der neuen Frist werden jetzt gelöscht. Deine Notizen bleiben erhalten.",
-                "Ändern",
+                tr!("Entwürfe verwerfen?"),
+                tr!(
+                    "Beim Wechsel des Privatmodus gehen die Diktatentwürfe verloren. Kopiere sie vorher oder sichere sie als Notiz."
+                ),
+                tr!("Verwerfen"),
+                apply,
+            )
+        } else if reduces {
+            self.refresh();
+            confirm(
+                &self.window(),
+                tr!("Aufbewahrung verkürzen?"),
+                tr!(
+                    "Ältere Einträge außerhalb der neuen Frist werden jetzt gelöscht. Deine Notizen bleiben erhalten."
+                ),
+                tr!("Ändern"),
                 apply,
             )
         } else {
@@ -126,10 +166,10 @@ impl App {
         let names = days
             .iter()
             .map(|n| match *n {
-                0 => "Aus".into(),
-                -1 => "Unbegrenzt".into(),
-                1 => "Ein Tag".into(),
-                n => format!("{n} Tage"),
+                0 => tr!("Aus").into(),
+                -1 => tr!("Unbegrenzt").into(),
+                1 => tr!("Ein Tag").into(),
+                n => tr!("{0} Tage", n),
             })
             .collect::<Vec<_>>();
         let app = self.clone();
@@ -151,9 +191,11 @@ impl App {
         item(
             &card,
             "changes-prevent-symbolic",
-            "Privatmodus",
-            "Keine neuen Einträge im Verlauf, keine Statistik und keine App-Anpassung. Der gewählte Anbieter bleibt aktiv.",
-            &switch("Privatmodus", self.private(), move |v| {
+            tr!("Privatmodus"),
+            tr!(
+                "Keine neuen Einträge im Verlauf, keine Statistik und keine App-Anpassung. Der gewählte Anbieter bleibt aktiv."
+            ),
+            &switch(tr!("Privatmodus"), self.private(), move |v| {
                 app.set_retention(json!({"privateMode":v}), false)
             }),
         );
@@ -164,20 +206,20 @@ impl App {
         item(
             &list,
             "document-open-recent-symbolic",
-            "Textverlauf",
+            tr!("Textverlauf"),
             "",
-            &self.retention("Textverlauf", "historyDays", &s),
+            &self.retention(tr!("Textverlauf"), "historyDays", &s),
         );
         let modes = ["off", "failures", "all"];
         let active = modes.iter().position(|m| s["audioMode"] == *m).unwrap_or(0);
         item(
             &list,
             "audio-input-microphone-symbolic",
-            "Audio aufbewahren",
+            tr!("Audio aufbewahren"),
             "",
             &select(
-                "Audio aufbewahren",
-                &["Aus", "Nur bei Fehlern", "Immer"],
+                tr!("Audio aufbewahren"),
+                &[tr!("Aus"), tr!("Nur bei Fehlern"), tr!("Immer")],
                 active,
                 move |i| {
                     let patch = if i != 0 && app.settings()["audioDays"] == 0 {
@@ -193,18 +235,20 @@ impl App {
             item(
                 &list,
                 "preferences-system-time-symbolic",
-                "Aufbewahrung von Audio",
+                tr!("Aufbewahrung von Audio"),
                 "",
-                &self.retention("Aufbewahrung von Audio", "audioDays", &s),
+                &self.retention(tr!("Aufbewahrung von Audio"), "audioDays", &s),
             )
         }
         let app = self.clone();
         item(
             &list,
             "view-list-symbolic",
-            "Statistik",
-            "Nur Anzahl, Wortzahl und Dauer.",
-            &switch("Statistik", s["stats"] == true, move |v| {
+            tr!("Statistik"),
+            tr!(
+                "Anzahl, Wörter und Dauer. Bei bestätigter Übergabe auch KI-App und Wartezeit je Verlaufseintrag."
+            ),
+            &switch(tr!("Statistik"), s["stats"] == true, move |v| {
                 app.set_retention(json!({"stats":v}), false)
             }),
         );
@@ -215,17 +259,17 @@ impl App {
         item(
             &list,
             "user-trash-symbolic",
-            "Statistik zurücksetzen",
-            "Verlauf und Notizen bleiben erhalten.",
-            &button("Zurücksetzen", move || {
+            tr!("Statistik zurücksetzen"),
+            tr!("Verlauf und Notizen bleiben erhalten."),
+            &button(tr!("Zurücksetzen"), move || {
                 let app = app.clone();
                 confirm(
                     &app.window(),
-                    "Statistik endgültig zurücksetzen?",
-                    "Alle bisherigen Zähler werden gelöscht.",
-                    "Zurücksetzen",
+                    tr!("Statistik endgültig zurücksetzen?"),
+                    tr!("Alle bisherigen Zähler werden gelöscht."),
+                    tr!("Zurücksetzen"),
                     move || match app.call("resetStats", json!({})) {
-                        Ok(_) => app.notice("Statistik zurückgesetzt."),
+                        Ok(_) => app.notice(tr!("Statistik zurückgesetzt.")),
                         Err(e) => app.notice(&e),
                     },
                 )
@@ -240,22 +284,26 @@ impl App {
         item(
             &list,
             "system-run-symbolic",
-            "Im Hintergrund aktiv",
+            tr!("Im Hintergrund aktiv"),
             "",
-            &switch("Im Hintergrund aktiv", self.prefs().background, move |v| {
-                if !app.save(|p| p.background = v) {
-                    app.refresh()
-                }
-            }),
+            &switch(
+                tr!("Im Hintergrund aktiv"),
+                self.prefs().background,
+                move |v| {
+                    if !app.save(|p| p.background = v) {
+                        app.refresh()
+                    }
+                },
+            ),
         );
         let app = self.clone();
         item(
             &list,
             "system-log-out-symbolic",
-            "Bei Anmeldung starten",
+            tr!("Bei Anmeldung starten"),
             "",
             &switch(
-                "Bei Anmeldung starten",
+                tr!("Bei Anmeldung starten"),
                 desktop::autostart_enabled(),
                 move |v| {
                     if let Err(e) = desktop::set_autostart(v) {
@@ -267,20 +315,55 @@ impl App {
         );
         list
     }
+    pub(super) fn interface_language_picker(&self) -> gtk::DropDown {
+        let languages = &i18n::LANGUAGES;
+        let current = &self.0.prefs.borrow().ui_language;
+        let selected = languages
+            .iter()
+            .position(|l| l.code == current)
+            .unwrap_or_default();
+        let names = languages
+            .iter()
+            .map(|l| {
+                if l.code == "system" {
+                    i18n::text(l.name)
+                } else {
+                    l.name
+                }
+            })
+            .collect::<Vec<_>>();
+        let app = self.clone();
+        select(tr!("App-Sprache"), &names, selected, move |i| {
+            if !app.locked() && i != selected {
+                let result = app.try_save(|p| p.ui_language = languages[i].code.into());
+                app.refresh();
+                if let Err(message) = result {
+                    app.notice(&message);
+                }
+            }
+        })
+    }
     pub(crate) fn general(&self) -> gtk::Box {
         let page = column(15);
         let card = panel();
+        item(
+            &card,
+            "preferences-desktop-locale-symbolic",
+            tr!("App-Sprache"),
+            "",
+            &self.interface_language_picker(),
+        );
         let p = self.prefs();
         let app = self.clone();
         let modes = ["system", "light", "dark"];
         item(
             &card,
             "weather-clear-symbolic",
-            "Erscheinungsbild",
+            tr!("Erscheinungsbild"),
             "",
             &segmented(
-                "Erscheinungsbild",
-                &["System", "Hell", "Dunkel"],
+                tr!("Erscheinungsbild"),
+                &[tr!("System"), tr!("Hell"), tr!("Dunkel")],
                 modes.iter().position(|n| *n == p.theme).unwrap_or_default(),
                 move |i| {
                     if !app.save(|p| p.theme = modes[i].into()) {
@@ -293,13 +376,13 @@ impl App {
         item(
             &card,
             "audio-volume-high-symbolic",
-            "Aufnahmeanzeige",
+            tr!("Aufnahmeanzeige"),
             if cfg!(windows) {
                 ""
             } else {
-                "Benötigt Wayland mit Layer Shell."
+                tr!("Benötigt Wayland mit Layer Shell.")
             },
-            &switch("Aufnahmeanzeige", p.overlay, move |v| {
+            &switch(tr!("Aufnahmeanzeige"), p.overlay, move |v| {
                 app.save(|p| p.overlay = v);
             }),
         );
@@ -307,32 +390,48 @@ impl App {
         item(
             &card,
             "edit-paste-symbolic",
-            "Direkt einfügen",
+            tr!("Direkt einfügen"),
             if cfg!(windows) {
-                "In klassischen Windows-Textfeldern."
+                tr!("Für Windows-Textfelder und erkannte leere Chatfelder.")
             } else {
-                "Über die Bedienungshilfen (AT-SPI)."
+                tr!("Über die Bedienungshilfen (AT-SPI).")
             },
-            &switch("Direkt einfügen", p.insert, move |v| {
+            &switch(tr!("Direkt einfügen"), p.insert, move |v| {
                 app.save(|p| p.insert = v);
             }),
         );
         let app = self.clone();
+        item(
+            &card,
+            "edit-find-symbolic",
+            tr!("Unsichere Korrekturen prüfen"),
+            tr!(
+                "Bei Zweifeln den Vorschlag als Entwurf prüfen. Sonst bleibt die Erkennung erhalten."
+            ),
+            &switch(
+                tr!("Unsichere Korrekturen prüfen"),
+                self.settings()["reviewCorrections"] == true,
+                move |value| {
+                    app.set_retention(json!({"reviewCorrections":value}), false);
+                },
+            ),
+        );
+        let app = self.clone();
         let copy = switch(
-            "Diktate automatisch kopieren",
+            tr!("Diktate automatisch kopieren"),
             p.copy_dictations && !self.private(),
             move |v| {
                 app.save(|p| p.copy_dictations = v);
             },
         );
         copy.set_sensitive(!self.private() && !self.busy());
-        copy.set_tooltip_text(Some(
-            "Ersetzt nach dem Diktat die Zwischenablage. Im Privatmodus aus.",
-        ));
+        copy.set_tooltip_text(Some(tr!(
+            "Ersetzt nach dem Diktat die Zwischenablage. Im Privatmodus aus."
+        )));
         item(
             &card,
             "edit-copy-symbolic",
-            "Automatisch kopieren",
+            tr!("Automatisch kopieren"),
             "",
             &copy,
         );
@@ -340,21 +439,29 @@ impl App {
         speed.set_numeric(true);
         speed.set_width_chars(3);
         speed.set_value(self.settings()["typingWpm"].as_f64().unwrap_or(45.));
-        speed.update_property(&[gtk::accessible::Property::Label(
-            "Getippte Wörter pro Minute",
-        )]);
+        speed.update_property(&[gtk::accessible::Property::Label(tr!(
+            "Getippte Wörter pro Minute"
+        ))]);
         let app = self.clone();
         speed.connect_value_changed(move |b| {
+            if app.locked() || app.private() || app.busy() {
+                return;
+            }
             if let Err(e) = app.call("setSettings", json!({"typingWpm":b.value_as_int()})) {
                 app.notice(&e)
             }
         });
+        let controls = row(9);
+        controls.append(&speed);
+        let app = self.clone();
+        controls.append(&button(tr!("Tipptest …"), move || typing::start(&app)));
+        controls.set_sensitive(!self.private() && !self.busy());
         item(
             &card,
             "input-keyboard-symbolic",
-            "Tippgeschwindigkeit",
-            "Wörter pro Minute",
-            &speed,
+            tr!("Tippgeschwindigkeit"),
+            tr!("Wörter pro Minute"),
+            &controls,
         );
         page.append(&card);
         page.append(&self.background_settings());
@@ -364,11 +471,11 @@ impl App {
         item(
             &list,
             "preferences-other-symbolic",
-            "Einrichtung",
+            tr!("Einrichtung"),
             "",
-            &button("Erneut öffnen", move || {
+            &button(tr!("Erneut öffnen"), move || {
                 if app.busy() {
-                    app.notice("Bitte beende zuerst die laufende Aktion.");
+                    app.notice(tr!("Bitte beende zuerst die laufende Aktion."));
                     return;
                 }
                 app.go(Page::Setup(0))
@@ -378,9 +485,13 @@ impl App {
         item(
             &list,
             "application-exit-symbolic",
-            "Whisperless beenden",
-            &format!("Version {VERSION} · Build {BUILD}"),
-            &button("Beenden", move || app.quit()),
+            tr!("Spokello beenden"),
+            &tr!(
+                "Version {0} · Build {1}",
+                whisperless_core::display_version(),
+                BUILD
+            ),
+            &button(tr!("Beenden"), move || app.quit()),
         );
         page.append(&list);
         page

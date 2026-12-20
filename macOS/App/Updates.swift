@@ -16,6 +16,7 @@ struct MacUpdateTarget {
     private let cache: URL
     private let version: String
     private let build: Int
+    private let locations: [URL]
     private let original: Identity?
     private static let directoryFlags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC
 
@@ -33,10 +34,11 @@ struct MacUpdateTarget {
         let bundle = Bundle.main
         guard bundle.bundleIdentifier == "app.whisperless.macos",
             let info = bundle.infoDictionary,
-            let build = Int(info.string("CFBundleVersion")), build > 0,
+            info.string("CFBundleExecutable") == "Spokello",
+            let build = Int(info.string("CFBundleVersion")), build >= 10,
             let version = info["WhisperlessVersion"] as? String,
             let stamp = bundle.url(forResource: "Build", withExtension: "txt"),
-            (try? String(contentsOf: stamp, encoding: .utf8))?.hasPrefix("Whisperless \(version) (release)\n") == true
+            (try? String(contentsOf: stamp, encoding: .utf8))?.hasPrefix("Spokello \(version) (release)\n") == true
         else { return nil }
         return Self(
             application: bundle.bundleURL, home: FileManager.default.homeDirectoryForCurrentUser,
@@ -48,9 +50,8 @@ struct MacUpdateTarget {
         self.version = version
         self.build = build
         cache = home.appendingPathComponent("Library/Caches/app.whisperless.macos/Updates", isDirectory: true)
-        let allowed = [
-            "/Applications/Whisperless.app", home.appendingPathComponent("Applications/Whisperless.app").path,
-        ]
+        locations = InstallerCopy.locations(home: home)
+        let allowed = locations.map { $0.appendingPathComponent(InstallerCopy.name, isDirectory: true).path }
         original = allowed.contains(application.path) ? Self.identity(application) : nil
     }
 
@@ -63,13 +64,16 @@ struct MacUpdateTarget {
         guard getuid() == geteuid(), getuid() != 0, fstat(folder, &parent) == 0,
             parent.st_uid == getuid() || parent.st_uid == 0, parent.st_mode & 0o002 == 0,
             faccessat(folder, ".", W_OK | X_OK, 0) == 0,
-            fstatat(folder, "Whisperless.app", &app, AT_SYMLINK_NOFOLLOW) == 0,
+            fstatat(folder, InstallerCopy.name, &app, AT_SYMLINK_NOFOLLOW) == 0,
             app.st_mode & S_IFMT == S_IFDIR, app.st_uid == getuid(), app.st_mode & 0o022 == 0
         else { return nil }
         return Identity(app)
     }
 
-    var writable: Bool { original != nil && original == Self.identity(application) }
+    var writable: Bool {
+        original != nil && original == Self.identity(application)
+            && InstallerCopy.copies(in: locations).map(\.path) == [application.path]
+    }
 
     func release(_ result: Fields) throws -> MacUpdate? {
         if result.string("status") == "current" { return nil }
@@ -80,7 +84,7 @@ struct MacUpdateTarget {
             (5...96).contains(name.utf8.count), name.utf8.allSatisfy(Self.versionCharacter),
             sha.utf8.count == 64, sha.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) })
         else { throw CocoaError(.fileReadCorruptFile) }
-        let archive = cache.appendingPathComponent("Whisperless-\(name)-macos-arm64.zip", isDirectory: false)
+        let archive = cache.appendingPathComponent("Spokello-\(name)-macos-arm64.zip", isDirectory: false)
         guard archive.path == result.string("path") else { throw CocoaError(.fileReadInvalidFileName) }
         return MacUpdate(version: name, build: next, sha256: sha, archive: archive)
     }
@@ -123,8 +127,8 @@ struct MacUpdateTarget {
 
         let staging = cache.appendingPathComponent(work, isDirectory: true)
         try extract(input, size: info.st_size, sha256: update.sha256, into: staging)
-        let source = staging.appendingPathComponent("Whisperless.app", isDirectory: true)
-        guard try FileManager.default.contentsOfDirectory(atPath: staging.path) == ["Whisperless.app"],
+        let source = staging.appendingPathComponent(InstallerCopy.name, isDirectory: true)
+        guard try FileManager.default.contentsOfDirectory(atPath: staging.path) == [InstallerCopy.name],
             let pair = InstallerCopy.update(from: application, to: source),
             pair.oldBuild == build, pair.newBuild == update.build,
             try Self.metadata(application).string("WhisperlessVersion") == version,
@@ -210,7 +214,8 @@ final class MacUpdates: ObservableObject {
     @Published private(set) var privateGitHub = false
     @Published private(set) var manualDownload = false
     @Published private(set) var awaitingApproval = false
-    @Published private(set) var status = "Für lokale Testversionen sind Updates deaktiviert."
+    @Published private var statusText: () -> String = { tr("Für lokale Testversionen sind Updates deaktiviert.") }
+    var status: String { statusText() }
     var available: Bool { target != nil }
 
     private init(target: MacUpdateTarget?) {
@@ -219,7 +224,7 @@ final class MacUpdates: ObservableObject {
         let defaults = UserDefaults.standard
         automatic = defaults.object(forKey: "automaticUpdates") as? Bool ?? true
         privateGitHub = defaults.bool(forKey: "privateGitHubUpdates")
-        status = "Noch nicht geprüft."
+        statusText = { tr("Noch nicht geprüft.") }
     }
 
     func start() {
@@ -249,7 +254,7 @@ final class MacUpdates: ObservableObject {
         pending = nil
         awaitingApproval = false
         manualDownload = false
-        status = "Automatische Updates sind ausgeschaltet."
+        statusText = { tr("Automatische Updates sind ausgeschaltet.") }
         guard automatic else { return }
         timer = Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.check() }
@@ -261,7 +266,7 @@ final class MacUpdates: ObservableObject {
     func check() {
         guard let target, started, !checking else { return }
         checking = true
-        status = "GitHub wird geprüft …"
+        statusText = { tr("GitHub wird geprüft …") }
         let token = revision
         let useLogin = privateGitHub
         Task {
@@ -279,22 +284,29 @@ final class MacUpdates: ObservableObject {
             awaitingApproval = false
             switch result {
             case .failure:
-                status =
+                statusText = {
                     useLogin
-                    ? "Prüfung fehlgeschlagen. Prüfe Verbindung und GitHub-Anmeldung."
-                    : "Prüfung fehlgeschlagen. Prüfe Verbindung und GitHub-Zugriff."
+                        ? tr("Prüfung fehlgeschlagen. Prüfe Verbindung und GitHub-Anmeldung.")
+                        : tr("Prüfung fehlgeschlagen. Prüfe Verbindung und GitHub-Zugriff.")
+                }
             case .success(nil):
-                status = "Aktuell · \(Date().formatted(date: .abbreviated, time: .shortened))"
+                let date = Date()
+                statusText = {
+                    tr(
+                        "Aktuell · {0}",
+                        date.formatted(
+                            .dateTime.year().month(.abbreviated).day().hour().minute().locale(AppLanguage.locale)))
+                }
             case .success(let update?):
                 pending = update
                 if !target.writable || UserDefaults.standard.string(forKey: "failedUpdate") == update.sha256 {
                     manualDownload = true
-                    status = "\(update.version) ist verfügbar. Bitte installiere es manuell."
+                    statusText = { tr("{0} ist verfügbar. Bitte installiere es manuell.", update.version) }
                 } else if automatic {
                     approve()
                 } else {
                     awaitingApproval = true
-                    status = "\(update.version) ist geladen. macOS kann erneut nach Freigaben fragen."
+                    statusText = { tr("{0} ist geladen. macOS kann erneut nach Freigaben fragen.", update.version) }
                 }
             }
         }
@@ -303,7 +315,9 @@ final class MacUpdates: ObservableObject {
     func approve() {
         guard let pending, !manualDownload, !checking else { return }
         awaitingApproval = false
-        status = "\(pending.version) wird beim Beenden installiert. macOS kann erneut nach Freigaben fragen."
+        statusText = {
+            tr("{0} wird beim Beenden installiert. macOS kann erneut nach Freigaben fragen.", pending.version)
+        }
     }
 
     func finish() {

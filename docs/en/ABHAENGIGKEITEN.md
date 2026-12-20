@@ -1,10 +1,10 @@
 # Dependencies and third-party notices
 
-[Documentation](../README.md) · [Getting started](../GETTING-STARTED.md) · [Inside Whisperless](../INSIDE.md) · [Project](../../README.md) · [Deutsch](../ABHAENGIGKEITEN.md)
+[Documentation](../README.md) · [Getting started](../GETTING-STARTED.md) · [Inside Spokello](../INSIDE.md) · [Project](../../README.md) · [Deutsch](../ABHAENGIGKEITEN.md)
 
-Whisperless packages include Rust dependency notices, platform-specific components and separate notices for the local speech helper. Start with the [Whisperless license](../../LICENSE) for the project's own code. The libraries, models, icons and services have their own terms. Review these separately before distributing any build.
+Spokello packages include Rust dependency notices, platform-specific components and separate notices for the local speech helper. Start with the [Spokello license](../../LICENSE) for the project's own code. The libraries, models, icons and services have their own terms. Review these separately before distributing any build.
 
-## Desktop Alpha 9 inventory
+## Desktop 0.1.0 inventory
 
 The inventory dated December 19, 2026 counts each third-party Rust package name and version once per target. It includes normal and build dependencies. A dependency used to compile the app may be absent from the finished binary.
 

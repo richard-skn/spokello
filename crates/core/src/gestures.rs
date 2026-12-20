@@ -22,7 +22,7 @@ enum State {
     Idle,
     Held(u32, Style, u64),
     Waiting(u32, u64),
-    HandsFree(u32),
+    HandsFree(u32, u64),
 }
 
 #[derive(Deserialize)]
@@ -48,11 +48,11 @@ impl Gestures {
                 (Idle, "none")
             }
             "down" if self.down.insert(id) => match self.state {
-                Idle if style == Style::Toggle => (HandsFree(id), "start"),
+                Idle if style == Style::Toggle => (HandsFree(id, ms), "start"),
                 Idle => (Held(id, style, ms), "start"),
-                HandsFree(n) if n == id => (Idle, "finish"),
+                HandsFree(n, _) if n == id => (Idle, "finish"),
                 Waiting(n, last) if n == id && ms.saturating_sub(last) <= 310 => {
-                    (HandsFree(id), "latched")
+                    (HandsFree(id, ms), "latched")
                 }
                 _ => return "none",
             },
@@ -61,6 +61,14 @@ impl Gestures {
                     (Waiting(id, ms), "wait")
                 }
                 Held(n, _, _) if n == id => (Idle, "finish"),
+                _ => return "none",
+            },
+            // A queued Windows hotkey can arrive after its physical release.
+            // Never start or latch from this weaker signal, or end a newer take.
+            "released" => match self.state {
+                HandsFree(n, since) if n == id && ms > since && !self.down.contains(&id) => {
+                    (Idle, "finish")
+                }
                 _ => return "none",
             },
             "timeout" => match self.state {

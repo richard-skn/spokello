@@ -6,16 +6,19 @@ struct Overview: View {
     private var missing: [(String, SectionID)] {
         var result: [(String, SectionID)] = []
         if !model.hasMic {
-            result.append(("Mikrofon freigeben", .permissions))
+            result.append((tr("Mikrofon freigeben"), .general))
         } else if !model.microphoneAvailable {
-            result.append(("Mikrofon wählen", .audio))
+            result.append((tr("Mikrofon wählen"), .audio))
         }
-        if !model.granted { result.append(("Einfügen erlauben", .permissions)) }
+        if !model.granted { result.append((tr("Einfügen erlauben"), .general)) }
         if !model.speechReady {
             result.append(
-                (model.prefs.isLocal ? "Lokales Modell prüfen" : "\(model.prefs.providerName) verbinden", .account))
+                (
+                    model.prefs.isLocal ? tr("Lokales Modell prüfen") : tr("{0} verbinden", model.prefs.providerName),
+                    .account
+                ))
         }
-        if !model.shortcutError.isEmpty { result.append(("Kürzel prüfen", .shortcuts)) }
+        if !model.shortcutError.isEmpty { result.append((tr("Kürzel prüfen"), .shortcuts)) }
         return result
     }
     var body: some View {
@@ -30,11 +33,11 @@ struct Overview: View {
                     HStack(spacing: 10) {
                         if let next = missing.first {
                             Label(next.0, systemImage: next.1.icon).fontWeight(.medium)
-                            Button("Einrichten") { model.navigate(next.1) }.buttonStyle(TextAction())
+                            Button(tr("Einrichten")) { model.navigate(next.1) }.buttonStyle(TextAction())
                         }
                         Spacer()
                         if paused {
-                            Button(model.privateMode ? "Privatmodus aktiv" : "Statistik pausiert") {
+                            Button(model.privateMode ? tr("Privatmodus aktiv") : tr("Statistik pausiert")) {
                                 model.navigate(.privacy)
                             }.buttonStyle(TextAction())
                         }
@@ -43,11 +46,11 @@ struct Overview: View {
                 StatsPanel(stats: model.stats, spacious: spacious, compact: compact).fixedSize(
                     horizontal: false, vertical: true)
                 VStack(alignment: .leading, spacing: 7) {
-                    heading("Tastenkürzel", "Anpassen", .shortcuts)
+                    heading(tr("Tastenkürzel"), tr("Anpassen"), .shortcuts)
                     PanelGroup {
                         if shortcuts.isEmpty {
-                            PreferenceRow("Keine aktiven Kürzel", icon: "keyboard") {
-                                Button("Kürzel wählen") { model.navigate(.shortcuts) }
+                            PreferenceRow(tr("Keine aktiven Kürzel"), icon: "keyboard") {
+                                Button(tr("Kürzel wählen")) { model.navigate(.shortcuts) }
                             }
                         } else {
                             ForEach(shortcuts) { key in
@@ -65,7 +68,7 @@ struct Overview: View {
                     }
                 }
                 if !model.privateMode && !model.latest.isEmpty {
-                    // Fit the whole group, including its heading. A pending dictation can reduce the available height.
+                    // Keep the recent rows and their heading together at compact sizes.
                     ViewThatFits(in: .vertical) {
                         if model.latest.count >= 3 { recent(3, compact: compact, spacious: spacious) }
                         if model.latest.count >= 2 { recent(2, compact: compact, spacious: spacious) }
@@ -82,25 +85,24 @@ struct Overview: View {
 
     private func recent(_ rowCount: Int, compact: Bool, spacious: Bool) -> some View {
         VStack(alignment: .leading, spacing: 7) {
-            heading("Zuletzt diktiert", "Zum Verlauf", .history)
+            heading(tr("Zuletzt diktiert"), tr("Zum Verlauf"), .history)
             PanelGroup {
                 ForEach(model.latest.prefix(rowCount)) { entry in
                     if entry.id != model.latest.first?.id { FineLine() }
                     HStack(spacing: 12) {
-                        Text(entry.text.isEmpty ? "Aufnahme ohne Text" : entry.text)
+                        Text(entry.text.replacingOccurrences(of: "\n", with: " "))
                             .lineLimit(1).font(.system(size: 14))
                         Spacer()
                         Text(whenText(entry.time)).font(.caption).foregroundStyle(.secondary)
                             .fixedSize()
-                        if !entry.text.isEmpty {
-                            Button {
-                                model.copy(entry.text)
-                            } label: {
-                                Image(systemName: "doc.on.doc").frame(width: 24, height: 24)
-                            }
-                            .buttonStyle(.borderless).accessibilityLabel("Diktat kopieren")
-                            .help("Kopieren")
+                        Button {
+                            model.copyFromOverview(entry.id)
+                        } label: {
+                            Image(systemName: "doc.on.doc").frame(width: 24, height: 24)
                         }
+                        .buttonStyle(.borderless).disabled(!model.canCopyLatest)
+                        .accessibilityLabel(tr("Diktat kopieren"))
+                        .help(tr("Kopieren"))
                     }.padding(.horizontal, 18).padding(.vertical, spacious ? 14 : compact ? 6 : 10)
                 }
             }
@@ -120,48 +122,65 @@ private struct StatsPanel: View {
     let stats: Fields
     let spacious: Bool
     let compact: Bool
+    @EnvironmentObject private var model: AppModel
     @UIState private var today = false
+    @UIState private var showingApps = false
     private var numbers: Fields { today ? stats.fields("today") : stats }
     private var week: [(name: String, day: String, words: Int)] {
         let calendar = Calendar(identifier: .gregorian)
         let date = Date()
         let formatter = DateFormatter()
         formatter.calendar = calendar
-        formatter.locale = Locale(identifier: "de_DE")
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
         let entries = stats.rows("daily")
         return (-6...0).compactMap { value in
             guard let day = calendar.date(byAdding: .day, value: value, to: date) else { return nil }
-            formatter.dateFormat = "yyyy-MM-dd"
             let id = formatter.string(from: day)
-            formatter.dateFormat = "EEE"
-            let name = formatter.string(from: day).replacingOccurrences(of: ".", with: "")
+            let name = day.formatted(.dateTime.weekday(.abbreviated).locale(AppLanguage.locale)).replacingOccurrences(
+                of: ".", with: "")
             let count = entries.first { $0.string("date") == id }?.int("words") ?? 0
-            formatter.dateFormat = "d. MMMM"
-            return (name, formatter.string(from: day), count)
+            return (name, day.formatted(.dateTime.day().month(.wide).locale(AppLanguage.locale)), count)
         }
     }
 
     var body: some View {
-        let barHeight: CGFloat = spacious ? 105 : compact ? 60 : 77
+        let barHeight: CGFloat = spacious ? 86 : compact ? 46 : 60
         let days = week
         let most = max(1, days.map(\.words).max() ?? 0)
         PanelGroup {
+            HStack(spacing: 12) {
+                ChoiceStrip(
+                    title: tr("Zeitraum"), selection: $today,
+                    choices: [(false, tr("Gesamt")), (true, tr("Heute"))], compact: true
+                ).frame(width: 182)
+                Spacer(minLength: 0)
+                if !model.privateMode && !stats.rows("assistants").isEmpty {
+                    Button(tr("KI-Apps")) { showingApps.toggle() }.buttonStyle(TextAction())
+                        .popover(isPresented: $showingApps) { apps }
+                }
+                if !model.privateMode {
+                    Button(action: model.copyLatest) {
+                        Label(tr("Letztes Diktat kopieren"), systemImage: "doc.on.doc")
+                            .lineLimit(1).minimumScaleFactor(0.8)
+                    }.buttonStyle(SecondaryButton()).disabled(!model.canCopyLatest)
+                        .help(
+                            model.canCopyLatest
+                                ? tr("Letztes Diktat kopieren") : tr("Kein Diktat zum Kopieren vorhanden."))
+                }
+            }.padding(.horizontal, 20).padding(.top, compact ? 10 : 15)
             HStack(alignment: .center, spacing: 30) {
                 VStack(alignment: .leading, spacing: 9) {
-                    ChoiceStrip(
-                        title: "Zeitraum", selection: $today,
-                        choices: [(false, "Gesamt"), (true, "Heute")], compact: true
-                    ).frame(width: 182)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(countText(numbers.int("words")))
                             .font(.system(size: spacious ? 66 : compact ? 46 : 54, weight: .bold, design: .rounded))
                             .tracking(-1.4)
                             .lineLimit(1).minimumScaleFactor(0.52).monospacedDigit().foregroundStyle(Color.primary)
-                        Text("Wörter diktiert").font(.system(size: 15, weight: .semibold))
+                        Text(tr("Wörter diktiert")).font(.system(size: 15, weight: .semibold))
                     }.accessibilityElement(children: .combine)
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Wörter der letzten 7 Tage").font(.system(size: 13, weight: .medium)).foregroundStyle(
+                    Text(tr("Wörter der letzten 7 Tage")).font(.system(size: 13, weight: .medium)).foregroundStyle(
                         .secondary)
                     HStack(alignment: .bottom, spacing: 9) {
                         ForEach(Array(days.enumerated()), id: \.offset) { index, item in
@@ -176,23 +195,64 @@ private struct StatsPanel: View {
                                 Text(item.name).font(.system(size: 12, weight: index == 6 ? .semibold : .regular))
                                     .foregroundStyle(index == 6 ? Color.primary : Color.secondary)
                             }.frame(maxWidth: .infinity)
-                                .help("\(item.day) · \(countText(item.words)) Wörter")
+                                .help(tr("{0} · {1} Wörter", item.day, countText(item.words)))
                                 .accessibilityElement(children: .ignore)
-                                .accessibilityLabel("\(item.day), \(item.words) Wörter")
+                                .accessibilityLabel(tr("{0}, {1} Wörter", item.day, item.words))
                         }
                     }
                 }.frame(minWidth: 234, maxWidth: spacious ? .infinity : 420)
-            }.padding(.horizontal, 22).padding(.vertical, compact ? 12 : 20)
+            }.padding(.horizontal, 22).padding(.top, compact ? 5 : 8).padding(.bottom, compact ? 11 : 16)
             FineLine()
             HStack(spacing: 18) {
-                value("Diktate", countText(numbers.int("dictations")), icon: "waveform")
-                value("Gesprochen", durationText(numbers.int("durationMs") / 1000), icon: "mic")
-                value("Gespart · ca.", durationText(numbers.int("savedSeconds")), icon: "clock")
+                value(tr("Diktate"), countText(numbers.int("dictations")), icon: "waveform")
+                value(tr("Gesprochen"), durationText(numbers.int("durationMs") / 1000), icon: "mic")
+                value(tr("Gespart · ca."), durationText(numbers.int("savedSeconds")), icon: "clock")
                     .help(
-                        "Tippdauer bei \(stats.int("typingWpm",45)) Wörtern pro Minute abzüglich der Diktierzeit. Wartezeit und Korrekturen sind nicht enthalten."
+                        tr(
+                            "Tippdauer bei {0} Wörtern pro Minute abzüglich der Diktierzeit. Wartezeit und Korrekturen sind nicht enthalten.",
+                            stats.int("typingWpm", 45))
                     )
             }.padding(.horizontal, 22).padding(.vertical, compact ? 11 : 16)
         }
+    }
+
+    private var apps: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(tr("Bestätigte Übergaben")).font(.headline)
+            ForEach(Array(stats.rows("assistants").enumerated()), id: \.offset) { _, row in
+                let app = row.string("app")
+                let count = row.int("dictations")
+                Button {
+                    showingApps = false
+                    model.openHandoffs(to: app)
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(app).fontWeight(.medium)
+                            Text(countText(count) + " " + (count == 1 ? tr("Diktat") : tr("Diktate")))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Text(row.int("words") == 1 ? tr("1 Wort") : tr("{0} Wörter", countText(row.int("words"))))
+                        Text("≈ " + durationText(row.int("savedSeconds"))).monospacedDigit()
+                            .foregroundStyle(Color.whisper)
+                        Image(systemName: "chevron.right").font(.caption).accessibilityHidden(true)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain).help(tr("Zum Verlauf"))
+                .accessibilityHint(tr("Zum Verlauf"))
+            }
+            Text(tr("Diktate im Verlauf. Geschätzte Tippzeit abzüglich Aufnahme, Wartezeit und freiwillig einbezogener Bearbeitungszeit."))
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            let ms = stats.int("assistantEditMs")
+            if ms > 0 {
+                Text(tr("Einbezogene Bearbeitungszeit · {0}", ms < 1000 ? "\(ms) ms" : durationText(ms / 1000)))
+                    .font(.callout).fixedSize(horizontal: false, vertical: true)
+            }
+            Button(tr("Zahlen als JSON sichern …")) {
+                showingApps = false
+                DispatchQueue.main.async { model.saveExport(meeting: nil, json: true) }
+            }.buttonStyle(SecondaryButton()).help(tr("Für Codex oder Claude über MCP. Enthält keine Texte."))
+        }.frame(width: 326).padding(18)
     }
 
     private func value(_ label: String, _ text: String, icon: String) -> some View {

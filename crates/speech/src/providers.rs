@@ -6,6 +6,7 @@ use serde_json::Value;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Provider {
     OpenAI,
+    Anthropic,
     Groq,
     Mistral,
     Deepgram,
@@ -15,8 +16,9 @@ pub(super) enum Provider {
 
 impl Provider {
     pub(super) fn resolve(model: &str) -> Result<(Self, &str), String> {
-        let provider = match provider_for_model(model)? {
+        let provider = match credential_provider(model)? {
             "openai" => Self::OpenAI,
+            "anthropic" => Self::Anthropic,
             "groq" => Self::Groq,
             "mistral" => Self::Mistral,
             "deepgram" => Self::Deepgram,
@@ -30,6 +32,7 @@ impl Provider {
     pub(super) fn label(self) -> &'static str {
         match self {
             Self::OpenAI => "OpenAI",
+            Self::Anthropic => "Anthropic",
             Self::Groq => "Groq",
             Self::Mistral => "Mistral",
             Self::Deepgram => "Deepgram",
@@ -41,6 +44,7 @@ impl Provider {
     pub(super) fn base(self) -> &'static str {
         match self {
             Self::OpenAI => "https://api.openai.com/v1",
+            Self::Anthropic => "https://api.anthropic.com/v1",
             Self::Groq => "https://api.groq.com/openai/v1",
             Self::Mistral => "https://api.mistral.ai/v1",
             Self::Deepgram => "https://api.deepgram.com/v1",
@@ -66,11 +70,12 @@ impl Provider {
         }
         let matches = match classify(key) {
             Some(Credential::OpenAI) => self == Self::OpenAI,
+            Some(Credential::Anthropic) => self == Self::Anthropic,
             Some(Credential::Groq) => self == Self::Groq,
             Some(Credential::ElevenLabs) => self == Self::ElevenLabs,
             Some(Credential::Xai) => self == Self::Xai,
             Some(Credential::Unsupported) => false,
-            None => true,
+            None => self != Self::Anthropic,
         };
         if !matches {
             return Err(format!(
@@ -91,7 +96,9 @@ impl Provider {
 
     pub(super) fn check_path(self, model: &str) -> String {
         match self {
-            Self::OpenAI | Self::Groq | Self::Mistral => format!("models/{model}"),
+            Self::OpenAI | Self::Anthropic | Self::Groq | Self::Mistral => {
+                format!("models/{model}")
+            }
             Self::Deepgram => "auth/token".into(),
             Self::ElevenLabs => "models".into(),
             Self::Xai => "api-key".into(),
@@ -110,6 +117,11 @@ impl Provider {
     pub(super) fn check_response(self, model: &str, data: &Value) -> Result<(), String> {
         let nonempty = |field: &str| data[field].as_str().is_some_and(|s| !s.trim().is_empty());
         match self {
+            Self::Anthropic => {
+                if data["type"] != "model" || data["id"] != model {
+                    return Err(WRONG_MODEL.into());
+                }
+            }
             Self::OpenAI | Self::Groq | Self::Mistral => {
                 let id = data["id"].as_str().ok_or(INVALID)?;
                 if data["object"] != "model" || !self.confirms(id, model) {
@@ -191,7 +203,7 @@ impl Provider {
                 };
                 Ok((path, form))
             }
-            Self::OpenAI | Self::Deepgram => Err(MODEL.into()),
+            Self::OpenAI | Self::Anthropic | Self::Deepgram => Err(MODEL.into()),
         }
     }
 

@@ -16,7 +16,7 @@ impl App {
         let requested = self.prefs().bindings();
         let before = requested.clone();
         let app = self.clone();
-        work(
+        work_raw(
             move || desktop::apply_shortcuts(&requested),
             move |result| {
                 app.0.registering.set(false);
@@ -42,7 +42,7 @@ impl App {
         let mut active = p.clone();
         active.shortcuts = true;
         if let Err(e) = desktop::validate(&active.bindings()) {
-            self.notice(&e);
+            self.notice(&i18n::error(e));
             return;
         }
         if self.save(|old| *old = p) {
@@ -52,7 +52,7 @@ impl App {
             self.refresh()
         }
     }
-    pub(super) fn key_press(&self, key: Key, mods: ModifierType) -> glib::Propagation {
+    pub(super) fn key_press(&self, key: Key, code: u32, mods: ModifierType) -> glib::Propagation {
         use glib::Propagation::*;
         if self.locked() {
             return Stop;
@@ -66,6 +66,9 @@ impl App {
                 self.cancel_capture();
                 return Stop;
             }
+        }
+        if let Some((held, _)) = self.0.local_key.get() {
+            return if code == held { Stop } else { Proceed };
         }
         let modifiers = clean(mods);
         if let Some(index) = self.0.bind_editor.get() {
@@ -97,41 +100,43 @@ impl App {
                 && k.to_lower() == key.to_lower()
                 && modifiers == m
             {
+                self.0.local_key.set(Some((code, i)));
                 self.shortcut("--press", MODES[i].0);
                 return Stop;
             }
         }
         Proceed
     }
-    pub(super) fn key_release(&self, key: Key) {
-        if self.0.key_active.get() && !self.prefs().setup {
-            return;
-        }
-        let p = self.prefs();
-        for i in p.visible_keys() {
-            if let Some((k, _)) = gtk::accelerator_parse(&p.keys[i])
-                && k.to_lower() == key.to_lower()
-            {
-                self.shortcut("--release", MODES[i].0)
-            }
+    pub(super) fn key_release(&self, code: Option<u32>) {
+        // The layout, Shift state and global registration can change before
+        // key-up. Pair a local press with its original physical key and mode.
+        if let Some((held, i)) = self.0.local_key.get()
+            && code.is_none_or(|c| c == held)
+        {
+            self.0.local_key.set(None);
+            self.shortcut("--release", MODES[i].0)
         }
     }
-    fn gesture(&self, practice: bool, id: usize, event: &str, style: &str) -> String {
+    fn gesture(&self, practice: bool, id: usize, event: &str, style: &str, at: Instant) -> String {
         self.call(
             if practice { "practice" } else { "gesture" },
             json!({"id":id,"event":event,"style":style,
-            "ms":self.0.starting.elapsed().as_millis() as u64}),
+            "ms":at.saturating_duration_since(self.0.starting.get()).as_millis() as u64}),
         )
         .ok()
         .and_then(|v| v.as_str().map(String::from))
         .unwrap_or_default()
     }
     pub(super) fn reset_keys(&self) {
-        self.gesture(false, 0, "reset", "hold");
-        self.gesture(true, 0, "reset", "hold");
+        let at = Instant::now();
+        self.gesture(false, 0, "reset", "hold", at);
+        self.gesture(true, 0, "reset", "hold", at);
     }
     pub(super) fn shortcut(&self, action: &str, mode: &str) {
-        if self.locked() || self.0.terminating.get() {
+        self.shortcut_at(action, mode, desktop::KeyEdge::capture());
+    }
+    pub(super) fn shortcut_at(&self, action: &str, mode: &str, edge: desktop::KeyEdge) {
+        if self.locked() || self.0.terminating.get() || edge.at < self.0.starting.get() {
             return;
         }
         if action == "--cancel" {
@@ -148,7 +153,9 @@ impl App {
         if matches!(page, Page::Setup(_)) && (!self.window().is_active() || (!practice && !probe)) {
             return;
         }
-        if !p.visible_keys().contains(&i) || self.0.bind_editor.get().is_some() {
+        if matches!(action, "--press" | "--toggle")
+            && (!p.visible_keys().contains(&i) || self.0.bind_editor.get().is_some())
+        {
             return;
         }
         let style = if action == "--toggle" {
@@ -159,20 +166,37 @@ impl App {
         let event = match action {
             "--press" | "--toggle" => "down",
             "--release" => "up",
+            #[cfg(windows)]
+            "released" => "released",
             "timeout" => "timeout",
             _ => return,
         };
-        let command = self.gesture(practice, i, event, style);
+        let at = if event == "timeout" {
+            Instant::now()
+        } else {
+            edge.at
+        };
+        // Do not start a microphone from an old GTK callback. A queued stop
+        // for an existing recording must still go through.
+        if !self.0.audio.active()
+            && (self.0.audio.retrying.get()
+                || self.0.checking_key.get()
+                || (cfg!(windows) && event == "down" && at.elapsed() > Duration::from_millis(500)))
+        {
+            return;
+        }
+        let command = self.gesture(practice, i, event, style, at);
         if action == "--toggle" {
-            self.gesture(practice, i, "up", style);
+            self.gesture(practice, i, "up", style, at);
         }
         match command.as_str() {
             "wait" => {
                 let app = self.clone();
                 let page = self.0.epoch.get();
-                glib::timeout_add_local_once(Duration::from_millis(320), move || {
+                let wait = Duration::from_millis(320).saturating_sub(edge.at.elapsed());
+                glib::timeout_add_local_once(wait, move || {
                     if !practice || app.0.epoch.get() == page {
-                        app.shortcut("timeout", MODES[i].0)
+                        app.shortcut_at("timeout", MODES[i].0, edge)
                     }
                 });
             }
@@ -180,9 +204,9 @@ impl App {
                 if let Some(status) = self.0.practice.borrow().as_ref() {
                     let done = command == "finish";
                     status.set_text(if done {
-                        "Das Kürzel funktioniert."
+                        tr!("Das Kürzel funktioniert.")
                     } else {
-                        "Erkannt. Das Mikrofon bleibt aus."
+                        tr!("Erkannt. Das Mikrofon bleibt aus.")
                     });
                     if let Some(group) = status.parent() {
                         if done {
@@ -193,8 +217,11 @@ impl App {
                     }
                 }
             }
-            "start" => self.begin_dictation(mode, probe, true),
-            "finish" => self.finish_dictation(),
+            // A key pressed during manual recording did not start that take.
+            // Its release (including focus loss) must not stop the take.
+            "start" if self.0.audio.active() => self.reset_keys(),
+            "start" => self.begin_dictation_at(mode, probe, true, edge),
+            "finish" => self.finish_dictation_at(edge),
             _ => (),
         }
     }

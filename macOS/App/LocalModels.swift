@@ -19,7 +19,7 @@ struct LocalModel: Identifiable {
         file = row.string("file")
     }
 
-    var size: String { ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file) }
+    var size: String { Int64(bytes).formatted(.byteCount(style: .file).locale(AppLanguage.locale)) }
     var featured: Bool {
         ["local/tiny", "local/base", "local/small", "local/medium", "local/turbo", "local/large-v3"].contains(id)
     }
@@ -62,14 +62,14 @@ struct LocalCapacity {
 
     func fits(_ item: LocalModel) -> Bool { item.installed || disk.map { $0 >= item.bytes + 100_000_000 } ?? true }
     func advice(_ item: LocalModel) -> String {
-        if !fits(item) { return "Zu wenig freier Speicher" }
-        if item.installed && !item.sizeOK { return "Datei unvollständig" }
+        if !fits(item) { return tr("Zu wenig freier Speicher") }
+        if item.installed && !item.sizeOK { return tr("Datei unvollständig") }
         if item.estimatedMemoryMB * 3 > memory || (item.estimatedMemoryMB > 2000 && cores < 6) {
-            return "Kann langsam sein"
+            return tr("Kann langsam sein")
         }
-        if item.id == "local/small" { return "Empfohlen" }
-        if item.estimatedMemoryMB > 2000 { return "Rechenintensiv" }
-        return "Gut geeignet"
+        if item.id == "local/small" { return tr("Empfohlen") }
+        if item.estimatedMemoryMB > 2000 { return tr("Rechenintensiv") }
+        return tr("Gut geeignet")
     }
 }
 
@@ -138,12 +138,13 @@ extension AppModel {
             local.rows.contains(where: { $0.id == item.id && $0.installed == remove })
         else { return }
         if remove && !prefs.assignedUses(item.id).isEmpty && local.ready(item.id) {
-            report("Weise zuerst unter „Audio & Sprache“ ein anderes Modell zu.", error: true)
+            report(tr("Weise zuerst unter „Audio & Sprache“ ein anderes Modell zu."), error: true)
             return
         }
         local.capacity = .current()
         guard remove || (local.runtime && local.capacity.fits(item)) else {
-            local.error = local.runtime ? "Für den Download ist zu wenig Platz frei." : "Die lokale Erkennung fehlt."
+            local.error =
+                local.runtime ? tr("Für den Download ist zu wenig Platz frei.") : tr("Die lokale Erkennung fehlt.")
             return
         }
         let initialModel = prefs.model

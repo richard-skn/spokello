@@ -1,3 +1,6 @@
+import AppKit
+import Carbon.HIToolbox
+import Combine
 import CoreAudio
 import Foundation
 
@@ -5,6 +8,8 @@ struct MeetingHint: Hashable {
     let app: String
     let isBrowser: Bool
     let bundleID: String
+    // Only a native input process can own a one-shot recording. Never persist it.
+    var inputPID: pid_t?
 
     private static let apps = [
         "us.zoom.xos": "Zoom", "com.microsoft.teams2": "Microsoft Teams", "com.microsoft.teams": "Microsoft Teams",
@@ -12,14 +17,21 @@ struct MeetingHint: Hashable {
         "com.tinyspeck.slackmacgap": "Slack", "com.hnc.Discord": "Discord", "net.whatsapp.WhatsApp": "WhatsApp",
         "net.whatsapp.WhatsAppDesktop": "WhatsApp", "org.whispersystems.signal-desktop": "Signal",
         "ru.keepcoder.Telegram": "Telegram", "org.telegram.desktop": "Telegram",
+        "org.jitsi.jitsi-meet": "Jitsi Meet", "com.citrixonline.GoToMeeting": "GoTo Meeting",
     ]
-    private static let browsers = [
+    static let browsers = [
         "com.apple.Safari": "Safari", "com.apple.SafariTechnologyPreview": "Safari Technology Preview",
         "com.google.Chrome": "Google Chrome", "org.chromium.Chromium": "Chromium", "org.mozilla.firefox": "Firefox",
         "app.zen-browser.zen": "Zen", "org.mozilla.firefoxdeveloperedition": "Firefox Developer Edition",
         "org.mozilla.nightly": "Firefox Nightly", "com.duckduckgo.macos.browser": "DuckDuckGo",
         "com.microsoft.edgemac": "Microsoft Edge", "com.brave.Browser": "Brave", "company.thebrowser.Browser": "Arc",
         "com.vivaldi.Vivaldi": "Vivaldi", "com.operasoftware.Opera": "Opera",
+        "com.google.Chrome.beta": "Chrome Beta", "com.google.Chrome.dev": "Chrome Dev",
+        "com.google.Chrome.canary": "Chrome Canary", "com.microsoft.edgemac.Beta": "Edge Beta",
+        "com.microsoft.edgemac.Dev": "Edge Dev", "com.microsoft.edgemac.Canary": "Edge Canary",
+        "com.brave.Browser.beta": "Brave Beta", "com.brave.Browser.nightly": "Brave Nightly",
+        "company.thebrowser.dia": "Dia", "net.librewolf.librewolf": "LibreWolf",
+        "com.operasoftware.OperaGX": "Opera GX", "net.imput.helium": "Helium",
     ]
     private static let helpers = [
         "com.apple.avconferenced": "com.apple.FaceTime", "us.zoom.zoomhybridconf": "us.zoom.xos",
@@ -46,17 +58,73 @@ struct MeetingHint: Hashable {
         }
         let parts = id.split(separator: ".", omittingEmptySubsequences: false)
         let parent = parts.prefix(while: { $0 != "helper" }).joined(separator: ".")
+        // A standalone Chromium web app can be reported with its own bundle ID.
+        // Resolve only known browser parents and well-formed extension IDs.
+        if let split = parent.range(of: ".app.", options: .backwards) {
+            let host = String(parent[..<split.lowerBound])
+            let code = parent[split.upperBound...]
+            if code.utf8.count == 32, code.utf8.allSatisfy({ (97...112).contains($0) }),
+                let browser = browsers.first(where: { $0.key.lowercased() == host })
+            {
+                guard !excluded.contains(where: { [id, parent, host].contains($0.lowercased()) }) else { return nil }
+                let name = code == "kjgfgldnnfoeklkmfkjfagphfepbbdan" ? "Google Meet" : browser.value
+                return Self(app: name, isBrowser: true, bundleID: name == "Google Meet" ? parent : browser.key)
+            }
+        }
         let key = helpers[parent]?.lowercased() ?? parent
         guard !excluded.contains(where: { [id, parent, key].contains($0.lowercased()) }) else { return nil }
         if let entry = apps.first(where: { $0.key.lowercased() == key })
             ?? browsers.first(where: { $0.key.lowercased() == key })
         {
-            return Self(app: entry.value, isBrowser: browsers[entry.key] != nil, bundleID: entry.key)
+            let browser = browsers[entry.key] != nil
+            return Self(app: entry.value, isBrowser: browser, bundleID: entry.key, inputPID: browser ? nil : pid)
         }
         guard let entry = included.first(where: { $0.key.lowercased() == key }) else { return nil }
         let name = entry.value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, name.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
-        return Self(app: String(name.prefix(64)), isBrowser: false, bundleID: entry.key)
+        // Registering a browser's web app explicitly must not promote it to
+        // a native recording source. Respect the host's exclusions as well.
+        let hosts = browsers.keys.map { $0.lowercased() }.filter { key.hasPrefix($0 + ".") }
+        let shared = sharedHelpers.keys.contains { key == $0 || key.hasPrefix($0 + ".") }
+        guard !shared || excluded.isEmpty, !excluded.contains(where: { hosts.contains($0.lowercased()) })
+        else { return nil }
+        let browser = !hosts.isEmpty || shared
+        return Self(app: String(name.prefix(64)), isBrowser: browser, bundleID: entry.key, inputPID: browser ? nil : pid)
+    }
+
+    /// Only after an opt-in and a sustained input signal from this exact browser.
+    /// Never ask the address bar for text or inspect sibling tabs or page contents.
+    func activeAddress() -> String? {
+        guard isBrowser, Self.browsers[bundleID] != nil, !Task.isCancelled, AXIsProcessTrusted(),
+            !IsSecureEventInputEnabled(), let front = NSWorkspace.shared.frontmostApplication,
+            front.bundleIdentifier == bundleID
+        else { return nil }
+        let pid = front.processIdentifier
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.08)
+        guard let window = app.element(kAXFocusedWindowAttribute), window.belongs(to: pid) else { return nil }
+        AXUIElementSetMessagingTimeout(window, 0.08)
+        var address = window.attribute(kAXDocumentAttribute)
+        if address == nil, var cursor = app.element(kAXFocusedUIElementAttribute) {
+            for _ in 0..<12 {
+                guard !Task.isCancelled, cursor.belongs(to: pid), !CFEqual(cursor, window) else { break }
+                AXUIElementSetMessagingTimeout(cursor, 0.08)
+                if cursor.attribute(kAXRoleAttribute) as? String == "AXWebArea" {
+                    if let owner = cursor.element(kAXWindowAttribute), CFEqual(owner, window) {
+                        address = cursor.attribute(kAXURLAttribute)
+                    }
+                    break
+                }
+                guard let parent = cursor.element(kAXParentAttribute) else { break }
+                cursor = parent
+            }
+        }
+        guard !Task.isCancelled, let raw = (address as? URL)?.absoluteString ?? (address as? String),
+            raw.hasPrefix("https://"), raw.utf8.count <= 8192, !IsSecureEventInputEnabled(),
+            NSWorkspace.shared.frontmostApplication == front,
+            let current = app.element(kAXFocusedWindowAttribute), CFEqual(window, current)
+        else { return nil }
+        return String(raw.prefix { $0 != "?" && $0 != "#" })
     }
 
     static func automaticChoices(excluding excluded: [String], including included: [String: String]) -> [MeetingHint]
@@ -77,18 +145,48 @@ struct MeetingHint: Hashable {
     }
 }
 
+/// The inspector receives categories only, never an app, process or address.
+enum MeetingSignal: Equatable {
+    case checking, unavailable, quiet, unknownApp, excluded, baseline, recent, pending
+    case detected(browser: Bool)
+}
+
 /// The first sample is a baseline. Prompts are offered once per app, including its helper processes.
 struct MeetingHintState {
+    enum Change: Equatable {
+        case hint(MeetingHint)
+        case ended
+    }
+
     static let delay: TimeInterval = 3
     private var initial = true
+    private var activeAtStart = Set<String>()
     private var heldUntil: [String: TimeInterval] = [:]
     private var pendingSince: TimeInterval = 0
     private(set) var pending: MeetingHint?
     private(set) var shown: MeetingHint?
+    private(set) var inputs = Set<MeetingHint>()
+
+    func signal(ifEmpty reason: MeetingSignal) -> MeetingSignal {
+        if let shown { return .detected(browser: shown.isBrowser) }
+        if pending != nil { return .pending }
+        if inputs.isEmpty { return reason }
+        return activeAtStart.isEmpty ? .recent : .baseline
+    }
+
+    // Hint priority can change while an authorized call is still running.
+    // Once recording, follow its exact source until it disappears.
+    func change(since previous: MeetingHint?, recording: MeetingHint?) -> Change? {
+        if let recording { return inputs.contains(recording) ? nil : .ended }
+        guard previous != shown else { return nil }
+        return shown.map(Change.hint) ?? .ended
+    }
 
     mutating func update(_ active: Set<MeetingHint>, now: TimeInterval) {
+        inputs = active
         let apps = Set(active.map(\.group))
-        if let shown, !apps.contains(shown.group) { self.shown = nil }
+        if initial { activeAtStart = apps } else { activeAtStart.formIntersection(apps) }
+        if let shown, !active.contains(shown) { self.shown = nil }
         heldUntil = heldUntil.filter { $0.value > now }
         for (app, until) in heldUntil where until == .infinity && !apps.contains(app) {
             heldUntil[app] = now + 120
@@ -99,7 +197,7 @@ struct MeetingHintState {
         initial = false
         let next = active.filter { heldUntil[$0.group] == nil }.min {
             if $0.isBrowser != $1.isBrowser { return !$0.isBrowser }
-            return $0.bundleID < $1.bundleID
+            return ($0.bundleID, $0.inputPID ?? 0) < ($1.bundleID, $1.inputPID ?? 0)
         }
         if next != pending {
             pending = next
@@ -113,7 +211,11 @@ struct MeetingHintState {
 }
 
 @MainActor
-final class MeetingDetection {
+final class MeetingDetection: ObservableObject {
+    enum Notice { case waiting, pageOpen, busy, offered, site, genericBrowser }
+    @Published private(set) var signal = MeetingSignal.checking
+    @Published var notice = Notice.waiting
+
     static var supported: Bool {
         guard #available(macOS 14.2, *) else { return false }
         var address = AudioProperty.processes.address
@@ -127,6 +229,7 @@ final class MeetingDetection {
 
     func start(
         excluding bundles: [String], including included: [String: String] = [:],
+        recording: @escaping () -> MeetingHint?,
         receive: @escaping (MeetingHint?) -> Void
     ) {
         let excluded = Set(bundles.map { $0.lowercased() })
@@ -139,11 +242,23 @@ final class MeetingDetection {
         let source = MeetingInputObserver(excluding: excluded, including: included)
         observer = source
         self.receive = receive
-        source.start { [weak self, weak source] previous, hint in
+        source.start(report: { [weak self, weak source] signal in
             DispatchQueue.main.async { [weak self, weak source] in
-                guard let self, let source, self.observer === source else { return }
+                guard let self, let source, self.observer === source, self.signal != signal else { return }
+                self.signal = signal
+            }
+        }) { [weak self, weak source] previous, snapshot in
+            DispatchQueue.main.async { [weak self, weak source] in
+                guard let self, let source, self.observer === source,
+                    let change = snapshot.change(since: previous, recording: recording())
+                else { return }
+                self.notice = .waiting
+                guard case .hint(let hint) = change else {
+                    self.receive?(nil)
+                    return
+                }
                 // A later call may start while the first app still holds its microphone.
-                if previous != nil, hint != nil {
+                if previous != nil {
                     self.receive?(nil)
                     guard self.observer === source else { return }
                 }
@@ -156,6 +271,8 @@ final class MeetingDetection {
         guard let observer else { return }
         self.observer = nil
         observer.stop()
+        signal = .checking
+        notice = .waiting
         let close = receive
         receive = nil
         close?(nil)
@@ -219,10 +336,11 @@ private struct AudioProperty: Hashable {
 private final class MeetingInputObserver {
     let excluded: Set<String>
     let included: [String: String]
-    private let queue = DispatchQueue(label: "Whisperless.meeting.hints", qos: .utility)
+    private let queue = DispatchQueue(label: "Spokello.meeting.hints", qos: .utility)
     private var properties = Set<AudioProperty>()
     private var state = MeetingHintState()
-    private var receive: ((MeetingHint?, MeetingHint?) -> Void)?
+    private var report: ((MeetingSignal) -> Void)?
+    private var receive: ((MeetingHint?, MeetingHintState) -> Void)?
     private var scheduled = false
     private var confirmation: DispatchWorkItem?
     // Keep the same Objective-C block identity on add/remove. A bridged Swift closure is reboxed per call.
@@ -251,8 +369,12 @@ private final class MeetingInputObserver {
         self.included = included
     }
 
-    func start(receive: @escaping (MeetingHint?, MeetingHint?) -> Void) {
+    func start(
+        report: @escaping (MeetingSignal) -> Void,
+        receive: @escaping (MeetingHint?, MeetingHintState) -> Void
+    ) {
         queue.async {
+            self.report = report
             self.receive = receive
             self.refresh()
         }
@@ -260,6 +382,7 @@ private final class MeetingInputObserver {
 
     func stop() {
         queue.async {
+            self.report = nil
             self.receive = nil
             self.confirmation?.cancel()
             self.listen(to: [])
@@ -296,7 +419,8 @@ private final class MeetingInputObserver {
                 confirmation?.cancel()
                 let previous = state.shown
                 state = MeetingHintState()
-                receive(previous, nil)
+                report?(.unavailable)
+                receive(previous, state)
             }
             return
         }
@@ -310,18 +434,39 @@ private final class MeetingInputObserver {
             wanted.insert(AudioProperty(id, kAudioDevicePropertyDeviceIsRunningSomewhere))
         }
         listen(to: wanted)
+        var empty: MeetingSignal = properties.contains(.processes) ? .quiet : .unavailable
         let active = Set(
             processes.compactMap { id -> MeetingHint? in
-                guard AudioProperty(id, kAudioProcessPropertyIsRunningInput).number() == 1,
-                    let pid = AudioProperty(id, kAudioProcessPropertyPID).number(), pid != getpid(),
-                    let bundle = AudioProperty(id, kAudioProcessPropertyBundleID).bundle()
-                else { return nil }
-                return MeetingHint.match(
-                    bundle, pid: pid_t(bitPattern: pid), excluding: excluded, including: included)
+                guard let input = AudioProperty(id, kAudioProcessPropertyIsRunningInput).number() else {
+                    if empty == .quiet { empty = .unavailable }
+                    return nil
+                }
+                guard input == 1 else { return nil }
+                guard let pid = AudioProperty(id, kAudioProcessPropertyPID).number() else {
+                    if empty == .quiet { empty = .unavailable }
+                    return nil
+                }
+                guard pid != getpid() else { return nil }
+                guard let bundle = AudioProperty(id, kAudioProcessPropertyBundleID).bundle() else {
+                    if empty == .quiet { empty = .unavailable }
+                    return nil
+                }
+                let owner = pid_t(bitPattern: pid)
+                let hint = MeetingHint.match(bundle, pid: owner, excluding: excluded, including: included)
+                if hint == nil && empty != .excluded {
+                    // Classify an exclusion using only the metadata already read for this signal.
+                    let blocked = !excluded.isEmpty
+                        && MeetingHint.match(bundle, pid: owner, excluding: [], including: included) != nil
+                    empty = blocked ? .excluded : .unknownApp
+                }
+                return hint
             })
         let previous = state
         state.update(active, now: ProcessInfo.processInfo.systemUptime)
-        if state.shown != previous.shown { receive(previous.shown, state.shown) }
+        report?(state.signal(ifEmpty: empty))
+        if state.shown != previous.shown || !previous.inputs.isSubset(of: active) {
+            receive(previous.shown, state)
+        }
         if state.pending != previous.pending {
             confirmation?.cancel()
             if state.pending != nil {

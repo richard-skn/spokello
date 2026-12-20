@@ -37,7 +37,7 @@ check_file() {
     printf '%-16s %s (%s)\n' "$result" "$2" "$3"
 }
 
-printf '%s\n' 'Laufzeit'
+printf '%s\n' 'Spokello · Laufzeit'
 check_file program /usr/bin/pw-record pipewire-audio
 check_file program /usr/bin/pipewire pipewire
 check_file data /usr/lib/libssl.so openssl

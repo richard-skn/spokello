@@ -1,26 +1,26 @@
 # From speech to a finished dictation
 
-[Documentation](../README.md) · [Getting started](../GETTING-STARTED.md) · [Inside Whisperless](../INSIDE.md) · [Project](../../README.md) · [Deutsch](../SPRACHE.md)
+[Documentation](../README.md) · [Getting started](../GETTING-STARTED.md) · [Inside Spokello](../INSIDE.md) · [Project](../../README.md) · [Deutsch](../SPRACHE.md)
 
-Place the caret in a text field. On a Mac, hold **Control–Option–2**, speak and release. On Windows and Linux the default combination is **Ctrl+Alt+2**. Confirm the binding under **Tastenkürzel** if you have customized it. Whisperless inserts the finished text into a confirmed field. You decide when to send it.
+Place the caret in a text field. On a Mac, hold **Control–Option–2**, speak and release. On Windows and Linux the default combination is **Ctrl+Alt+2**. Confirm the binding under **Shortcuts** if you have customized it. Spokello inserts the finished text into a confirmed field. You decide when to send it.
 
 ## Choose the speech route and text route
 
-Open **Anbieter** to manage [local models](LOKAL.md) and [cloud access](ANBIETER.md). Browsing the catalog leaves your active model unchanged. In **Audio & Sprache**, set up dictation, notes and meetings separately. On Mac, **Wie bei Diktaten** lets notes or meetings follow the dictation model.
+Open **Providers** to manage [local models](LOKAL.md) and [cloud access](ANBIETER.md). Browsing the catalog leaves your active model unchanged. In **Audio & Language**, set up dictation, notes and meetings separately. On Mac, **Same as dictation** lets notes or meetings follow the dictation model.
 
 | Speech route | When audio leaves the device | What happens next |
 | --- | --- | --- |
-| **Lokal · Open Source** | Audio stays on the device after the model download. | A local helper processes the finished recording without an API key. Dictation uses local formatting, with no live stream or extra online rewrite. |
-| **Nach dem Diktat** | After recording stops and the local audio check passes, the app sends an in-memory WAV to your selected provider. | The returned transcript may be formatted locally or sent to an authorized text model. Press **Esc** while recording to cancel before upload. |
+| **Local · Open source** | Audio stays on the device after the model download. | A local helper processes the finished recording without an API key. Dictation uses local formatting, with no live stream or extra online rewrite. |
+| **After dictation** | After recording stops and the local audio check passes, the app sends an in-memory WAV to your selected provider. | The returned transcript may be formatted locally or sent to an authorized text model. Press **Esc** while recording to cancel before upload. |
 | **Live** | Audio streams to OpenAI's `gpt-live-transcribe` while you speak. | Interim words can appear in the preview. Only the confirmed transcript is eligible for subsequent text processing. |
 
 The released app includes twelve file models across OpenAI, Groq, Mistral, Deepgram, ElevenLabs and xAI. See the [provider catalog](ANBIETER.md) for model-specific language support and access requirements.
 
-On Mac, choose **Audio & Sprache → Diktate → Textkorrektur**. **Schnell** formats the transcript locally without collecting a conversation excerpt. A cloud speech request may still be billable. To enable rewriting, choose a text model from OpenAI, Groq or Mistral. It needs its own provider access. OpenAI speech defaults to OpenAI correction for eligible modes. Review the selection after changing providers. A missing correction credential leaves local formatting available.
+On Mac, choose **Audio & Language → Dictations → Text correction**. **Fast** formats the transcript locally without collecting a conversation excerpt. A cloud speech request may still be billable. To enable rewriting, choose a text model from OpenAI, Anthropic, Groq or Mistral. It needs its own provider access. OpenAI speech defaults to OpenAI correction for eligible modes. Review the selection after changing providers. A missing correction credential leaves local formatting available.
 
-A separate text request contains recognized wording and potentially permitted context, without audio. **Originalgetreu** always skips the rewrite. Standard dictation in a recognized terminal skips it too. Speech requests to providers other than OpenAI include audio, model choice and supported language hints without chat excerpts or rewriting instructions.
+A separate text request contains recognized wording and potentially permitted context, without audio. **Verbatim** always skips the rewrite. Standard dictation in a recognized terminal skips it too. Speech requests to all providers include audio, model choice and supported language hints without chat excerpts or rewriting instructions.
 
-In GTK on [Linux](LINUX.md) and [Windows](WINDOWS.md), choose **Audio & Sprache → Diktate → Nachbearbeitung**. Configure speech and text for notes and meetings separately. GTK can adapt standard dictation to the active app. It skips adaptation in private mode, during setup and for quick notes. It sends no conversation excerpt with dictation.
+In GTK on [Linux](LINUX.md) and [Windows](WINDOWS.md), choose **Audio & Language → Dictations → Post-processing**. Configure speech and text for notes and meetings separately. GTK can adapt standard dictation to the active app. It skips adaptation in private mode, during setup and for quick notes. It sends no conversation excerpt with dictation.
 
 The [Linux command line](ARCH-LINUX.md) uses the standard style without detecting a target app. With a non-OpenAI API speech provider, an additional transfer to OpenAI requires an explicit `--text-model` selection.
 
@@ -28,12 +28,12 @@ The [Linux command line](ARCH-LINUX.md) uses the standard style without detectin
 
 | Control | What a successful result establishes |
 | --- | --- |
-| **Audio & Sprache → Pegel testen** | The microphone delivers samples. The local meter runs for up to 12 seconds without saving or sending audio. |
-| **Anbieter → Lokal · Open Source → Aktiv** | The local file has been verified and the helper is available. |
-| **Anbieter → API → Prüfen** | A read request with no audio checks model visibility for OpenAI, Groq and Mistral, token access for Deepgram or credential and team status for xAI. The ElevenLabs model list alone cannot establish key validity or Scribe access. |
-| **Einrichtung → Dein erstes Diktat** | The selected recognizer processes your voice. The result appears in setup without entering history or an external field. |
+| **Audio & Language → Test level** | The microphone delivers samples. The local meter runs for up to 12 seconds without saving or sending audio. |
+| **Providers → Local · Open source → Active** | The local file has been verified and the helper is available. |
+| **Providers → API → Check** | A read request with no audio checks model visibility for OpenAI, Anthropic, Groq and Mistral, token access for Deepgram or credential and team status for xAI. The ElevenLabs model list alone cannot establish key validity or Scribe access. |
+| **Setup → Your first dictation** | The selected recognizer processes your voice. The result appears in setup without entering history or an external field. |
 
-The spoken exercise can incur provider charges. It uses **Diktieren** in standard mode and **Originalgetreu** when advanced modes are separate. Use the correction shortcut to review a corrected dictation. A failed request leaves the provider and model selection in place.
+The spoken exercise can incur provider charges. It uses **Dictate** in standard mode and **Verbatim** when advanced modes are separate. Use the correction shortcut to review a corrected dictation. A failed request leaves the provider and model selection in place.
 
 ## Audio, languages and context
 
@@ -41,31 +41,37 @@ The input is signed 16-bit mono PCM at 24 kHz. A dictation lasts at most eight m
 
 You can select language hints such as `de` and `en` together. Each model determines which hints it accepts. On Mac, local Whisper receives an explicit language only when exactly one supported language is selected. Otherwise it detects the language automatically. Your other language choices remain available for API models.
 
-**Conversation context starts off.** On Mac, optional **Aktuelles Gespräch berücksichtigen** also requires active correction and a permitted external target. At capture start, up to 960 characters can come from the area around the caret and visible conversation fragments. The [core filter](../../crates/core/src/safety.rs) considers the last twelve lines and keeps at most 480 characters. It drops suspicious lines such as addresses, recognizable credentials and long digit sequences.
+**Conversation context starts off.** On Mac, the text provider may receive a short excerpt at the caret only when correction and context are enabled for a permitted destination. **Spellings from the chat** separately allows up to six spelling hints from visible messages in a recognized ChatGPT or Claude web conversation. The [core filter](../../crates/core/src/safety.rs) limits the combined context to 480 characters. The speech provider does not receive the excerpt. See [handoff limits](UEBERGABE.md).
 
-Setup, retries, excluded source apps and private mode omit this context. The chosen recognition and text processing can still run. The desktop apps omit previous dictionary rules and hints. If recognized text appears to contain credentials, extra rewriting is skipped. The [filter](DATEN.md) can miss secrets and never checks the audio itself.
+Setup, retries, excluded source apps and private mode omit this context. The chosen recognition and text processing can still run. Only explicitly activated [spellings](WOERTERBUCH.md) apply locally. No dictionary hints are sent. If recognized text appears to contain credentials, extra rewriting is skipped. The [filter](DATEN.md) can miss secrets and never checks the audio itself.
 
-Repeat transcription on Mac uses the selected file model even if live recognition is enabled. In GTK, select a non-live model before retrying. [Meetings](MEETINGS.md) have their own cloud approval and processing flow.
+Retry uses the selected file model even when live recognition is enabled. [Meetings](MEETINGS.md) have their own cloud approval and processing flow.
 
 ### OpenAI file and live recognition
 
-[File upload](../../crates/speech/src/http.rs) sends `dictation.wav` as `audio/wav`. The `gpt-transcribe` family takes `languages[]` form fields and permitted context as a prompt. Older models and custom IDs outside this family receive one language code when exactly one is selected. If a model ID comes back, it must match the selection or an accepted dated variant. A response without an ID lacks independent model confirmation.
+[File upload](../../crates/speech/src/http.rs) sends `dictation.wav` as `audio/wav`. The `gpt-transcribe` family takes `languages[]` form fields. Older models and custom IDs outside this family receive one language code when exactly one is selected. If a model ID comes back, it must match the selection or an accepted dated variant. A response without an ID lacks independent model confirmation.
 
-The [live adapter](../../crates/speech/src/live.rs) connects in the background. It buffers until model confirmation, then streams `audio/pcm` in 100 ms blocks. Language hints use JSON lists. A pause does not end the utterance. On release it sends the remainder and commits the buffer. The commit and completed-transcription events must have the same `item_id` in either order.
+The [live adapter](../../crates/speech/src/live.rs) connects in the background. It buffers until model confirmation, then streams `audio/pcm` in 100 ms blocks. Language hints use JSON lists. A pause does not end the utterance. On release the Mac can use `sealLive` to queue the remainder and commit while it checks the destination. `finish` does this if needed and waits for the result. Each utterance is committed only once. The commit and completed-transcription events must have the same `item_id` in either order. A missing [optional `delta` field](https://developers.openai.com/api/reference/resources/realtime/server-events) skips that preview update and keeps the session running.
 
-**Live-Vorschau** controls how much audio the preview considers. On Mac, **Früh**, **Ausgewogen** and **Gründlich** map to low, medium and high delay. Earlier words may be less reliable. GTK labels these choices **Schnell**, **Ausgewogen** and **Genau**. Preview delay does not predict time to the final transcript.
+**Live preview** controls how much audio the preview considers. On Mac, **Early**, **Balanced** and **Thorough** map to low, medium and high delay. Earlier words may be less reliable. GTK labels these choices **Fast**, **Balanced** and **Accurate**. Preview delay does not predict time to the final transcript.
 
 ### If focus changes during dictation
 
-The Mac follows the external field during capture and processing. A new field provides no new context or project to the current request. Explicit note destinations, setup and retries do not follow external focus.
+The Mac follows the external field until release. It rechecks that destination before insertion. Switching fields while waiting does not redirect the text. A new field provides no new context or project to the current request. Explicit note destinations, setup and retries do not follow external focus.
 
-A reported change clears unsent hints, even between transcription and rewriting. Returning to the original field does not undo this change. Sent hints can still influence a transcript, especially during live dictation. A rewrite using stale context can be discarded in favor of the original. A style change during a rewrite can also lead to local formatting for the new destination. There is no second rewrite request.
+A reported change clears unsent hints, even between transcription and rewriting. Returning to the original field does not undo this change. Previously submitted text requests cannot be recalled. A rewrite using stale context can be discarded in favor of the original. A style change during a rewrite can also lead to local formatting for the new destination. There is no second rewrite request.
 
-Whisperless asks for confirmation before writing to a new selection or to a different recipient after earlier context may have been used. A change before storage removes the previous app and project association. A late change cannot undo a completed save. See [Mac target verification](MAC-SYSTEM.md).
+Spokello asks for confirmation before writing to a new selection or to a different recipient after earlier context may have been used. A change before storage removes the previous app and project association. A late change cannot undo a completed save. See [Mac target verification](MAC-SYSTEM.md).
 
 ## Understand the delay after releasing the keys
 
-When a project or excerpt is involved, the Mac rechecks focus after the last audio packet if no switch is known. The completion job runs in the background. The interface accepts only the still-active job's result.
+When the recording indicator is enabled, the waveform switches to a processing animation as soon as recording stops. It has no timer or minimum duration. Each cycle is independent of progress. The indicator stays still with reduced motion. History still shows the length of the recording and setup still shows measured processing times.
+
+When dictating live to an external field on Mac, the app can finish sending audio while it checks the destination. The field must still pass the checks before the app can write. For [local dictation](LOKAL.md), the app can prepare the helper for smaller models while you speak. It only hands over audio after recording stops. Both paths can shorten the wait. Recognition and any selected text processing still have to finish.
+
+When you release the shortcut, the Mac can confirm only the last tracked field. It checks in the background so the waveform and Escape key stay responsive. A switch, new input or a missing confirmation within 850 ms revokes permission to write to that field. The text remains available as a draft. A late reply cannot choose another field or finish the job again.
+
+Editors can take time to expose new text after a write. Spokello checks again at short intervals without repeating the write. If history reports that insertion was unconfirmed, check the destination first. The text may already be there.
 
 A file upload and rewrite share a per-dictation HTTP client, connection pool and Tokio runtime. If the service keeps a connection open, two requests to the same endpoint can reuse it. Authorization belongs to each request. Live audio has its own WebSocket. There are no warm-up requests or extra rewrites of interim words.
 
@@ -77,27 +83,27 @@ A file upload and rewrite share a per-dictation HTTP client, connection pool and
 
 The partial times exclude final local formatting. Setup's total also includes the final audio packet and queueing. None of these readings measures time to insertion in another app.
 
-The [core](../../crates/core/src/engine.rs) can skip the rewrite for complete acknowledgements in **Diktieren** or **Intelligent korrigiert**. It requires exact capitalization and a final period or exclamation mark. Eligible German replies are “Ja”, “Nein”, “Okay”, “Danke”, “Danke schön”, “Vielen Dank”, “Gerne”, “Alles klar”, “Bis später”, “Bis morgen”, “Passt” and “Verstanden”. The English set is “Yes”, “No”, “Thanks”, “Thank you” and “Got it”.
+The [core](../../crates/core/src/engine.rs) can skip the rewrite for complete acknowledgements in **Dictate** or **Smart correction**. It requires exact capitalization and a final period or exclamation mark. Eligible German replies are “Ja”, “Nein”, “Okay”, “Danke”, “Danke schön”, “Vielen Dank”, “Gerne”, “Alles klar”, “Bis später”, “Bis morgen”, “Passt” and “Verstanden”. The English set is “Yes”, “No”, “Thanks”, “Thank you” and “Got it”.
 
-This applies only without context, keywords or replacements and excludes setup, retries and explicit note targets. “Thank you!” qualifies. “Thank you?” and “Thank you for the help!” do not.
+This applies when context and keywords are absent and replacements leave the wording unchanged. Setup, retries and explicit note targets are excluded. “Thank you!” qualifies. “Thank you?” and “Thank you for the help!” do not.
 
 ## Choose a writing style
 
-For **Diktieren**, the Mac chooses a [profile](../../macOS/App/Preferences.swift) locally. This does not require chat context or browser-tab access. App identifiers and window titles do not become model instructions.
+For **Dictate**, the Mac chooses a [profile](../../macOS/App/Preferences.swift) locally. This does not require chat context or browser-tab access. App identifiers and window titles do not become model instructions.
 
 - **General fields** preserve wording and add appropriate paragraphs. A short sentence may remain unchanged.
 - **Messaging apps**, including WhatsApp, Signal and Telegram, keep messages compact. Preserve greetings, tone and sign-offs. Local formatting respects explicitly spoken lists without inferring task lists.
 - **ChatGPT, Claude and Codex** receive a more structured input while retaining background, examples, requests, questions and conditions.
 - **Supported terminals** use the original recognition with limited single-line formatting. This precaution also applies in private mode and excluded apps. Other excluded apps and private dictation generally use the general style.
 
-Under **Tastenkürzel → Erweitert**, separate shortcuts choose the mode independently of the app.
+Under **Shortcuts → Advanced**, separate shortcuts choose the mode independently of the app.
 
 | Mac default | Mode | Expected behavior |
 | --- | --- | --- |
-| ⌃ ⌥ 1 | **Originalgetreu** | Keep the transcript without automatic layout or a second model request. |
-| ⌃ ⌥ 2 | **Intelligent korrigiert** | Smooth sentences and punctuation, remove filler sounds and accidental repetition, preserve tone and perspective. |
-| ⌃ ⌥ 3 | **KI-Prompt** | Organize goals, context and requirements. A request can become a direct instruction. A question remains a question. |
-| ⌃ ⌥ 4 | **Schnelle Notiz** | Use correction mode and target the note inbox. Initially disabled. |
+| ⌃ ⌥ 1 | **Verbatim** | Keep the transcript without automatic layout or a second model request. |
+| ⌃ ⌥ 2 | **Smart correction** | Smooth sentences and punctuation, remove filler sounds and accidental repetition, preserve tone and perspective. |
+| ⌃ ⌥ 3 | **AI prompt** | Organize goals, context and requirements. A request can become a direct instruction. A question remains a question. |
+| ⌃ ⌥ 4 | **Quick note** | Use correction mode and target the note inbox. Initially disabled. |
 
 The prompt mode asks the model to preserve reasons, examples, exceptions, prohibitions, dependencies and open decisions. It should take the final version of an explicit self-correction and retain uncertain wording. It must neither act on dictated instructions nor answer questions or invent constraints. Check the result before use. With rewriting disabled, only local formatting is available.
 
@@ -105,11 +111,12 @@ The prompt mode asks the model to preserve reasons, examples, exceptions, prohib
 
 The speech library separates the editing instructions from the source text. Dictation styles send the wording plus authorized hints. A note action receives the displayed selection or note body. Only a requested summary is intended to shorten that note. A meeting analysis requests separate lists of points, decisions and tasks.
 
-| Text route | Request and response handling in Alpha 9 |
+| Text route | Request and response handling in 0.1.0 |
 | --- | --- |
 | OpenAI | Responses API without tools, with storage disabled on the request. The output budget is 8,192 tokens including reasoning. Luna uses reasoning effort `none`, Sol and Astra use `low`. Other IDs leave the setting unspecified. |
 | Groq | Chat completions with up to 8,192 completion tokens and low reasoning effort. |
 | Mistral | Chat completions with an 8,192-token limit. The adapter recognizes the equivalent versioned name for the bundled Small model. |
+| Anthropic | Messages API with up to 8,192 output tokens, using a separate key for [text requests](ANBIETER.md). |
 
 Incomplete, refused or mismatched responses are rejected. The OpenAI adapter accepts dated variants of the selected model. For phased messages it keeps only `final_answer` and joins text parts without added line breaks. Unrequested tool calls are not executed. Request settings and local retention preferences cannot guarantee that a provider retains no data.
 
@@ -128,7 +135,7 @@ If a model returns the source verbatim, local processing may remove isolated Ger
 
 The standard terminal style skips AI correction. At least three parallel natural-language instructions on one line can be separated with ` • `. Two instructions, ordinary narrative, recognized commands, redirects and multiline input remain unchanged. No shell syntax or line breaks are added. Advanced modes retain their own text processing.
 
-If you switch to a terminal after processing elsewhere, review any changed standard dictation with **Text prüfen**. Compare or restore the original as needed. **Zurück** keeps edits without approval. **Ziel wählen** accepts the displayed text for target selection. Only **Hier einfügen** authorizes the [active terminal destination](MAC-SYSTEM.md). One line of up to 8,192 UTF-8 bytes is allowed, without control or format characters. The app briefly uses the clipboard, reads no terminal output and never presses Return. Review the line before executing it. An unconfirmed write blocks repetition through this path.
+If you switch to a terminal after processing elsewhere, review any changed standard dictation with **Review text**. Compare or restore the original as needed. **Back** keeps edits without approval. **Choose destination** accepts the displayed text for target selection. Only **Insert here** authorizes the [active terminal destination](MAC-SYSTEM.md). One line of up to 8,192 UTF-8 bytes is allowed, without control or format characters. The app briefly uses the clipboard, reads no terminal output and never presses Return. Review the line before executing it. An unconfirmed write blocks repetition through this path.
 
 ## Check meaning before insertion
 
@@ -146,9 +153,9 @@ The comparison can miss a changed relationship between a time and a weekday, an 
 
 ### If a correction looks unsafe
 
-On Mac, **Allgemein → Diktate → Unsichere Korrekturen prüfen** starts off. For ordinary dictations, a failed or suspect rewrite falls back to the original wording, possibly with local paragraphs or lists. Standard-mode setup and retries also use that fallback. The original transcript stays unchanged. Warnings distinguish a possible content change, a failed rewrite and a stale destination without displaying dictated text or a provider's response body.
+On Mac, **General → Dictations → Review uncertain corrections** starts off. For ordinary dictations, a failed or suspect rewrite falls back to the original wording, possibly with local paragraphs or lists. Standard-mode setup and retries also use that fallback. The original transcript stays unchanged. Warnings distinguish a possible content change, a failed rewrite and a stale destination without displaying dictated text or a provider's response body.
 
-With review enabled, a suspect rewrite stays only in a time-limited draft. Automatic layout pauses during review. **Zurück** or **Esc** keeps nonempty edits. **Ziel wählen** confirms the text. History and word counts use the original while review is pending.
+With review enabled, a suspect rewrite stays only in a time-limited draft. Automatic layout pauses during review. **Back** or **Esc** keeps nonempty edits. **Choose destination** confirms the text. History and word counts use the original while review is pending.
 
 GTK requests the original on a warning. The Linux CLI uses the original with possible local formatting in standard mode and the raw transcript in correction and prompt modes. A storage error alone does not trigger content review. An unsaved note remains available temporarily. If speech recognition itself fails there is no transcript to insert.
 
@@ -156,8 +163,8 @@ GTK requests the original on a warning. The Linux CLI uses the original with pos
 
 **Esc** cancels an active attempt without waiting for a network response. It signals the local helper, upload, live session and text request as applicable. During recording, cancellation closes live recognition without requesting completion. During processing it stops waiting even if completion is already in flight. Previously sent audio and text cannot be recalled.
 
-Escape can still prevent pending insertion after the core has finished. At that point a permitted local save may already have completed. The app reports this distinction. A live connection error remains visible even for short or silent input. Unusable audio is discarded. Sufficient audible material may remain in history when failed audio retention is enabled. Start any retry yourself.
+Escape can still prevent pending insertion after the core has finished. At that point a permitted local save may already have completed. The app reports this distinction. A live connection error remains visible even for short or silent input. Unusable audio is discarded. Sufficient audible material may remain in history when failed audio retention is enabled. Without audio retention, an eligible failed live recording can remain briefly in memory for [manual recovery](UEBERGABE.md). Start any retry yourself.
 
 The core checks the active attempt before saving. A canceled attempt, setup exercise or private dictation creates no new stored recording. Private dictation creates no text history or statistics. An explicit note can be saved after review. Automatic fallback to a note is disabled.
 
-Cloud requests use fixed HTTPS destinations and live recognition uses WSS. The client follows no redirects and makes no automatic retry. Connection setup and credential checks have 15-second limits. A complete HTTP request can take up to 120 seconds and live completion up to 90 seconds. These operations run off the interface thread. The speech library does not write audio or text to disk. The app applies its own [retention settings](DATEN.md).
+Cloud requests use fixed HTTPS destinations and live recognition uses WSS. The client follows no redirects. It can retry a transient live handshake failure once, before sending settings or audio. Each handshake has five seconds. HTTP connection setup and key checks have 15-second limits. A full HTTP request can take up to 120 seconds. Automatic cleanup in `standard`, `message` and `structured` has eight seconds for the first 500 characters and four more for each additional group of up to 500, capped at 120 seconds. On timeout the original transcript remains available and the review setting still applies. Explicit edits, prompts and summaries keep the full timeout. On Mac, the dictation keychain lookup has a separate 12-second limit. If that lookup times out after audio has arrived and the user’s settings allow temporary recovery or storage of failed audio, capture continues until release. A late response cannot start transmission. Live completion has 12 seconds for up to 30 seconds of audio, 25 seconds for up to two minutes, and 45 seconds for longer recordings. This budget starts with the first request to finalize the stream. Checking the field in parallel cannot restart the timer. Waiting for the keychain and any subsequent text processing can increase the visible delay. Spokello continues to read provider responses while an upload is blocked. For example, it can receive a quota error before all audio has been sent. The code `WL-LIVE-04` alone cannot establish whether the full recording arrived. These operations run off the interface thread. The speech library does not write audio or text to disk. The app applies its own [retention settings](DATEN.md).

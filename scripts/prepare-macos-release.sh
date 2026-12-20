@@ -4,7 +4,7 @@ set -euo pipefail
 umask 077
 unset CDPATH
 cd -P -- "$(dirname "$0")/.."
-stop() { printf 'Whisperless: %s\n' "$1" >&2; exit 1; }
+stop() { printf 'Spokello: %s\n' "$1" >&2; exit 1; }
 local_build=0
 if [[ ${1:-} == --local ]]; then local_build=1; shift; fi
 [[ $# == 1 && $1 == /* ]] || stop 'Aufruf: ./scripts/prepare-macos-release.sh [--local] /absoluter/Pfad/zum/Signierschlüssel'
@@ -13,8 +13,8 @@ if ((local_build)); then
 else
     ./scripts/verify-package.sh
 fi
-version=$(plutil -extract WhisperlessVersion raw dist/release/Whisperless.app/Contents/Info.plist)
-name="Whisperless-$version"
+version=$(plutil -extract WhisperlessVersion raw dist/release/Spokello.app/Contents/Info.plist)
+name="Spokello-$version"
 output="$PWD/dist/$name-macOS"
 [[ ! -e $output && ! -L $output ]] || stop 'Der Ausgabeordner existiert bereits. Vorhandene Dateien bleiben unverändert.'
 work=$(mktemp -d "$PWD/dist/.mac-release.XXXXXXXX")

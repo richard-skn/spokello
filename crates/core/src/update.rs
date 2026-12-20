@@ -20,8 +20,8 @@ type Result<T> = std::result::Result<T, &'static str>;
 const INVALID: &str = "Das Update ist unvollständig, abgelaufen oder nicht vertrauenswürdig.";
 const STORAGE: &str =
     "Der Update-Ordner ist nicht sicher zugänglich. Prüfe Speicherplatz und Zugriffsrechte.";
-const MANIFEST: &str = "Whisperless-Update-v1.json";
-const SIGNATURE: &str = "Whisperless-Update-v1.sig";
+const MANIFEST: &str = "Spokello-Update-v1.json";
+const SIGNATURE: &str = "Spokello-Update-v1.sig";
 const MAX_MANIFEST: u64 = 64 * 1024;
 const MAX_SIGNATURE: u64 = 72;
 const MAX_RECORD: u64 = 1 + MAX_SIGNATURE + MAX_MANIFEST;
@@ -100,8 +100,8 @@ impl Platform {
 
     fn filename(self, v: &str) -> String {
         match self {
-            Self::Mac => format!("Whisperless-{v}-macos-arm64.zip"),
-            Self::Windows => format!("Whisperless-{v}-windows-x86_64.exe"),
+            Self::Mac => format!("Spokello-{v}-macos-arm64.zip"),
+            Self::Windows => format!("Spokello-{v}-windows-x86_64.exe"),
             #[cfg(target_os = "linux")]
             Self::Linux(format) => format.filename(v),
         }
@@ -165,10 +165,21 @@ impl Manifest {
             Platform::Linux(format) => parsed.assets.linux.select(format),
         }
         .ok_or(INVALID)?;
+        let expected = platform.filename(&parsed.version);
+        // A signed Alpha receipt may still be in the shared cache after a manual
+        // upgrade. Only the two old, superseded builds qualify for cleanup.
+        // newer() rejects them before any handoff to an installer.
+        let legacy = matches!(
+            (parsed.version.as_str(), parsed.build),
+            ("0.1.0-alpha.8", 8) | ("0.1.0-alpha.9", 9)
+        ) && asset.name
+            == expected
+                .replace("Spokello", "Whisperless")
+                .replace("spokello", "whisperless");
         if parsed.schema != 1
             || version(&parsed.version).is_none()
             || parsed.build == 0
-            || asset.name != platform.filename(&parsed.version)
+            || (asset.name != expected && !legacy)
             || !(1..=MAX_PACKAGE).contains(&asset.size)
             || asset.sha256.len() != 64
             || !asset
@@ -193,9 +204,10 @@ impl Manifest {
     }
 
     fn newer(&self) -> Result<bool> {
-        Ok(self.build > installed_build()?
-            && version(&self.version).ok_or(INVALID)?
-                > version(env!("CARGO_PKG_VERSION")).ok_or(INVALID)?)
+        let installed = env!("CARGO_PKG_VERSION");
+        Ok((installed.contains('-') || !self.version.contains('-'))
+            && self.build > installed_build()?
+            && version(&self.version).ok_or(INVALID)? > version(installed).ok_or(INVALID)?)
     }
 
     fn valid_now(&self) -> Result<()> {

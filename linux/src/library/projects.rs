@@ -5,7 +5,7 @@ pub(super) fn all(app: &App) -> Result<Vec<Value>, String> {
     items
         .as_array()
         .cloned()
-        .ok_or_else(|| "Projekte nicht verfügbar.".into())
+        .ok_or_else(|| tr!("Projekte nicht verfügbar.").into())
 }
 
 pub(super) fn name<'a>(projects: &'a [Value], id: &Value) -> &'a str {
@@ -36,8 +36,8 @@ pub(super) fn picker(description: &str) -> gtk::DropDown {
             name.set_tooltip_text(Some(&value.string()));
         }
     });
-    picker.set_factory(Some(&factory));
     crate::ui::searchable(&picker);
+    picker.set_factory(Some(&factory));
     accessible(&picker, description);
     picker
 }
@@ -45,9 +45,9 @@ pub(super) fn picker(description: &str) -> gtk::DropDown {
 pub(super) fn fill(picker: &gtk::DropDown, list: &[Value], filter: bool) {
     let mut entries = Vec::with_capacity(list.len() + 2);
     if filter {
-        entries.push("Alle Notizen");
+        entries.push(tr!("Alle Notizen"));
     }
-    entries.push("Eingang");
+    entries.push(tr!("Eingang"));
     entries.extend(list.iter().map(|p| field(p, "name")));
     picker.set_model(Some(&gtk::StringList::new(&entries)));
 }
@@ -78,20 +78,20 @@ struct Manager {
 }
 
 pub(super) fn manage(app: &App, changed: impl Fn() + 'static) {
-    let (window, body) = sheet(&app.window(), "Projekte", 490);
+    let (window, body) = sheet(&app.window(), tr!("Projekte"), 490);
     let form = row(8);
     let input = gtk::Entry::builder()
-        .placeholder_text("Projektname")
+        .placeholder_text(tr!("Projektname"))
         .hexpand(true)
         .build();
-    accessible(&input, "Projektname");
+    accessible(&input, tr!("Projektname"));
     let editor = Rc::new(Manager {
         app: app.clone(),
         window: window.downgrade(),
         name: input,
         id: RefCell::new(Value::Null),
-        save: gtk::Button::with_label("Anlegen"),
-        cancel: gtk::Button::with_label("Abbrechen"),
+        save: gtk::Button::with_label(tr!("Anlegen")),
+        cancel: gtk::Button::with_label(tr!("Abbrechen")),
         error: hint(""),
         items: column(4),
     });
@@ -123,7 +123,7 @@ pub(super) fn manage(app: &App, changed: impl Fn() + 'static) {
     body.append(&files);
     let end = row(8);
     end.append(&filler());
-    end.append(&dismiss(&window, "Fertig"));
+    end.append(&dismiss(&window, tr!("Fertig")));
     body.append(&end);
     editor.reload();
     window.connect_close_request(move |_| {
@@ -145,8 +145,11 @@ impl Manager {
         let editing = !item.is_null();
         self.id.replace(item["id"].clone());
         self.name.set_text(field(item, "name"));
-        self.save
-            .set_label(if editing { "Umbenennen" } else { "Anlegen" });
+        self.save.set_label(if editing {
+            tr!("Umbenennen")
+        } else {
+            tr!("Anlegen")
+        });
         self.cancel.set_visible(editing);
         self.report("");
         self.name.grab_focus();
@@ -158,7 +161,7 @@ impl Manager {
         }
         let name = self.name.text();
         if name.trim().is_empty() || name.len() > 192 {
-            self.report("Bitte gib einen kurzen Namen ein.");
+            self.report(tr!("Bitte gib einen kurzen Namen ein."));
             return;
         }
         let id = self.id.borrow().clone();
@@ -179,19 +182,22 @@ impl Manager {
             return;
         };
         let id = item["id"].clone();
-        let prompt = format!("Projekt „{}“ löschen?", field(item, "name"));
+        let prompt = tr!("Projekt „{0}“ löschen?", field(item, "name"));
         let editor = Rc::clone(self);
         confirm(
             &window,
             &prompt,
-            "Die Notizen bleiben im Eingang. Die übrigen Daten dieses Projekts werden dauerhaft gelöscht.",
-            &["Abbrechen", "Projekt löschen"],
+            tr!(
+                "Die Notizen bleiben im Eingang. Die übrigen Daten dieses Projekts werden dauerhaft gelöscht."
+            ),
+            &[tr!("Abbrechen"), tr!("Projekt löschen")],
             move |_| {
                 if editor.app.locked() || editor.window.upgrade().is_none() {
                     return;
                 }
                 match editor.app.call("deleteProject", json!({"id":id})) {
                     Ok(_) => {
+                        dictionary::forget(&id);
                         editor.edit(&Value::Null);
                         editor.reload();
                     }
@@ -211,9 +217,9 @@ impl Manager {
             }
         };
         if projects.is_empty() {
-            self.items.append(&hint(
-                "Mit Projekten kannst du zusammengehörige Notizen gruppieren.",
-            ));
+            self.items.append(&hint(tr!(
+                "Mit Projekten kannst du zusammengehörige Notizen gruppieren."
+            )));
         }
         for project in projects {
             let entry = row(6);
@@ -224,7 +230,7 @@ impl Manager {
             let edit = project.clone();
             entry.append(&icon_button(
                 "document-edit-symbolic",
-                "Projekt umbenennen",
+                tr!("Projekt umbenennen"),
                 move || {
                     if let Some(manager) = editor.upgrade() {
                         manager.edit(&edit)
@@ -234,7 +240,7 @@ impl Manager {
             let editor = Rc::downgrade(self);
             entry.append(&icon_button(
                 "user-trash-symbolic",
-                "Projekt löschen",
+                tr!("Projekt löschen"),
                 move || {
                     if let Some(manager) = editor.upgrade() {
                         manager.remove(&project)

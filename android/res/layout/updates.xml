@@ -7,7 +7,7 @@
         <Button android:id="@+id/check" style="@style/Link" android:text="Jetzt suchen" />
         <CheckBox android:id="@+id/automatic" style="@style/Option" android:text="Automatisch prüfen und laden" />
         <TextView style="@style/Note"
-            android:text="Beim Start und etwa alle zwölf Stunden sucht Whisperless auf GitHub nach Updates. Zum Installieren ist deine Bestätigung nötig." />
+            android:text="Beim Start und etwa alle zwölf Stunden sucht Spokello auf GitHub nach Updates. Zum Installieren ist deine Bestätigung nötig." />
         <CheckBox android:id="@+id/notifications" style="@style/Option" android:text="Bei neuen Versionen benachrichtigen" />
         <Button android:id="@+id/access" style="@style/Link" />
     </LinearLayout>

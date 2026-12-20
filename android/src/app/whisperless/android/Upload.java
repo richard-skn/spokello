@@ -31,7 +31,7 @@ final class Upload {
             throw new IllegalArgumentException();
         }
         check();
-        String boundary = "Whisperless-" + UUID.randomUUID();
+        String boundary = "Spokello-" + UUID.randomUUID();
         boolean scribe = provider == Provider.ELEVENLABS;
         boolean raw = provider == Provider.DEEPGRAM;
         byte[] head = new byte[0], tail = new byte[0];

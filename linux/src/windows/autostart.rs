@@ -9,7 +9,8 @@ use windows_sys::{
 };
 
 const RUN: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
-const NAME: PCWSTR = w!("Whisperless");
+const NAME: PCWSTR = w!("Spokello");
+const LEGACY: PCWSTR = w!("Whisperless");
 const FAILED: &str = "Windows konnte den Autostart für dein Konto nicht ändern.";
 const FOREIGN: &str =
     "Der bestehende Autostart-Eintrag gehört zu einem anderen Pfad und bleibt erhalten.";
@@ -20,12 +21,12 @@ fn command() -> Result<Vec<u16>> {
     units.extend(path.as_os_str().encode_wide());
     units.extend("\" --background\0".encode_utf16());
     if units.len() > 260 {
-        return Err("Der Installationspfad ist für den Windows-Autostart zu lang.".into());
+        return Err(tr!("Der Installationspfad ist für den Windows-Autostart zu lang.").into());
     }
     Ok(units)
 }
 
-fn read(expected: &[u16]) -> Result<bool> {
+fn read(name: PCWSTR, expected: &[u16]) -> Result<bool> {
     let mut value = [0u16; 261];
     let mut bytes = size_of_val(&value) as u32;
     // SAFETY: both names are constant null-terminated UTF-16 strings. Only the
@@ -34,7 +35,7 @@ fn read(expected: &[u16]) -> Result<bool> {
         RegGetValueW(
             HKEY_CURRENT_USER,
             RUN,
-            NAME,
+            name,
             RRF_RT_REG_SZ | RRF_NOEXPAND,
             ptr::null_mut(),
             value.as_mut_ptr().cast(),
@@ -51,31 +52,53 @@ fn read(expected: &[u16]) -> Result<bool> {
 }
 
 pub fn autostart_enabled() -> bool {
-    command().and_then(|v| read(&v)).unwrap_or(false)
+    command().is_ok_and(|cmd| {
+        [NAME, LEGACY]
+            .iter()
+            .any(|&name| read(name, &cmd) == Ok(true))
+    })
 }
 
 pub fn set_autostart(enabled: bool) -> Result<()> {
     let cmd = command()?;
-    if enabled == read(&cmd)? {
+    // Keep an existing entry under its original name. Renaming a Run value could
+    // circumvent a user's decision to disable it in Windows startup settings.
+    let active = [NAME, LEGACY].map(|name| (name, read(name, &cmd)));
+    if active.iter().any(|(_, state)| *state == Ok(true)) {
+        if !enabled {
+            for (name, state) in active {
+                if state == Ok(true) {
+                    // SAFETY: only delete a fixed value with our exact command.
+                    if !read(name, &cmd)?
+                        || unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, name) }
+                            != ERROR_SUCCESS
+                        || read(name, &cmd)?
+                    {
+                        return Err(FAILED.into());
+                    }
+                }
+            }
+        }
         return Ok(());
     }
-    // SAFETY: the value includes the final NUL and the count is in bytes. A
-    // changed or foreign value fails the preflight above and is never replaced.
+    for (_, state) in active {
+        state?;
+    }
+    if !enabled {
+        return Ok(());
+    }
+    // SAFETY: the value includes the final NUL and the count is in bytes.
     let status = unsafe {
-        if enabled {
-            RegSetKeyValueW(
-                HKEY_CURRENT_USER,
-                RUN,
-                NAME,
-                REG_SZ,
-                cmd.as_ptr().cast(),
-                size_of_val(cmd.as_slice()) as u32,
-            )
-        } else {
-            RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, NAME)
-        }
+        RegSetKeyValueW(
+            HKEY_CURRENT_USER,
+            RUN,
+            NAME,
+            REG_SZ,
+            cmd.as_ptr().cast(),
+            size_of_val(cmd.as_slice()) as u32,
+        )
     };
-    if status == ERROR_SUCCESS && read(&cmd)? == enabled {
+    if status == ERROR_SUCCESS && read(NAME, &cmd)? {
         Ok(())
     } else {
         Err(FAILED.into())

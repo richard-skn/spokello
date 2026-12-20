@@ -3,22 +3,24 @@
 set -euo pipefail
 unset CDPATH
 cd -P -- "$(dirname "$0")/.."
-stop() { printf 'Whisperless: %s\n' "$1" >&2; exit 1; }
+stop() { printf 'Spokello: %s\n' "$1" >&2; exit 1; }
 [[ $# == 0 || ( $# == 1 && ${1:-} == --local-repack ) ]] || stop 'Aufruf: ./scripts/package-installer.sh [--local-repack]'
-app="$PWD/dist/release/Whisperless.app"
+app="$PWD/dist/release/Spokello.app"
 out="$PWD/dist/installer"
 [[ ! -L $out ]] || stop 'Ungültiger Installer-Ordner.'
 if [[ ${1:-} == --local-repack ]]; then out="$out/local"; fi
 [[ ! -L dist && ! -L dist/release && ! -L $app && ! -L $out &&
-    -d $app && $(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist") == app.whisperless.macos ]] ||
+    -d $app && -x $app/Contents/MacOS/Spokello && -x $app/Contents/Helpers/spokello-mcp &&
+    $(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist") == app.whisperless.macos &&
+    $(plutil -extract CFBundleExecutable raw "$app/Contents/Info.plist") == Spokello ]] ||
     stop 'Bitte zuerst die Mac-App als Release bauen.'
 version=$(plutil -extract WhisperlessVersion raw "$app/Contents/Info.plist")
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9a-zA-Z.+-]+)?$ &&
-   $(head -n 1 "$app/Contents/Resources/Build.txt") == "Whisperless $version (release)" ]] || stop 'Kein Release.'
+   $(head -n 1 "$app/Contents/Resources/Build.txt") == "Spokello $version (release)" ]] || stop 'Kein Release.'
 codesign --verify --deep --strict "$app"
 mkdir -p "$out"
-name="Whisperless-$version-Installer.zip"
-update="Whisperless-$version-macos-arm64.zip"
+name="Spokello-$version-Installer.zip"
+update="Spokello-$version-macos-arm64.zip"
 for archive in "$name" "$update"; do
     for file in "$out/$archive" "$out/$archive.sha256"; do
         [[ ! -L $file && ( ! -e $file || -f $file ) ]] || stop 'Unbekanntes Ausgabeziel.'
@@ -31,34 +33,54 @@ for archive in "$name" "$update"; do
 done
 work=$(mktemp -d "$out/.installer.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
-bundle="$work/Whisperless installieren.app"
+# Keep the staging area private, but produce a readable installer for all users.
+umask 022
+bundle="$work/Spokello installieren.app"
 contents="$bundle/Contents"
 mkdir -p "$contents"/{MacOS,Resources,Helpers}
-ditto --norsrc --noextattr --noacl "$app" "$contents/Helpers/Whisperless.app"
+mkdir -p "$contents/Resources/Localization"
+install -m 644 scripts/installer-locales/*.json "$contents/Resources/Localization/"
+ditto --norsrc --noextattr --noacl "$app" "$contents/Helpers/Spokello.app"
 cp "$app/Contents/Resources/Icon.icns" "$contents/Resources/Icon.icns"
 plist="$contents/Info.plist"
 cp "$app/Contents/Info.plist" "$plist"
 plutil -remove NSMicrophoneUsageDescription "$plist"
 plutil -remove NSAudioCaptureUsageDescription "$plist"
 plutil -replace CFBundleIdentifier -string app.whisperless.installer "$plist"
-plutil -replace CFBundleName -string "Whisperless installieren" "$plist"
-plutil -replace CFBundleDisplayName -string "Whisperless installieren" "$plist"
-plutil -replace CFBundleExecutable -string WhisperlessInstaller "$plist"
+plutil -replace CFBundleName -string "Spokello installieren" "$plist"
+plutil -replace CFBundleDisplayName -string "Spokello installieren" "$plist"
+plutil -replace CFBundleExecutable -string SpokelloInstaller "$plist"
+# Keep the on-disk name used by the DMG and installer scripts. Finder uses
+# the same localized title as the window, including on non-German Macs.
+for directory in macOS/Resources/*.lproj; do
+    locale=${directory##*/}
+    title="Spokello installieren"
+    if [[ $locale != de.lproj ]]; then
+        title=$(plutil -extract "$title" raw "$contents/Resources/Localization/${locale%.lproj}.json")
+    fi
+    [[ -n $title ]] || stop 'Der lokalisierte Installername fehlt.'
+    mkdir "$contents/Resources/$locale"
+    strings="$contents/Resources/$locale/InfoPlist.strings"
+    plutil -create binary1 "$strings"
+    plutil -insert CFBundleName -string "$title" "$strings"
+    plutil -insert CFBundleDisplayName -string "$title" "$strings"
+done
 flags=(-parse-as-library -swift-version 5 -target arm64-apple-macosx14.0)
+windowSources=(scripts/installer-*.swift macOS/System/Localization.swift)
 xcrun swiftc "${flags[@]}" -warnings-as-errors -O -whole-module-optimization -file-prefix-map "$PWD=." -file-prefix-map "$HOME=~" \
    -Xlinker -dead_strip -Xlinker -oso_prefix -Xlinker "$PWD/" \
-   scripts/installer-*.swift -o "$contents/MacOS/WhisperlessInstaller"
+   "${windowSources[@]}" -o "$contents/MacOS/SpokelloInstaller"
 codesign --force --sign - --timestamp=none "$bundle"
 codesign --verify --strict --deep "$bundle"
 ditto -c -k --keepParent --norsrc --noextattr --noacl "$bundle" "$work/$name"
 ditto -x -k "$work/$name" "$work/verify"
-codesign --verify --strict --deep "$work/verify/Whisperless installieren.app"
-diff -qr "$app/Contents" "$work/verify/Whisperless installieren.app/Contents/Helpers/Whisperless.app/Contents"
+codesign --verify --strict --deep "$work/verify/Spokello installieren.app"
+diff -qr "$app/Contents" "$work/verify/Spokello installieren.app/Contents/Helpers/Spokello.app/Contents"
 # The updater expects the application directly, with no installer or resource fork metadata.
 ditto -c -k --keepParent --norsrc --noextattr --noacl "$app" "$work/$update"
 ditto -x -k "$work/$update" "$work/direct"
-codesign --verify --strict --deep "$work/direct/Whisperless.app"
-diff -qr "$app" "$work/direct/Whisperless.app"
+codesign --verify --strict --deep "$work/direct/Spokello.app"
+diff -qr "$app" "$work/direct/Spokello.app"
 for archive in "$name" "$update"; do
     (cd "$work" && shasum -a 256 "$archive" > "$archive.sha256")
     mv "$work/$archive" "$work/$archive.sha256" "$out/"

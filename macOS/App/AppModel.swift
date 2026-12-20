@@ -14,6 +14,7 @@ struct Notice: Identifiable {
     let id = UUID()
     let text: String
     let error: Bool
+    let issueID: UUID?
 }
 
 final class InputLevel: ObservableObject {
@@ -25,12 +26,26 @@ final class AppModel: NSObject, ObservableObject {
     @Published var prefs = Preferences() {
         didSet {
             if !isolated { prefs.store() }
+            if oldValue.interfaceLanguage != prefs.interfaceLanguage {
+                prefs.interfaceLanguage.activate()
+                // Retire transient confirmations in the previous language without hiding errors.
+                if notice?.error == false { notice = nil }
+                if !keyProblem { keyResult = "" }
+                if !practiceLabel.isEmpty { clearPractice() }
+                languageChanged()
+                refreshMenu()
+            }
             if oldValue.appearance != prefs.appearance { applyAppearance() }
             if oldValue.microphone != prefs.microphone || oldValue.excluded != prefs.excluded
                 || oldValue.meetingApps != prefs.meetingApps
             {
                 if meeting.armedFor != nil { meeting.removeSource() }
                 meeting.suggestion = nil
+            }
+            if oldValue.recognizesMeetingSites != prefs.recognizesMeetingSites {
+                meetingSiteLookup?.cancel()
+                overlay.dismissMeetingHint()
+                if meeting.suggestion?.isBrowser == true { meeting.suggestion = nil }
             }
             if oldValue.detectsMeetings != prefs.detectsMeetings || oldValue.excluded != prefs.excluded
                 || oldValue.complete != prefs.complete || oldValue.meetingApps != prefs.meetingApps
@@ -87,6 +102,10 @@ final class AppModel: NSObject, ObservableObject {
     }
     @Published var startupError = ""
     @Published var notice: Notice?
+    @Published var lastIssue: IssueReport?
+    @Published var issuePreview: IssueReport?
+    @Published var liveRecovery: String?
+    @Published var liveRecoveryRequest: String?
     @Published var storedProviders = Set<String>()
     @Published var keyProvider = ""
     func connected(_ provider: String) -> Bool { storedProviders.contains(provider) }
@@ -94,8 +113,10 @@ final class AppModel: NSObject, ObservableObject {
     func correctionModel(for use: SpeechUse) -> String? {
         guard use != .meeting, !prefs.forUse(use).isLocal else { return nil }
         // A note's manual summary setting is not consent to upload every note automatically.
-        if use == .note && (prefs[.note].speech != nil || prefs[.note].text != nil) { return nil }
         let id = prefs.textChoice(for: .dictation)
+        if use == .note && (prefs[.note].speech != nil || prefs[.note].text != nil || id.contains("/")) {
+            return nil
+        }
         guard !id.isEmpty, connected(SpeechCatalog.provider(id)) else { return nil }
         return id
     }
@@ -113,6 +134,7 @@ final class AppModel: NSObject, ObservableObject {
     }
     let meeting = MeetingSession()
     let meetingDetection = MeetingDetection()
+    var meetingSiteLookup: Task<Void, Never>?
     @Published var keyBusy = false
     var keyLookupID = UUID()
     @Published var keyResult = ""
@@ -139,11 +161,22 @@ final class AppModel: NSObject, ObservableObject {
         didSet { if metering { overlay.dismissMeetingHint() } }
     }
     @Published var phase = Phase.idle {
-        didSet { if phase != .idle { overlay.dismissMeetingHint() } }
+        didSet {
+            if phase != .idle { overlay.dismissMeetingHint() }
+            if phase != .listening {
+                modifierWatch?.cancel()
+                modifierWatch = nil
+            }
+        }
     }
     @Published var settings: Fields = [:] {
         didSet {
-            if oldValue.flag("privateMode") != privateMode { updateMeetingDetection() }
+            if oldValue.flag("privateMode") != privateMode {
+                clearProbe()
+                retryResult = nil
+                clearDiagnostics()
+                updateMeetingDetection()
+            }
         }
     }
     @Published var stats: Fields = [:]
@@ -153,7 +186,9 @@ final class AppModel: NSObject, ObservableObject {
     @Published var notes: [LocalItem] = []
     @Published var projects: [LocalItem] = []
     @Published var knowledge: [LocalItem] = []
-    @Published var suggestions: [LocalItem] = []
+    @Published var dictionaryEnabled = false
+    // Never infer a dictionary from another app's title or project folder.
+    @Published var dictionaryProject: String?
     @Published var playingID: String?
     @Published var nextProject: String?
     @Published var pending: [Draft] = []
@@ -165,11 +200,15 @@ final class AppModel: NSObject, ObservableObject {
     @Published var transformBusy = false
     @Published var searchRequest = 0
     @Published var historyFilter = ""
+    @Published var historyAssistant: String?
+    private var loadedHistoryAssistant: String?
     private var loadedHistoryFilter = ""
-    var historySearchPending: Bool { historyFilter != loadedHistoryFilter }
+    var historySearchPending: Bool {
+        historyFilter != loadedHistoryFilter || historyAssistant != loadedHistoryAssistant
+    }
     @Published var noteFilter = ""
     @Published var knowledgeFilter = ""
-    @Published var knowledgeScope = "*"
+    @Published var knowledgeScope = ""
     @Published var historyMonths: [LocalItem] = []
     @Published var historyArchived = false
     @Published var historyOldest = false
@@ -191,6 +230,8 @@ final class AppModel: NSObject, ObservableObject {
     let accessHelper = AccessHelper()
     var showApp: () -> Void = {}
     var refreshMenu: () -> Void = {}
+    var menuLevel: (Float) -> Void = { _ in }
+    var languageChanged: () -> Void = {}
     var mainVisible = false
     // Losing keyboard focus leaves an open window and its lists on screen.
     private enum WindowRows { case released, prepared, open }
@@ -204,19 +245,28 @@ final class AppModel: NSObject, ObservableObject {
     var pendingMeterAccess: UUID?
     var timeLimit: DispatchWorkItem?
     var partialTimer: Timer?
+    var modifierWatch: Task<Void, Never>?
     var resetPractice: DispatchWorkItem?
     var currentCandidate: MacTextTarget?
     @Published var terminalCandidate: TerminalTarget?
     var candidateMonitor: Any?
     var pendingTargetRead: DispatchWorkItem?
     var player: AVAudioPlayer?
+    var exportPanel: NSSavePanel?
     @Published var isLocked = false {
-        didSet { if isLocked != oldValue { updateMeetingDetection() } }
+        didSet {
+            if isLocked {
+                exportPanel?.cancel(nil)
+                clearDiagnostics()
+            }
+            if isLocked != oldValue { updateMeetingDetection() }
+        }
     }
     var closing = false
     var projectLinks: [String: String] = [:]
     var lastContext: (identity: String, app: String)?
     private var expirationWatcher: Timer?
+    var processingDictation: Bool { phase == .processing || insertionCheck != nil }
     var busy: Bool { phase != .idle || insertionCheck != nil || meeting.active }
     var privateMode: Bool { settings.flag("privateMode") }
     var hasMic: Bool { micPermission == .authorized }
@@ -230,22 +280,23 @@ final class AppModel: NSObject, ObservableObject {
         !isLocked && !setupPending && speechReady && permissionsReady && microphoneAvailable && shortcutsReady
     }
     var status: String {
-        if isLocked { return "Gesperrt" }
-        if meeting.active { return meeting.recording ? "Meeting läuft" : "Meeting" }
-        if phase == .listening { return "Hört zu" }
-        if phase == .processing { return "Verarbeitet" }
-        if !pending.isEmpty { return "Diktat bereit" }
-        if setupPending { return "Einrichtung" }
-        if !shortcutsReady { return "Kürzel prüfen" }
-        if !speechReady { return prefs.isLocal ? "Modell prüfen" : "Schlüssel fehlt" }
-        if !hasMic || !microphoneAvailable { return "Mikrofon prüfen" }
-        if !granted { return "Einfügen fehlt" }
-        return privateMode ? "Privatmodus" : "Bereit"
+        if isLocked { return tr("Gesperrt") }
+        if meeting.active { return meeting.recording ? tr("Meeting läuft") : tr("Meeting") }
+        if phase == .listening { return tr("Hört zu") }
+        if processingDictation { return tr("Verarbeitet") }
+        if !pending.isEmpty { return pending.count == 1 ? tr("1 Entwurf") : tr("{0} Entwürfe", pending.count) }
+        if setupPending { return tr("Einrichtung") }
+        if !shortcutsReady { return tr("Kürzel prüfen") }
+        if !speechReady { return prefs.isLocal ? tr("Modell prüfen") : tr("Schlüssel fehlt") }
+        if !hasMic || !microphoneAvailable { return tr("Mikrofon prüfen") }
+        if !granted { return tr("Einfügen fehlt") }
+        return privateMode ? tr("Privatmodus") : tr("Bereit")
     }
 
     func start(directory: URL, isolated: Bool = false) {
         self.isolated = true
         prefs = isolated ? Preferences() : Preferences.read()
+        prefs.interfaceLanguage.activate()
         self.isolated = isolated
         overlay.enabled = !isolated
         setup = !prefs.complete
@@ -257,6 +308,9 @@ final class AppModel: NSObject, ObservableObject {
         } catch {
             startupError = error.localizedDescription
             return
+        }
+        meeting.onFailure = { [weak self] error, code in
+            self?.failureText(error, fallback: code) ?? error.localizedDescription
         }
         meeting.onTranscribed = { [weak self] text, plan in
             guard let self, plan == MeetingPlan(self.prefs) else { return }
@@ -270,11 +324,15 @@ final class AppModel: NSObject, ObservableObject {
         microphone.onLevel = { [weak self] level in self?.received(level) }
         microphone.onPCM = { [weak self] data in self?.received(data) }
         microphone.onError = { [weak self] reason in self?.audioError(reason) }
-        shortcuts.onKey = { [weak self] id, down in self?.handle(id: id, down: down) }
+        shortcuts.onKey = { [weak self] id, down, timestamp in self?.handle(id: id, down: down, at: timestamp) }
         shortcuts.onEscape = { [weak self] in self?.cancel() }
         shortcuts.onModifierCancelled = { [weak self] id in
             guard let self else { return }
-            if self.active?.shortcut.id == id { self.cancel(silent: true) }
+            // A new Option/Fn chord can use the same shortcut while the last
+            // take is being transcribed. Only the open press can be revoked.
+            if self.phase == .listening, let take = self.active, !take.ending, take.shortcut.id == id {
+                self.cancel(silent: true)
+            }
             if self.practiceActive { self.clearPractice() }
         }
         overlay.onAction = { [weak self] id, action in
@@ -327,25 +385,27 @@ final class AppModel: NSObject, ObservableObject {
 
     func refreshPermissions() {
         guard !isolated, !closing, !isLocked else { return }
-        applyPermissions(microphone: MacMicrophone.permission, insertion: MacTextTarget.trusted)
-        let input = CGPreflightListenEventAccess()
-        if inputAccess != input {
-            inputAccess = input
-            if !busy && editingKey == nil && !isolated { installKeys() }
-        }
+        applyPermissions(
+            microphone: MacMicrophone.permission, insertion: MacTextTarget.trusted,
+            input: CGPreflightListenEventAccess())
     }
 
-    func applyPermissions(microphone permission: AVAuthorizationStatus, insertion: Bool) {
+    func applyPermissions(microphone permission: AVAuthorizationStatus, insertion: Bool, input: Bool? = nil) {
         let changed = insertion != granted
-        guard changed || permission != micPermission else { return }
+        let monitoring = input ?? inputAccess
+        let inputChanged = monitoring != inputAccess
+        let lostMonitor = !insertion && !monitoring && shortcuts.stopModifierMonitoring()
+        guard changed || inputChanged || lostMonitor || permission != micPermission else { return }
         granted = insertion
+        inputAccess = monitoring
         micPermission = permission
         if !hasMic {
             stopMeter()
             meeting.microphoneRevoked()
             if let take = active, !take.retry, phase == .listening {
                 cancel(silent: true)
-                report("Der Mikrofonzugriff fehlt. Die Aufnahme wurde verworfen.", error: true)
+                refreshIssue("WL-MIC-03")
+                report(tr("Der Mikrofonzugriff fehlt. Die Aufnahme wurde verworfen."), error: true, issue: true)
             }
         }
         if insertion { accessHelper.close() }
@@ -358,7 +418,23 @@ final class AppModel: NSObject, ObservableObject {
                 stopCandidate()
                 for draft in pending where draft.sample { forgetDraft(draft.id) }
             }
-            if !busy && editingKey == nil && !shortcutError.isEmpty { installKeys() }
+        }
+        if lostMonitor {
+            shortcutError = MacHotkeys.modifierPermissionError
+            if let id = practiceShortcutID,
+                prefs.visibleShortcuts.contains(where: { $0.id == id && MacChord.modifier(for: $0.code) != nil })
+            {
+                clearPractice()
+            }
+            if modifierWatch != nil {
+                cancel(silent: true)
+                refreshIssue("WL-SHORTCUT-01")
+                report(tr("Diktat abgebrochen.") + " " + shortcutError, error: true, issue: true)
+            }
+        } else if (insertion || monitoring) && shortcuts.modifiersPaused {
+            installKeys(resumeModifiers: true)
+        } else if !busy && editingKey == nil && !shortcutError.isEmpty && (changed || inputChanged) {
+            installKeys()
         }
         refreshMenu()
     }
@@ -418,31 +494,34 @@ final class AppModel: NSObject, ObservableObject {
         updateSystem()
     }
 
-    func report(_ message: String, error: Bool = false, probe: Bool = false) {
+    func report(_ message: String, error: Bool = false, probe: Bool = false, issue: Bool = false) {
         if error && probe && showsProbe {
             probeError = message
             return
         }
-        let item = Notice(text: message, error: error)
+        let item = Notice(text: message, error: error, issueID: error && issue ? lastIssue?.id : nil)
         notice = item
-        if !mainVisible && !busy && !isLocked { overlay.toast(message, error: error) }
+        if !mainVisible && !busy && !isLocked {
+            let prefix = (item.issueID != nil ? lastIssue?.code : nil).map { $0 + " · " } ?? ""
+            overlay.toast(prefix + message, error: error)
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + (error ? 9 : 4)) { [weak self] in
             if self?.notice?.id == item.id { self?.notice = nil }
         }
     }
 
-    func showError(_ error: Error, probe: Bool = false) {
-        report(error.localizedDescription, error: true, probe: probe)
+    func showError(_ error: Error, probe: Bool = false, issue: Bool = false) {
+        report(error.localizedDescription, error: true, probe: probe, issue: issue)
     }
 
     func searchInput(_ value: String) -> String {
         // Reject the whole value. A prefix can produce unrelated matches or hide a sensitive suffix.
         guard value.utf8.count <= 512 else {
-            report("Suche aufgehoben. Bitte kürze den Suchtext auf höchstens 512 Byte.", error: true)
+            report(tr("Suche aufgehoben. Bitte kürze den Suchtext auf höchstens 512 Byte."), error: true)
             return ""
         }
         guard !value.utf8.contains(0) else {
-            report("Suche aufgehoben. Der Suchtext enthält ein ungültiges Zeichen.", error: true)
+            report(tr("Suche aufgehoben. Der Suchtext enthält ein ungültiges Zeichen."), error: true)
             return ""
         }
         return value
@@ -485,16 +564,17 @@ final class AppModel: NSObject, ObservableObject {
         }
         let valid = Set(projects.map(\.id))
         projectLinks = projectLinks.filter { valid.contains($0.value) }
-        if knowledgeScope != "*" && !knowledgeScope.isEmpty && !valid.contains(knowledgeScope) {
-            knowledgeScope = "*"
-        }
+        if !knowledgeScope.isEmpty && !valid.contains(knowledgeScope) { knowledgeScope = "" }
+        if let dictionaryProject, !valid.contains(dictionaryProject) { self.dictionaryProject = nil }
         if let nextProject, !valid.contains(nextProject) { self.nextProject = nil }
         guard windowRows != .released else { return }
         // A rejected query in one section must not freeze the other sections after a write.
         var firstError: Error?
-        // Older word lists remain on disk until the owner clears them explicitly.
-        if !knowledge.isEmpty || !suggestions.isEmpty || knowledgeHasMore { clearKnowledgeRows() }
-        knowledgeFilter = ""
+        if selected == .dictionary && !privateMode && !isLocked {
+            do { try reloadKnowledge() } catch { firstError = error }
+        } else if !knowledge.isEmpty || knowledgeHasMore {
+            clearKnowledgeRows()
+        }
         for load in [reloadHistoryAndOverview, reloadNotes] {
             do { try load() } catch { firstError = firstError ?? error }
         }
@@ -518,6 +598,7 @@ final class AppModel: NSObject, ObservableObject {
     private func clearHistoryRows() {
         retryResult = nil
         loadedHistoryFilter = ""
+        loadedHistoryAssistant = nil
         history = []
         historyMonths = []
         historyOffset = 0
@@ -533,7 +614,6 @@ final class AppModel: NSObject, ObservableObject {
 
     private func clearKnowledgeRows() {
         knowledge = []
-        suggestions = []
         knowledgeHasMore = false
     }
 
@@ -541,8 +621,16 @@ final class AppModel: NSObject, ObservableObject {
         try reloadHistory()
         latest = []
         if !privateMode {
-            latest = try Core.list("history", ["limit": 3, "favoritesFirst": false])
+            latest = try Core.list("recentDictations")
         }
+    }
+
+    func openHandoffs(to app: String) {
+        guard !isLocked, !closing, !privateMode else { return }
+        historyAssistant = app
+        historyArchived = false
+        historyFilter = ""
+        navigate(.history)
     }
 
     func showHistory(offset: Int = 0, more: Bool = false) throws {
@@ -566,17 +654,20 @@ final class AppModel: NSObject, ObservableObject {
     func reloadHistory() throws {
         guard windowRows != .released else { return }
         do {
-            let filter: Fields = ["query": historyFilter, "archived": historyArchived, "oldest": historyOldest]
+            var filter: Fields = ["query": historyFilter, "archived": historyArchived, "oldest": historyOldest]
+            if let historyAssistant { filter["assistant"] = historyAssistant }
             if selected == .history {
                 historyMonths = try Core.list("historyMonths", filter)
                 if historyOffset >= historyMonths.reduce(0, { $0 + $1.value.int("count") }) { historyOffset = 0 }
             }
             let items = try items("history", limit: historyLimit, filter: filter, offset: historyOffset)
             loadedHistoryFilter = historyFilter
+            loadedHistoryAssistant = historyAssistant
             historyHasMore = items.count > historyLimit
             history = Array(items.prefix(historyLimit))
         } catch {
             clearHistoryRows()
+            historyAssistant = nil
             historyFilter = ""
             throw error
         }
@@ -585,7 +676,8 @@ final class AppModel: NSObject, ObservableObject {
     func reloadNotes() throws {
         guard windowRows != .released else { return }
         do {
-            let items = try items("notes", limit: noteLimit, filter: ["query": noteFilter])
+            let items = try items(
+                "notes", limit: noteLimit, filter: ["query": noteFilter, "favoritesFirst": true, "brief": true])
             notesHaveMore = items.count > noteLimit
             notes = Array(items.prefix(noteLimit))
         } catch {
@@ -597,15 +689,15 @@ final class AppModel: NSObject, ObservableObject {
 
     func reloadKnowledge() throws {
         guard windowRows != .released else { return }
-        var filter: Fields = ["query": knowledgeFilter]
-        if knowledgeScope.isEmpty {
-            filter["projectId"] = NSNull()
-        } else if knowledgeScope != "*" {
-            filter["projectId"] = knowledgeScope
+        guard selected == .dictionary, !isLocked, !privateMode else {
+            clearKnowledgeRows()
+            return
         }
+        var filter: Fields = ["query": knowledgeFilter]
+        filter["projectId"] = knowledgeScope.isEmpty ? NSNull() as Any : knowledgeScope
         do {
             let items = try items("knowledge", limit: knowledgeLimit, filter: filter)
-            suggestions = try Core.list("suggestions")
+            dictionaryEnabled = try Core.object("dictionaryInfo").flag("enabled")
             knowledgeHasMore = items.count > knowledgeLimit
             knowledge = Array(items.prefix(knowledgeLimit))
         } catch {
@@ -616,7 +708,10 @@ final class AppModel: NSObject, ObservableObject {
     }
 
     func refresh() {
-        do { try reload() } catch { showError(error) }
+        do { try reload() } catch {
+            refreshIssue("WL-STORE-01")
+            showError(error, issue: true)
+        }
     }
 
     func refreshAfterWrite(_ load: () throws -> Void, message: String? = nil) {
@@ -624,8 +719,9 @@ final class AppModel: NSObject, ObservableObject {
             try load()
             if let message { report(message) }
         } catch {
-            let result = message ?? "Änderung gespeichert."
-            report("\(result) Die Ansicht konnte nicht vollständig aktualisiert werden.", error: true)
+            let result = message ?? tr("Änderung gespeichert.")
+            refreshIssue("WL-STORE-01")
+            report(tr("{0} Die Ansicht konnte nicht vollständig aktualisiert werden.", result), error: true, issue: true)
         }
     }
 
@@ -634,6 +730,7 @@ final class AppModel: NSObject, ObservableObject {
         guard !isLocked, !closing else { return false }
         do {
             let result = try Core.call(op, fields)
+            if liveRecovery != nil { syncLiveRecovery() }
             // Keep the committed privacy settings even when a later read fails.
             if op == "setSettings", let updated = result as? Fields {
                 settings = updated
@@ -643,23 +740,40 @@ final class AppModel: NSObject, ObservableObject {
                 observing = nil
             }
         } catch {
-            showError(error)
+            showError(error, issue: recordFailure(error, fallback: "WL-STORE-01") != nil)
             return false
         }
         refreshAfterWrite(reload, message: message)
         return true
     }
 
-    func storage(_ name: String, _ value: Any, discardMeeting: UUID? = nil) {
+    var pendingDictationIDs: Set<UUID> {
+        Set(pending.lazy.filter { !$0.sample }.map(\.id))
+    }
+
+    func storage(
+        _ name: String, _ value: Any, discardMeeting: UUID? = nil, discardDrafts: Set<UUID> = []
+    ) {
         guard !isLocked, !closing else { return }
         guard !busy else {
-            report("Beende zuerst dein Diktat.", error: true)
+            report(tr("Beende zuerst dein Diktat."), error: true)
             return
+        }
+        if name == "privateMode" {
+            guard value as? Bool != privateMode else { return }
+            // An alert can outlive the draft it was opened for.
+            guard pendingDictationIDs.isSubset(of: discardDrafts), reviewDraft == nil else {
+                if !isolated { navigate(.privacy) }
+                report(
+                    tr("Beim Wechsel des Privatmodus gehen die Diktatentwürfe verloren. Kopiere sie vorher oder sichere sie als Notiz."),
+                    error: true)
+                return
+            }
         }
         if name == "privateMode", value as? Bool == true, meeting.hasUnsavedContent, discardMeeting != meeting.draftID
         {
             navigate(.meetings)
-            report("Sichere oder verwirf zuerst dein Meeting. Der Privatmodus ist noch aus.", error: true)
+            report(tr("Sichere oder verwirf zuerst dein Meeting. Der Privatmodus ist noch aus."), error: true)
             return
         }
         stopPlayback()
@@ -671,25 +785,54 @@ final class AppModel: NSObject, ObservableObject {
             projectLinks.removeAll()
             lastContext = nil
             nextProject = nil
+            clearDictionarySession()
         }
         if change("setSettings", [name: value]) {
-            if name == "privateMode", privateMode { meeting.discard() }
+            if name == "privateMode" {
+                if privateMode { meeting.discard() }
+                for draft in pending { forgetDraft(draft.id) }
+            }
             refreshMenu()
         }
     }
 
     func project(_ id: String?) -> String {
-        projects.first { $0.id == id }?.name ?? "Ohne Projekt"
+        projects.first { $0.id == id }?.name ?? tr("Ohne Projekt")
+    }
+
+    var canCopyLatest: Bool {
+        !privateMode && !isLocked && !closing && !busy && stats.flag("hasLatest")
+    }
+
+    func copyLatest() {
+        copyFromOverview(nil)
+    }
+
+    func copyFromOverview(_ id: String?) {
+        guard canCopyLatest else { return }
+        do {
+            let value = try id.map { try Core.call("dictationText", ["id": $0]) } ?? Core.call("latestDictation")
+            guard let text = value as? String, !text.isEmpty else {
+                refresh()
+                report(tr("Kein Diktat zum Kopieren vorhanden."))
+                return
+            }
+            copy(text)
+        } catch { showError(error) }
     }
 
     func copy(_ text: String, silently: Bool = false) {
-        guard !text.isEmpty, !isLocked, !closing, !isolated else { return }
+        guard !text.isEmpty, !isLocked, !closing else { return }
+        if isolated {
+            if !silently { report(tr("In der Vorschau bleibt die Zwischenablage unverändert.")) }
+            return
+        }
         let board = NSPasteboard.general
         board.clearContents()
         if board.setString(text, forType: .string) {
-            if !silently { report("Text kopiert.") }
+            if !silently { report(tr("Text kopiert.")) }
         } else {
-            report("Kopieren fehlgeschlagen.", error: true)
+            report(tr("Kopieren fehlgeschlagen."), error: true)
         }
     }
 
@@ -699,7 +842,7 @@ final class AppModel: NSObject, ObservableObject {
         guard !wasPlaying, !busy, !metering, !isLocked, !closing, !isolated else { return }
         do {
             let audio = try AVAudioPlayer(data: Core.audio(item.id))
-            guard audio.play() else { throw AppError("Die Aufnahme lässt sich nicht abspielen.") }
+            guard audio.play() else { throw AppError(tr("Die Aufnahme lässt sich nicht abspielen.")) }
             player = audio
             playingID = item.id
             DispatchQueue.main.asyncAfter(deadline: .now() + audio.duration + 0.15) { [weak self, weak audio] in
@@ -720,7 +863,8 @@ final class AppModel: NSObject, ObservableObject {
             if enabled { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
         } catch {
             report(
-                "Autostart ließ sich nicht ändern. Prüfe die Anmeldeobjekte in den Systemeinstellungen.", error: true)
+                tr("Autostart ließ sich nicht ändern. Prüfe die Anmeldeobjekte in den Systemeinstellungen."),
+                error: true)
         }
         autostart = SMAppService.mainApp.status
     }
@@ -730,7 +874,16 @@ final class AppModel: NSObject, ObservableObject {
         probeError = ""
     }
 
+    private func clearDictionarySession() {
+        dictionaryProject = nil
+        knowledgeScope = ""
+        knowledgeFilter = ""
+        knowledgeLimit = 100
+        clearKnowledgeRows()
+    }
+
     func suspend() {
+        clearDictionarySession()
         retryResult = nil
         meetingDetection.stop()
         meeting.discard()
@@ -742,6 +895,7 @@ final class AppModel: NSObject, ObservableObject {
         keyFieldID = UUID()
         shortcuts.resetInput()
         if busy { cancel(silent: true) }
+        clearDiagnostics()
         stopMeter()
         stopPlayback()
         clearPractice()
@@ -762,6 +916,7 @@ final class AppModel: NSObject, ObservableObject {
 
     func close() {
         closing = true
+        exportPanel?.cancel(nil)
         NotificationCenter.default.removeObserver(self)
         expirationWatcher?.invalidate()
         suspend()

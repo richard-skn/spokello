@@ -6,10 +6,10 @@ enum SectionID: String, CaseIterable, Identifiable {
     case history = "Verlauf"
     case notes = "Notizen"
     case meetings = "Meetings"
+    case dictionary = "Wörterbuch"
     case shortcuts = "Tastenkürzel"
     case audio = "Audio & Sprache"
     case account = "Anbieter"
-    case permissions = "Berechtigungen"
     case privacy = "Datenschutz"
     case general = "Allgemein"
     var id: String { rawValue }
@@ -19,10 +19,10 @@ enum SectionID: String, CaseIterable, Identifiable {
         case .history: "clock.arrow.circlepath"
         case .notes: "note.text"
         case .meetings: "person.2"
+        case .dictionary: "character.book.closed"
         case .shortcuts: "keyboard"
         case .audio: "mic"
         case .account: "key.horizontal"
-        case .permissions: "shield"
         case .privacy: "hand.raised"
         case .general: "gearshape"
         }
@@ -34,16 +34,16 @@ enum GestureStyle: String, Codable, CaseIterable, Identifiable {
     var id: Self { self }
     var name: String {
         switch self {
-        case .hold: "Halten"
-        case .toggle: "Umschalten"
-        case .hybrid: "Kombiniert"
+        case .hold: tr("Halten")
+        case .toggle: tr("Umschalten")
+        case .hybrid: tr("Kombiniert")
         }
     }
     var hint: String {
         switch self {
-        case .hold: "Gedrückt halten, sprechen und loslassen."
-        case .toggle: "Einmal drücken zum Starten, erneut drücken zum Beenden."
-        case .hybrid: "Gedrückt halten oder doppeltippen, um freihändig zu sprechen. Erneut drücken zum Beenden."
+        case .hold: tr("Gedrückt halten, sprechen und loslassen.")
+        case .toggle: tr("Einmal drücken zum Starten, erneut drücken zum Beenden.")
+        case .hybrid: tr("Gedrückt halten oder doppeltippen, um freihändig zu sprechen. Erneut drücken zum Beenden.")
         }
     }
     var icon: String {
@@ -60,10 +60,10 @@ enum Destination: String, Codable, CaseIterable, Identifiable {
     var id: Self { self }
     var name: String {
         switch self {
-        case .ask: "Automatisch einfügen"
-        case .field: "Nur in Textfelder"
-        case .fallbackNote: "Ohne Textfeld als Notiz"
-        case .note: "Immer als Notiz"
+        case .ask: tr("Automatisch einfügen")
+        case .field: tr("Nur in Textfelder")
+        case .fallbackNote: tr("Ohne Textfeld als Notiz")
+        case .note: tr("Immer als Notiz")
         }
     }
 }
@@ -79,25 +79,26 @@ struct Shortcut: Codable, Identifiable {
     var unified: Bool?
 
     var name: String {
-        if unified == true { return "Diktieren" }
+        if unified == true { return tr("Diktieren") }
         return switch id {
-        case 0: "Originalgetreu"
-        case 1: "Intelligent korrigiert"
-        case 2: "KI-Prompt"
-        default: "Schnelle Notiz"
+        case 0: tr("Originalgetreu")
+        case 1: tr("Intelligent korrigiert")
+        case 2: tr("KI-Prompt")
+        default: tr("Schnelle Notiz")
         }
     }
     func detail(correcting: Bool) -> String {
         if unified == true {
             return correcting
-                ? "Dein Wortlaut, passend zur App gegliedert." : "Absätze und Listen entstehen auf deinem Mac."
+                ? tr("Dein Wortlaut, passend zur App gegliedert.")
+                : tr("Absätze und Listen entstehen auf deinem Mac.")
         }
-        if !correcting && (id == 1 || id == 2) { return "Lokale Gliederung ohne KI-Umformulierung." }
+        if !correcting && (id == 1 || id == 2) { return tr("Lokale Gliederung ohne KI-Umformulierung.") }
         return switch id {
-        case 0: "Dein Wortlaut ohne zweite KI-Anfrage."
-        case 1: "Entfernt Füllwörter, setzt Absätze und Listen."
-        case 2: "Formuliert den Auftrag und ordnet die Anforderungen."
-        default: "Direkt im persönlichen Eingang sichern."
+        case 0: tr("Dein Wortlaut ohne zweite KI-Anfrage.")
+        case 1: tr("Entfernt Füllwörter, setzt Absätze und Listen.")
+        case 2: tr("Formuliert den Auftrag und ordnet die Anforderungen.")
+        default: tr("Direkt im persönlichen Eingang sichern.")
         }
     }
     var icon: String {
@@ -122,14 +123,16 @@ struct Shortcut: Codable, Identifiable {
         let labels: [(NSEvent.ModifierFlags, String)] = [
             (.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘"),
         ]
-        return labels.compactMap { flags.contains($0.0) ? $0.1 : nil } + [key]
+        let displayKey = ["Leertaste", "Tab", "⌥ links", "⌥ rechts"].contains(key) ? AppLanguage.localized(key) : key
+        return labels.compactMap { flags.contains($0.0) ? $0.1 : nil } + [displayKey]
     }
     var spokenKeys: String {
         let names = [
-            "⌃": "Control", "⌥": "Wahltaste", "⇧": "Umschalttaste", "⌘": "Befehlstaste",
-            "⌥ links": "Linke Wahltaste", "⌥ rechts": "Rechte Wahltaste", "↩": "Eingabetaste", "⌫": "Rücktaste",
+            "⌃": "Control", "⌥": tr("Wahltaste"), "⇧": tr("Umschalttaste"), "⌘": tr("Befehlstaste"),
+            tr("⌥ links"): tr("Linke Wahltaste"), tr("⌥ rechts"): tr("Rechte Wahltaste"), "↩": tr("Eingabetaste"),
+            "⌫": tr("Rücktaste"),
         ]
-        return keys.map { names[$0] ?? $0 }.joined(separator: " und ")
+        return keys.map { names[$0] ?? $0 }.joined(separator: tr(" und "))
     }
     var binding: MacHotkeys.Binding { .init(id: id, keyCode: code, modifiers: flags) }
     static var defaults: [Shortcut] {
@@ -147,13 +150,14 @@ enum SpeechCatalog {
     static func name(_ provider: String) -> String {
         switch provider {
         case "openai": "OpenAI"
-        case "local": "Lokal"
+        case "local": tr("Lokal")
         case "groq": "Groq"
         case "mistral": "Mistral"
+        case "anthropic": "Anthropic"
         case "deepgram": "Deepgram"
         case "elevenlabs": "ElevenLabs"
         case "xai": "xAI"
-        default: "Unbekannter Anbieter"
+        default: tr("Unbekannter Anbieter")
         }
     }
 
@@ -163,7 +167,7 @@ enum SpeechCatalog {
     }
 
     static func verifiesModel(_ provider: String) -> Bool {
-        ["openai", "groq", "mistral"].contains(provider)
+        textProviders.contains(provider)
     }
 
     static func title(_ id: String) -> String {
@@ -180,11 +184,15 @@ enum SpeechCatalog {
 
     static func validate(_ id: String, text: Bool) throws {
         guard (1...160).contains(id.utf8.count), !id.utf8.contains(0) else {
-            throw AppError("Bitte prüfe die Modell-ID.")
+            throw AppError(tr("Bitte prüfe die Modell-ID."))
         }
         try Core.call("checkModelChoice", ["model": id, "text": text])
     }
 
+    static let textProviders = ["openai", "groq", "mistral", "anthropic"]
+    static let credentials = (models + chatModels).reduce(into: [String: String]()) { result, model in
+        if result[provider(model)] == nil { result[provider(model)] = model }
+    }
     static let providers: [String] = models.map(provider).reduce(into: []) {
         if !$0.contains($1) { $0.append($1) }
     }
@@ -194,16 +202,16 @@ enum LiveTempo: String, CaseIterable {
     case low, medium, high
     var name: String {
         switch self {
-        case .low: "Früh"
-        case .medium: "Ausgewogen"
-        case .high: "Gründlich"
+        case .low: tr("Früh")
+        case .medium: tr("Ausgewogen")
+        case .high: tr("Gründlich")
         }
     }
     var detail: String {
         switch self {
-        case .low: "Früherer Text in der Vorschau. Einzelne Wörter können ungenauer sein."
-        case .medium: "Ein Mittelweg zwischen früher Vorschau und genauer Erkennung."
-        case .high: "Mehr gesprochene Wörter abwarten, um den Zusammenhang zu erkennen."
+        case .low: tr("Früherer Text in der Vorschau. Einzelne Wörter können ungenauer sein.")
+        case .medium: tr("Ein Mittelweg zwischen früher Vorschau und genauer Erkennung.")
+        case .high: tr("Mehr gesprochene Wörter abwarten, um den Zusammenhang zu erkennen.")
         }
     }
 }
@@ -213,9 +221,9 @@ enum SpeechUse: String, CaseIterable, Identifiable {
     var id: Self { self }
     var title: String {
         switch self {
-        case .dictation: "Diktate"
-        case .note: "Notizen"
-        case .meeting: "Meetings"
+        case .dictation: tr("Diktate")
+        case .note: tr("Notizen")
+        case .meeting: tr("Meetings")
         }
     }
     var icon: String {
@@ -304,6 +312,11 @@ struct Preferences: Codable {
     var microphone = ""
     var languages = ["de", "en"]
     var live = false
+    private var temporaryLiveRetry: Bool?
+    var keepLiveForRetry: Bool {
+        get { temporaryLiveRetry ?? true }
+        set { temporaryLiveRetry = newValue }
+    }
     // An absent value preserves the correction behavior of existing installations.
     private var correctDictation: Bool?
     var correctWithOpenAI: Bool {
@@ -487,7 +500,14 @@ struct Preferences: Codable {
         get { automaticClipboard ?? false }
         set { automaticClipboard = newValue }
     }
-    var useContext = false
+    var useContext = false {
+        didSet { if !useContext { chatTerms = nil } }
+    }
+    private var chatTerms: Bool?
+    var useChatTerms: Bool {
+        get { useContext && chatTerms == true }
+        set { chatTerms = useContext && newValue }
+    }
     // Preserve the serialized key for older builds. New dictations never consult it.
     var useDictionary = false
     private var personalCorrectionsEnabled: Bool?
@@ -496,10 +516,18 @@ struct Preferences: Codable {
         set { personalCorrectionsEnabled = newValue }
     }
     private var meetingReminders: Bool?
+    private var browserPlatform: Bool?
+    var recognizesMeetingSites: Bool {
+        get { detectsMeetings && browserPlatform == true }
+        set { browserPlatform = detectsMeetings && newValue }
+    }
     private var customMeetingApps: [String: String]?
     var detectsMeetings: Bool {
         get { meetingReminders ?? false }
-        set { meetingReminders = newValue }
+        set {
+            meetingReminders = newValue
+            if !newValue { browserPlatform = nil }
+        }
     }
     var meetingApps: [String: String] {
         get { customMeetingApps ?? [:] }
@@ -510,6 +538,15 @@ struct Preferences: Codable {
     var timeout = 90
     var showLevels = true
     var appearance = "system"
+    // Old profiles have no language field and keep the language they were already using.
+    private var interfaceCode: String? = AppLanguage.initial.rawValue
+    var interfaceLanguage: AppLanguage {
+        get {
+            guard let interfaceCode else { return .german }
+            return AppLanguage(rawValue: interfaceCode) ?? .system
+        }
+        set { interfaceCode = newValue.rawValue }
+    }
     private var reviewCorrectionsEnabled: Bool?
     var reviewCorrections: Bool {
         get { reviewCorrectionsEnabled ?? false }

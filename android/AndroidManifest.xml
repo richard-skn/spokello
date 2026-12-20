@@ -18,8 +18,8 @@
         android:dataExtractionRules="@xml/backup"
         android:usesCleartextTraffic="false"
         android:icon="@mipmap/launcher"
-        android:label="Whisperless"
-        android:theme="@style/Whisperless">
+        android:label="Spokello"
+        android:theme="@style/Spokello">
         <service android:name=".UpdateJob" android:permission="android.permission.BIND_JOB_SERVICE"
             android:exported="true" />
         <receiver android:name=".UpdateInstaller" android:exported="false">

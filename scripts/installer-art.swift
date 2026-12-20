@@ -5,7 +5,6 @@ enum InstallerArt {
     static let size = NSSize(width: 640, height: 380)
     static let source = NSPoint(x: 151, y: 162)
     static let destination = NSPoint(x: 474, y: 162)
-    static let instruction = "Ziehe Whisperless in den Ordner „Programme“."
     static let cycle = 3.2
     static let signalBounds = NSRect(x: 201, y: 91, width: 216, height: 142)
 
@@ -49,7 +48,7 @@ enum InstallerArt {
             color(light ? 0x7858B1 : 0xB59AF5, 0.04 + 0.09 * t).setStroke()
             path.stroke()
         }
-        text("Whisperless", y: 286, size: 33, weight: .semibold, ink: light ? 0x261E36 : 0xFBFAFD)
+        text("Spokello", y: 286, size: 33, weight: .semibold, ink: light ? 0x261E36 : 0xFBFAFD)
     }
 
     static func signal(time: Double, dragging: Bool, hover: Bool) {

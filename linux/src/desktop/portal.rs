@@ -115,12 +115,12 @@ fn request(
 
 fn describe(key: &Binding) -> (String, Properties) {
     let description = match key.mode.as_str() {
-        "raw" => "Originalgetreu",
-        "corrected" => "Intelligent korrigiert",
-        "prompt" => "KI-Prompt",
-        "note" => "Schnelle Notiz",
-        "cancel" => "Aufnahme abbrechen",
-        _ => "Diktieren",
+        "raw" => tr!("Originalgetreu"),
+        "corrected" => tr!("Intelligent korrigiert"),
+        "prompt" => tr!("KI-Prompt"),
+        "note" => tr!("Schnelle Notiz"),
+        "cancel" => tr!("Aufnahme abbrechen"),
+        _ => tr!("Diktieren"),
     };
     (
         key.mode.clone(),
@@ -213,7 +213,7 @@ pub(super) fn install(keys: &[Binding]) -> Result<()> {
                     && let Some((action, mode)) =
                         activation(&actions, &path, signal.parameters, pressed)
                 {
-                    super::shared::dispatch(action, &mode);
+                    super::shared::dispatch(action, &mode, super::KeyEdge::capture());
                 }
             },
         );

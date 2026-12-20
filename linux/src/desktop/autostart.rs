@@ -8,7 +8,9 @@ use std::{
 };
 
 const FILE: &str = "app.whisperless.Background.desktop";
-const CONTENT: &[u8] = b"[Desktop Entry]\nType=Application\nName=Whisperless\nTryExec=/usr/bin/whisperless-gtk\nExec=/usr/bin/whisperless-gtk --background\nTerminal=false\n";
+const CONTENT: &[u8] = b"[Desktop Entry]\nType=Application\nName=Spokello\nTryExec=/usr/bin/whisperless-gtk\nExec=/usr/bin/whisperless-gtk --background\nTerminal=false\n";
+// Only the exact earlier launcher is ours. Preserve edited entries and disabled overrides.
+const LEGACY: &[u8] = b"[Desktop Entry]\nType=Application\nName=Whisperless\nTryExec=/usr/bin/whisperless-gtk\nExec=/usr/bin/whisperless-gtk --background\nTerminal=false\n";
 const FAILED: &str = "Autostart nicht geändert. Prüfe die Rechte in deinem Autostart-Ordner.";
 const FOREIGN: &str =
     "Die bestehende Autostart-Datei ist fremd oder verändert und bleibt erhalten.";
@@ -43,15 +45,15 @@ fn own(path: &Path) -> Result<bool> {
         || meta.uid() != unsafe { libc::geteuid() }
         || meta.mode() & 0o022 != 0
         || meta.nlink() != 1
-        || meta.len() != CONTENT.len() as u64
+        || ![CONTENT.len() as u64, LEGACY.len() as u64].contains(&meta.len())
     {
         return Err(FOREIGN.into());
     }
     let mut buf = Vec::new();
-    file.take(CONTENT.len() as u64 + 1)
+    file.take(meta.len() + 1)
         .read_to_end(&mut buf)
         .map_err(|_| FOREIGN)?;
-    if buf != CONTENT {
+    if buf != CONTENT && buf != LEGACY {
         return Err(FOREIGN.into());
     }
     Ok(true)

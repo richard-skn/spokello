@@ -2,7 +2,7 @@
 
 # Lokal diktieren mit Whisper
 
-**Mit installiertem Helfer und geladenem Modell kannst du ohne Internet und ohne API-Schlüssel diktieren.** [whisper.cpp](https://github.com/ggml-org/whisper.cpp/releases/tag/v1.9.6) verarbeitet den Ton nach Aufnahmeende auf deinem Gerät. Bei einem fehlenden Modell, einer beschädigten Datei oder einem Erkennungsfehler wechselt Whisperless nicht automatisch zu einem Cloud-Dienst.
+**Mit installiertem Helfer und geladenem Modell kannst du ohne Internet und ohne API-Schlüssel diktieren.** [whisper.cpp](https://github.com/ggml-org/whisper.cpp/releases/tag/v1.9.6) verarbeitet den Ton nach Aufnahmeende auf deinem Gerät. Bei einem fehlenden Modell, einer beschädigten Datei oder einem Erkennungsfehler wechselt Spokello nicht automatisch zu einem Cloud-Dienst.
 
 ## Auf dem Mac
 
@@ -28,7 +28,7 @@ Die vollständige Mac-App enthält den signierten Helfer `Contents/Helpers/whisp
 
 Fehlt das zugewiesene Diktiermodell, zeigt die Übersicht **Modell fehlt**. Mit **Zum Modell** öffnest du direkt die zugehörige Karte. Sie steht auch dann vorn, wenn die Datei nicht zu den sechs Empfehlungen zählt. Du kannst die Datei dort laden oder eine andere geprüfte Datei wählen. Vor der Aufnahme prüft die App das Modell erneut.
 
-Die [Desktop-Pakete der Alpha 9](INSTALLATION.md) für Linux und Windows enthalten den CPU-Helfer für x86_64. Er benötigt kein AVX. Die Modelle lädst du separat.
+Die [Desktop-Pakete von Spokello](INSTALLATION.md) für Linux und Windows enthalten den CPU-Helfer für x86_64. Er benötigt kein AVX. Die Modelle lädst du separat.
 
 - **[Linux](LINUX.md)** prüft `/usr/lib/whisperless/whisper-cli`, danach `/usr/bin/whisper-cli` und `/usr/local/bin/whisper-cli`. Der Helfer und seine Pfade müssen root gehören und vor Schreibzugriffen durch Gruppe und andere Benutzer geschützt sein.
 - **[Windows](WINDOWS.md)** verwendet [`whisper-cli.exe`](../crates/speech/src/local/windows.rs) direkt neben `whisperless-gtk.exe`. Bei einem fehlenden Helfer installiere das [vollständige Setup](INSTALLATION.md#windows).
@@ -50,16 +50,20 @@ Der [Katalog im Rust-Kern](../crates/core/src/models.rs) legt die genaue Revisio
 
 Im [Modellordner neben der Datenbank](DATEN.md#modellordner) entsteht zunächst eine Datei wie `.whisperless-ggml-tiny-q5_1.bin.part`. Erst wenn Größe und SHA-256 stimmen, erhält das Modell seinen endgültigen Namen. Solange die geprüften Dateimerkmale gleich bleiben, kann der laufende Prozess das Prüfergebnis wiederverwenden.
 
-Bei Abbruch oder Fehler entfernt Whisperless die Teildatei nach Möglichkeit. Nach einem Absturz [prüft die App](../crates/core/src/models.rs) beim Öffnen der Bibliothek und vor dem nächsten Download, ob Reste vorhanden sind. Ist der Modellordner frei, entfernt sie nur eigene Teildateien mit passendem Namen, passenden Rechten und zulässiger Größe. Symbolische Links bleiben unberührt. Ein neuer Download beginnt von vorn.
+Bei Abbruch oder Fehler entfernt Spokello die Teildatei nach Möglichkeit. Nach einem Absturz [prüft die App](../crates/core/src/models.rs) beim Öffnen der Bibliothek und vor dem nächsten Download, ob Reste vorhanden sind. Ist der Modellordner frei, entfernt sie nur eigene Teildateien mit passendem Namen, passenden Rechten und zulässiger Größe. Symbolische Links bleiben unberührt. Ein neuer Download beginnt von vorn.
 
 Für die Modellgewichte und die Laufzeit gelten die MIT-Lizenzen von [OpenAI Whisper](https://github.com/openai/whisper/blob/main/LICENSE) und [whisper.cpp](https://github.com/ggml-org/whisper.cpp/blob/v1.9.6/LICENSE).
 
 ## Was lokal geschieht
 
+Bei normalen Diktaten mit einem lokalen Modell bis 512 MiB kann der [Kern](../crates/core/src/engine.rs) den Helfer bereits während des Sprechens starten. Er prüft etwa alle 250 ms einen kurzen Pegelausschnitt. Die Leitung zum Helfer bleibt bis nach Aufnahmeende und erneuter Modellprüfung leer. Bei einem Abbruch wird der Helfer beendet. Ein vor der Übergabe beendeter Prozess darf einmal neu starten. Sobald Daten übergeben werden, gibt es keine automatische Wiederholung. Für größere Modelle, Einrichtungstests, Wiederholungen und Meetingsegmente gilt der Start nach Aufnahmeende.
+
+Bei weniger als 30 Sekunden verwendet der Helfer den kurzen Verarbeitungsweg. Ab 30 Sekunden nutzt whisper.cpp beim Erkennen interne Zeitmarken, um am letzten erkannten Abschnitt weiterzumachen. Spokello entfernt die vom Helfer vorangestellten Zeitmarken und behält den Text einschließlich gesprochener Uhrzeiten. Überschreitet eine laufende Aufnahme diese Grenze, wird ein bereits wartender Helfer vor der Tonübergabe ersetzt. Nur der letzte Helfer erhält die Aufnahme. Bei längeren Passagen kann die Erkennung dadurch mehr Zeit brauchen.
+
 - **Audio** wird pro Diktat bis zu acht Minuten als 16-Bit-Mono-PCM mit 24 kHz aufgenommen. Der [lokale Aufruf](../crates/speech/src/local.rs) übergibt den Ton im WAV-Format über die Standardeingabe. Der Text kommt über die Standardausgabe zurück. Der Helfer benötigt dafür keine temporären Dateien. [Meetings](MEETINGS.md) werden abschnittsweise verarbeitet.
 - **Sprache** kannst du auf dem Mac fest vorgeben, indem du genau ein [unterstütztes Kürzel](../crates/speech/src/local.rs) auswählst. Bei mehreren Sprachen, leerer Auswahl oder einem unbekannten Kürzel erkennt Whisper die Sprache automatisch. Das gilt für Diktate, Notizen und Meetings. Die [gespeicherte Auswahl](../macOS/App/Preferences.swift) bleibt für einen späteren Wechsel zum API-Modell erhalten.
 - **Text** kann durch [lokale Listen und Absätze](SPRACHE.md) gegliedert werden. Die lokale Spracherkennung arbeitet ohne Live-Übertragung und automatische Cloud-Korrektur. Für Notizen und Meetings kann ein eigenes externes Textmodell gewählt sein. Prüfe dafür die [Einstellungen pro Aufgabe](ANBIETER.md#eine-aufgabe-einrichten). Auch der getrennte Modus **KI-Prompt** führt lokal keine generative Umformulierung aus. Die Spracherkennung kann Wörter falsch verstehen. Prüfe insbesondere Zahlen, Verneinungen und Befehle vor dem Absenden.
-- **Abbruch** beendet den laufenden Helfer. Nach spätestens 15 Minuten Verarbeitungszeit bricht Whisperless den Prozess ab. Ein abgebrochenes oder unvollständiges Ergebnis wird verworfen.
+- **Abbruch** beendet den laufenden Helfer. Nach spätestens 15 Minuten Verarbeitungszeit bricht Spokello den Prozess ab. Ein abgebrochenes oder unvollständiges Ergebnis wird verworfen.
 - **Speicherung** folgt den [lokalen Datenregeln](DATEN.md). Auch ein Offline-Diktat kann im Verlauf, als Aufnahme oder als Notiz erhalten bleiben. Der Privatmodus unterbindet die automatische Ablage. Ausdrücklich gesicherte Notizen bleiben möglich.
 
 ## Mit der Linux-Kommandozeile

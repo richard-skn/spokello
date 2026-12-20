@@ -19,6 +19,7 @@ private struct NoteBrowser: View {
     @UIState private var started = false
     @UIState private var manageProjects = false
     @UIState private var confirmDelete = false
+    @UIState private var deleteTarget: NoteSession.Deletion?
     @UIState private var confirmRevert = false
     @UIState private var request: NoteRequest?
     @FocusState private var titleFocused: Bool
@@ -29,7 +30,9 @@ private struct NoteBrowser: View {
                 sidebar
                     .frame(width: min(313, max(218, size.size.width * 0.34)))
                 Divider()
-                editor.frame(maxWidth: .infinity).background(Color.surface)
+                editor(titleLines: max(3, Int(size.size.height / 118)))
+                    .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.surface)
             }
         }
         .padding(.top, 7)
@@ -46,11 +49,17 @@ private struct NoteBrowser: View {
         }
         .onDisappear {
             started = false
-            if !session.flush() { model.report("Änderungen in Notizen sind noch nicht gesichert.", error: true) }
+            if !session.flush() { model.report(tr("Änderungen in Notizen sind noch nicht gesichert."), error: true) }
         }
         .onChange(of: model.noteRequested) { _, _ in handleRequest() }
         .onChange(of: model.noteToOpen) { _, _ in handleRequest() }
         .onChange(of: model.projectsRequested) { _, _ in handleRequest() }
+        .onChange(of: confirmDelete || confirmRevert) { _, showing in
+            if !showing {
+                deleteTarget = nil
+                handleRequest()
+            }
+        }
         .onReceive(model.$notes) { rows in if started { refresh(rows: rows) } }
         .onChange(of: oldest) { _, _ in refresh() }
         .onChange(of: month) { _, next in
@@ -75,30 +84,34 @@ private struct NoteBrowser: View {
         .onChange(of: model.isLocked) { _, locked in
             if locked {
                 confirmDelete = false
+                deleteTarget = nil
                 confirmRevert = false
             }
         }
-        .alert("Notiz löschen?", isPresented: $confirmDelete) {
-            Button("Abbrechen", role: .cancel) {}
-            Button("Löschen", role: .destructive) {
+        .alert(tr("Notiz löschen?"), isPresented: $confirmDelete, presenting: deleteTarget) { target in
+            Button(tr("Abbrechen"), role: .cancel) {}
+            Button(tr("Löschen"), role: .destructive) {
                 guard !model.isLocked, !model.closing else { return }
                 do {
                     let next = items.first { $0.id != session.note?.id }
-                    try session.remove()
-                    if let next { session.open(next.id) }
+                    if try session.remove(target), let next { session.open(next.id) }
                 } catch { model.showError(error) }
             }
-        } message: {
-            Text("Diese Notiz wird dauerhaft entfernt. Andere Notizen bleiben erhalten.")
+        } message: { target in
+            if target.title.isEmpty {
+                Text(tr("Diese Notiz wird dauerhaft entfernt."))
+            } else {
+                Text(tr("„{0}“ wird dauerhaft entfernt.", target.title))
+            }
         }
-        .alert("Änderungen verwerfen?", isPresented: $confirmRevert) {
-            Button("Abbrechen", role: .cancel) {}
-            Button("Verwerfen", role: .destructive) {
+        .alert(tr("Änderungen verwerfen?"), isPresented: $confirmRevert) {
+            Button(tr("Abbrechen"), role: .cancel) {}
+            Button(tr("Verwerfen"), role: .destructive) {
                 guard !model.isLocked, !model.closing else { return }
                 session.revert()
             }
         } message: {
-            Text("Alle ungesicherten Änderungen an dieser Notiz gehen verloren.")
+            Text(tr("Alle ungesicherten Änderungen an dieser Notiz gehen verloren."))
         }
     }
 
@@ -112,7 +125,9 @@ private struct NoteBrowser: View {
 
     @discardableResult
     private func handleRequest() -> Bool {
-        guard started, request == nil, !manageProjects else { return false }
+        guard started, !model.isLocked, !model.closing, request == nil, !manageProjects, !confirmDelete,
+            !confirmRevert
+        else { return false }
         if model.projectsRequested {
             model.projectsRequested = false
             if session.flush() { manageProjects = true }
@@ -137,7 +152,9 @@ private struct NoteBrowser: View {
 
     private func refresh(extend: Bool = false, rows: [LocalItem]? = nil) {
         let offset = extend ? items.count : 0
-        var fields: Fields = ["query": query, "oldest": oldest, "limit": 81, "offset": offset]
+        var fields: Fields = [
+            "query": query, "oldest": oldest, "favoritesFirst": true, "brief": true, "limit": 81, "offset": offset,
+        ]
         if let scope { fields["projectId"] = scope.isEmpty ? NSNull() as Any : scope }
         do {
             if !extend {
@@ -163,50 +180,67 @@ private struct NoteBrowser: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 9) {
-                SearchBox(hint: "Notizen suchen", text: $query)
+            HStack(spacing: 7) {
+                SearchBox(hint: tr("Notizen suchen"), text: $query)
                 Button(action: newNote) {
                     Image(systemName: "square.and.pencil").font(.system(size: 16))
-                        .frame(width: 26, height: 30)
-                }.buttonStyle(.borderless).keyboardShortcut("n")
-                    .accessibilityLabel("Neue Notiz").help("Neue Notiz · ⌘N")
-            }.padding(.horizontal, 14).padding(.bottom, 9)
-            HStack(spacing: 6) {
+                        .frame(width: 32, height: 33).contentShape(Rectangle())
+                }.buttonStyle(.plain).foregroundStyle(Color.whisper).keyboardShortcut("n")
+                    .accessibilityLabel(tr("Neue Notiz")).help(tr("Neue Notiz · ⌘N"))
+            }.padding(.horizontal, 12).padding(.bottom, 8)
+            HStack(spacing: 7) {
                 Menu {
                     Picker(
-                        "Projektfilter",
+                        tr("Projektfilter"),
                         selection: Binding(
                             get: { scope },
                             set: { next in
                                 if session.flush() { scope = next }
                             })
                     ) {
-                        Text("Alle Notizen").tag(String?.none)
-                        Label("Eingang", systemImage: "tray").tag(Optional(""))
+                        Text(tr("Alle Notizen")).tag(String?.none)
+                        Label(tr("Eingang"), systemImage: "tray").tag(Optional(""))
                         if !model.projects.isEmpty { Divider() }
                         ForEach(model.projects) { project in Text(project.name).tag(Optional(project.id)) }
                     }.pickerStyle(.inline)
                 } label: {
-                    Label(filterName, systemImage: "line.3.horizontal.decrease.circle")
-                        .font(.system(size: 13, weight: .medium)).lineLimit(1)
-                        .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+                    HStack(spacing: 4) {
+                        Text(verbatim: filterName).lineLimit(1).truncationMode(.tail)
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
+                            .accessibilityHidden(true)
+                    }
+                    .padding(.horizontal, 9).frame(maxWidth: .infinity, minHeight: 30)
+                    .background(Color.quiet, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .contentShape(Rectangle())
                 }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden)
-                .accessibilityLabel("Projektfilter").accessibilityValue(filterName)
-                .help("Notizen nach Projekt filtern")
+                .accessibilityLabel(tr("Projektfilter")).accessibilityValue(filterName)
+                .help(filterName)
+                Menu {
+                    Picker(
+                        tr("Monat"),
+                        selection: Binding(get: { month }, set: { next in if session.flush() { month = next } })
+                    ) {
+                        Text(tr("Alle Monate")).tag(String?.none)
+                        ForEach(months) { item in Text(item.monthLabel).tag(Optional(item.id)) }
+                    }.pickerStyle(.inline)
+                } label: {
+                    filterIcon("calendar", active: month != nil)
+                }
+                .accessibilityLabel(tr("Monat wählen")).help(tr("Nach Monat filtern"))
+                .disabled(months.isEmpty && month == nil)
                 Menu {
                     SortChoices(oldest: $oldest)
-                    Divider()
-                    Button("Alle Monate") { month = nil }
-                    ForEach(months) { item in
-                        Button(item.monthLabel) { if session.flush() { month = item.id } }
-                    }
                 } label: {
-                    Image(systemName: "arrow.up.arrow.down").frame(width: 26, height: 28)
-                }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                    .accessibilityLabel("Notizen sortieren und Monat wählen").help("Sortierung und Monat")
+                    filterIcon("arrow.up.arrow.down", active: oldest)
+                }
+                .accessibilityLabel(tr("Notizen sortieren"))
+                .accessibilityValue(oldest ? tr("Älteste zuerst") : tr("Neueste zuerst"))
+                .help(oldest ? tr("Älteste zuerst") : tr("Neueste zuerst"))
             }
-            .tint(Color.supportingText).padding(.horizontal, 12).padding(.bottom, 9)
+            .menuStyle(.button).menuIndicator(.hidden).buttonStyle(.plain)
+            .font(.system(size: 13, weight: .medium)).foregroundStyle(Color.supportingText)
+            .padding(.horizontal, 12).padding(.bottom, 10)
             if let month {
                 HStack {
                     Text(months.first(where: { $0.id == month })?.monthLabel ?? month)
@@ -216,20 +250,20 @@ private struct NoteBrowser: View {
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                     }
-                    .buttonStyle(.plain).accessibilityLabel("Monatsfilter entfernen")
+                    .buttonStyle(.plain).accessibilityLabel(tr("Monatsfilter entfernen"))
                 }.font(.callout).padding(.horizontal, 14).padding(.bottom, 7)
             }
             Divider()
             if let listError {
                 Text(listError).font(.callout).foregroundStyle(.secondary).padding()
-                Button("Erneut versuchen") { refresh() }.padding(.horizontal)
+                Button(tr("Erneut versuchen")) { refresh() }.padding(.horizontal)
                 Spacer()
             } else if items.isEmpty {
                 VStack(spacing: 9) {
                     Image(systemName: query.isEmpty ? "tray" : "magnifyingglass").font(.title2)
-                    Text(query.isEmpty ? "Keine Notizen" : "Keine Treffer").font(.headline)
+                    Text(query.isEmpty ? tr("Keine Notizen") : tr("Keine Treffer")).font(.headline)
                     if !query.isEmpty || scope != nil || month != nil {
-                        Button("Alle anzeigen") {
+                        Button(tr("Alle anzeigen")) {
                             query = ""
                             scope = nil
                             month = nil
@@ -245,9 +279,19 @@ private struct NoteBrowser: View {
         .frame(maxHeight: .infinity)
     }
 
+    private func filterIcon(_ symbol: String, active: Bool) -> some View {
+        Image(systemName: symbol)
+            .foregroundStyle(active ? Color.whisper : Color.supportingText)
+            .frame(width: 32, height: 30)
+            .background(
+                active ? Color.selectedRow : Color.quiet, in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+            )
+            .contentShape(Rectangle())
+    }
+
     private var filterName: String {
-        guard let scope else { return "Alle Notizen" }
-        return scope.isEmpty ? "Eingang" : model.project(scope)
+        guard let scope else { return tr("Alle Notizen") }
+        return scope.isEmpty ? tr("Eingang") : model.project(scope)
     }
 
     private var noteList: some View {
@@ -258,13 +302,25 @@ private struct NoteBrowser: View {
             })
         return List(selection: selection) {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                if month == nil && (index == 0 || item.monthKey != items[index - 1].monthKey) {
-                    Text(item.monthLabel).font(.system(size: 12, weight: .semibold))
+                let favorite = item.value.flag("favorite")
+                let previous = index == 0 ? nil : items[index - 1]
+                if (favorite && previous == nil)
+                    || (!favorite
+                        && (previous?.value.flag("favorite") == true
+                            || (month == nil && previous?.monthKey != item.monthKey)))
+                {
+                    Text(favorite ? tr("Favoriten") : item.monthLabel).font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Color.supportingText).padding(.top, 9)
                         .accessibilityAddTraits(.isHeader).selectionDisabled().listRowSeparator(.hidden)
                 }
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(item.title).font(.system(size: 13.5, weight: .semibold))
+                    HStack(spacing: 6) {
+                        if favorite {
+                            Image(systemName: "star.fill").font(.caption)
+                                .accessibilityLabel(tr("Favorit"))
+                        }
+                        Text(item.title).font(.system(size: 13.5, weight: .semibold))
+                    }
                     HStack(spacing: 5) {
                         Text(whenText(item.time))
                         if let id = item.projectID, scope == nil {
@@ -280,28 +336,53 @@ private struct NoteBrowser: View {
                 }
                 .lineLimit(1).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle()).tag(item.id)
+                .contextMenu {
+                    Button(tr("Kopieren"), systemImage: "doc.on.doc") {
+                        guard !model.isLocked, !model.closing else { return }
+                        do { model.copy(try session.textToCopy(item)) } catch { model.showError(error) }
+                    }
+                    Button(
+                        favorite ? tr("Aus Favoriten entfernen") : tr("Favorisieren"),
+                        systemImage: favorite ? "star.slash" : "star"
+                    ) {
+                        toggleFavorite(item)
+                    }
+                    Divider()
+                    Button(tr("Notiz löschen …"), systemImage: "trash", role: .destructive) {
+                        guard !model.isLocked, !model.closing else { return }
+                        deleteTarget = session.deletion(of: item)
+                        confirmDelete = true
+                    }
+                }
                 .listRowSeparator(.hidden)
             }
             if more {
-                Button("Weitere laden") { refresh(extend: true) }.buttonStyle(TextAction())
+                Button(tr("Weitere laden")) { refresh(extend: true) }.buttonStyle(TextAction())
             }
         }
         .listStyle(.inset).scrollContentBackground(.hidden).tint(Color.whisper)
-        .accessibilityLabel("Notizen")
+        .accessibilityLabel(tr("Notizen"))
     }
 
-    private var editor: some View {
+    private func toggleFavorite(_ item: LocalItem) {
+        guard !model.isLocked, !model.closing else { return }
+        do { try session.toggleFavorite(item) } catch { model.showError(error) }
+    }
+
+    private func editor(titleLines: Int) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             tools
             VStack(alignment: .leading, spacing: 8) {
-                TextField("Titel", text: Binding(get: { session.title }, set: session.setTitle))
+                TextField(tr("Titel"), text: Binding(get: { session.title }, set: session.setTitle), axis: .vertical)
                     .textFieldStyle(.plain).font(NoteStyle.title)
-                    .accessibilityLabel("Titel der Notiz")
+                    .lineLimit(1...titleLines)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel(tr("Titel der Notiz"))
                     .focused($titleFocused)
                     .onSubmit { session.focusText() }
                 ZStack(alignment: .topLeading) {
                     if session.text.isEmpty {
-                        Text("Schreibe oder diktiere deine Notiz …")
+                        Text(tr("Schreibe oder diktiere deine Notiz …"))
                             .foregroundStyle(Color.supportingText).font(NoteStyle.body)
                             .padding(.top, 6).padding(.leading, 2)
                             .allowsHitTesting(false).accessibilityHidden(true)
@@ -315,11 +396,11 @@ private struct NoteBrowser: View {
                     Text(issue).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
                     if session.dirty {
                         HStack {
-                            Button("Erneut sichern") { session.flush() }
-                            Button("Verwerfen …") { confirmRevert = true }
+                            Button(tr("Erneut sichern")) { session.flush() }
+                            Button(tr("Verwerfen …")) { confirmRevert = true }
                         }
                     } else {
-                        Button("Schließen") { session.revert() }
+                        Button(tr("Schließen")) { session.revert() }
                     }
                 }.font(.callout)
             }
@@ -328,13 +409,13 @@ private struct NoteBrowser: View {
                     Label(status, systemImage: session.dirty ? "square.and.arrow.down" : "checkmark.circle")
                 }
                 .buttonStyle(.plain).keyboardShortcut("s")
-                .accessibilityLabel(session.dirty ? "Notiz sichern" : status)
-                .help(session.dirty ? "Jetzt sichern" : status)
+                .accessibilityLabel(session.dirty ? tr("Notiz sichern") : status)
+                .help(session.dirty ? tr("Jetzt sichern") : status)
                 Spacer(minLength: 3)
                 if session.selection.length > 0 {
-                    Text("Auswahl · \(countText(session.passage?.count ?? 0)) Zeichen")
+                    Text(tr("Auswahl · {0} Zeichen", countText(session.passage?.count ?? 0)))
                 } else {
-                    Text(countText(session.text.count) + " Zeichen")
+                    Text(tr("{0} Zeichen", countText(session.text.count)))
                 }
             }
             .font(.system(size: 12)).foregroundStyle(Color.supportingText).lineLimit(1)
@@ -350,7 +431,7 @@ private struct NoteBrowser: View {
                         Label(action.label, systemImage: action.symbol)
                             .lineLimit(1).frame(maxWidth: .infinity)
                     }
-                    .accessibilityHint("Zeigt den ausgewählten Text oder die ganze Notiz zur Prüfung.")
+                    .accessibilityHint(tr("Zeigt den ausgewählten Text oder die ganze Notiz zur Prüfung."))
                 }
             }
             .buttonStyle(SecondaryButton())
@@ -360,9 +441,9 @@ private struct NoteBrowser: View {
     }
 
     private var status: String {
-        if session.dirty { return "Ungesichert" }
-        guard let note = session.note else { return "Autosichern aktiv" }
-        return "Gesichert · " + whenText(note.time)
+        if session.dirty { return tr("Ungesichert") }
+        guard let note = session.note else { return tr("Autosichern aktiv") }
+        return tr("Gesichert · ") + whenText(note.time)
     }
 
     private var hasPassage: Bool {
@@ -373,45 +454,58 @@ private struct NoteBrowser: View {
     private var tools: some View {
         HStack(spacing: 6) {
             Menu {
-                Picker("Projekt", selection: Binding(get: { session.projectID }, set: session.setProject)) {
-                    Text("Eingang").tag(String?.none)
+                Picker(tr("Projekt"), selection: Binding(get: { session.projectID }, set: session.setProject)) {
+                    Text(tr("Eingang")).tag(String?.none)
                     ForEach(model.projects) { project in Text(project.name).tag(Optional(project.id)) }
                 }.pickerStyle(.inline)
                 Divider()
-                Button("Projekte verwalten …") { if session.flush() { manageProjects = true } }
+                Button(tr("Projekte verwalten …")) { if session.flush() { manageProjects = true } }
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: session.projectID == nil ? "tray" : "folder")
-                    Text(session.projectID == nil ? "Eingang" : model.project(session.projectID)).lineLimit(1)
+                    Text(session.projectID == nil ? tr("Eingang") : model.project(session.projectID)).lineLimit(1)
                 }
                 .font(.system(size: 13, weight: .medium))
             }
             .menuStyle(.borderlessButton).menuIndicator(.hidden)
-            .frame(maxWidth: 190, alignment: .leading).help("Projekt der Notiz auswählen")
+            .frame(maxWidth: 190, alignment: .leading).help(tr("Projekt der Notiz auswählen"))
             Spacer(minLength: 0)
+            if let item = session.note {
+                let favorite = item.value.flag("favorite")
+                Button {
+                    toggleFavorite(item)
+                } label: {
+                    Image(systemName: favorite ? "star.fill" : "star").frame(width: 28, height: 28)
+                        .foregroundStyle(favorite ? Color.whisper : Color.supportingText)
+                }
+                .accessibilityLabel(favorite ? tr("Aus Favoriten entfernen") : tr("Favorisieren"))
+                .help(favorite ? tr("Aus Favoriten entfernen") : tr("Favorisieren"))
+            }
             Button {
                 if let text = session.passage { model.copy(text) }
             } label: {
                 Image(systemName: "doc.on.doc").frame(width: 28, height: 28)
             }
-            .accessibilityLabel("Text kopieren").help("Text oder Auswahl kopieren")
+            .accessibilityLabel(tr("Text kopieren")).help(tr("Text oder Auswahl kopieren"))
             .disabled(!hasPassage)
             Button {
+                deleteTarget = session.deletion()
                 confirmDelete = true
             } label: {
                 Image(systemName: "trash").frame(width: 28, height: 28)
             }
-            .accessibilityLabel("Notiz löschen").help("Notiz löschen")
+            .accessibilityLabel(tr("Notiz löschen")).help(tr("Notiz löschen"))
             .disabled(session.note == nil && !session.dirty)
         }
         .buttonStyle(.borderless).font(.system(size: 14)).tint(Color.supportingText)
     }
 }
 
-private struct NoteProjects: View {
+struct NoteProjects: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @Binding var scope: String?
+    var onCreate: ((String) -> Void)?
     @UIState private var name = ""
     @UIState private var editing: String?
     @UIState private var deleting: LocalItem?
@@ -420,12 +514,12 @@ private struct NoteProjects: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
-            Text("Projekte").font(NoteStyle.title).accessibilityAddTraits(.isHeader)
+            Text(tr("Projekte")).font(NoteStyle.title).accessibilityAddTraits(.isHeader)
             HStack {
-                TextField(editing == nil ? "Neues Projekt" : "Projektname", text: $name)
+                TextField(editing == nil ? tr("Neues Projekt") : tr("Projektname"), text: $name)
                     .textFieldStyle(.roundedBorder).focused($focused).onSubmit(save)
-                if editing != nil { Button("Abbrechen") { edit(nil) }.buttonStyle(TextAction()) }
-                Button(editing == nil ? "Anlegen" : "Umbenennen", action: save)
+                if editing != nil { Button(tr("Abbrechen")) { edit(nil) }.buttonStyle(TextAction()) }
+                Button(editing == nil ? tr("Anlegen") : tr("Umbenennen"), action: save)
                     .buttonStyle(PrimaryButton())
                     .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
@@ -439,20 +533,20 @@ private struct NoteProjects: View {
                     } label: {
                         Image(systemName: "pencil")
                     }
-                    .help("Umbenennen").accessibilityLabel("\(project.name) umbenennen")
+                    .help(tr("Umbenennen")).accessibilityLabel(tr("{0} umbenennen", project.name))
                     Button {
                         guard !model.isLocked else { return }
                         deleting = project
                     } label: {
                         Image(systemName: "trash")
                     }
-                    .help("Löschen").accessibilityLabel("\(project.name) löschen").disabled(model.busy)
+                    .help(tr("Löschen")).accessibilityLabel(tr("{0} löschen", project.name)).disabled(model.busy)
                 }.buttonStyle(.borderless).padding(.vertical, 6)
             }
             .scrollContentBackground(.hidden)
             .overlay {
                 if model.projects.isEmpty {
-                    Text("Mit Projekten kannst du zusammengehörige Notizen gruppieren.")
+                    Text(tr("Projekte ordnen deine Notizen und Schreibweisen."))
                         .foregroundStyle(Color.supportingText).padding().multilineTextAlignment(.center)
                 }
             }
@@ -460,7 +554,7 @@ private struct NoteProjects: View {
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous)).panelSurface(radius: 12)
             HStack {
                 Spacer()
-                Button("Fertig") { if !model.isLocked { dismiss() } }
+                Button(tr("Fertig")) { if !model.isLocked { dismiss() } }
                     .buttonStyle(SecondaryButton()).keyboardShortcut(.cancelAction)
             }
         }
@@ -472,14 +566,15 @@ private struct NoteProjects: View {
             if locked { deleting = nil }
         }
         .alert(
-            "Projekt löschen?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+            tr("Projekt löschen?"),
+            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
             presenting: deleting
         ) { project in
-            Button("Abbrechen", role: .cancel) {}
-            Button("Löschen", role: .destructive) {
+            Button(tr("Abbrechen"), role: .cancel) {}
+            Button(tr("Löschen"), role: .destructive) {
                 guard !model.isLocked, !model.closing else { return }
                 guard !model.busy else {
-                    issue = "Beende zuerst dein Diktat."
+                    issue = tr("Beende zuerst dein Diktat.")
                     return
                 }
                 do {
@@ -492,7 +587,9 @@ private struct NoteProjects: View {
             }.disabled(model.busy || model.isLocked)
         } message: { project in
             Text(
-                "„\(project.name)“ und alle zugehörigen Projektdaten werden gelöscht. Deine Notizen bleiben im Eingang und deine Diktate im Verlauf."
+                tr(
+                    "„{0}“ und alle zugehörigen Projektdaten werden gelöscht. Deine Notizen bleiben im Eingang und deine Diktate im Verlauf.",
+                    project.name)
             )
         }
     }
@@ -512,9 +609,11 @@ private struct NoteProjects: View {
         do {
             var fields: Fields = ["name": name]
             if let editing { fields["id"] = editing }
-            try Core.call("saveProject", fields)
+            let saved = try Core.object("saveProject", fields)
+            let created = editing == nil
             edit(nil)
             model.refreshAfterWrite(model.reload)
+            if created { onCreate?(saved.string("id")) }
         } catch { issue = error.localizedDescription }
     }
 }
@@ -533,19 +632,21 @@ private struct NoteProposal: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Label(preview ? "Entwurf bearbeiten" : request.action.label, systemImage: request.action.symbol)
+            Label(preview ? tr("Entwurf bearbeiten") : request.action.label, systemImage: request.action.symbol)
                 .font(NoteStyle.title).accessibilityAddTraits(.isHeader)
             if preview {
-                Text("Prüfe das Ergebnis. Deine ursprüngliche Notiz ist unverändert.")
+                Text(tr("Prüfe das Ergebnis. Deine ursprüngliche Notiz ist unverändert."))
                     .foregroundStyle(Color.supportingText)
                 TextEditor(text: $result)
                     .font(NoteStyle.body).scrollContentBackground(.hidden)
-                    .accessibilityLabel("Bearbeitbarer Entwurf")
+                    .accessibilityLabel(tr("Bearbeitbarer Entwurf"))
                     .padding(9).frame(height: 232)
                     .panelSurface(radius: 12)
             } else {
                 Text(
-                    "\(request.selected ? "Nur deine Auswahl" : "Ganzer Notiztext") · \(countText(request.input.count)) Zeichen"
+                    tr(
+                        "{0} · {1} Zeichen", request.selected ? tr("Nur deine Auswahl") : tr("Ganzer Notiztext"),
+                        countText(request.input.count))
                 )
                 .font(.headline)
                 ScrollView {
@@ -557,39 +658,41 @@ private struct NoteProposal: View {
                 .frame(height: 200)
                 .panelSurface(radius: 12)
                 if local {
-                    HelpLine("Auf diesem Mac werden Sätze und mögliche Aufgaben aus dem Text ausgewählt.")
+                    HelpLine(tr("Auf diesem Mac werden Sätze und mögliche Aufgaben aus dem Text ausgewählt."))
                 } else if model.privateMode {
-                    HelpLine("Im Privatmodus bleibt die Notiz auf diesem Mac.")
+                    HelpLine(tr("Im Privatmodus bleibt die Notiz auf diesem Mac."))
                 } else if model.canEditText && !model.isolated {
                     HelpLine(
-                        "Nur der angezeigte Text geht an \(service) (\(SpeechCatalog.title(textID))). Dafür können API-Kosten entstehen."
+                        tr(
+                            "Nur der angezeigte Text geht an {0} ({1}). Dafür können API-Kosten entstehen.", service,
+                            SpeechCatalog.title(textID))
                     )
                 } else {
                     HelpLine(
-                        "Wähle unter „Audio & Sprache“ für Notizen ein Textmodell mit verbundenem Anbieter."
+                        tr("Wähle unter „Audio & Sprache“ für Notizen ein Textmodell mit verbundenem Anbieter.")
                     )
                 }
             }
             if let issue { Text(issue).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
             HStack(spacing: 10) {
-                Button(preview ? "Schließen" : "Abbrechen") { if !model.isLocked && !pending { dismiss() } }
+                Button(preview ? tr("Schließen") : tr("Abbrechen")) { if !model.isLocked && !pending { dismiss() } }
                     .keyboardShortcut(.cancelAction).disabled(pending)
                 Spacer(minLength: 3)
                 if preview {
                     Group {
-                        Button("Kopieren") {
+                        Button(tr("Kopieren")) {
                             guard !model.isLocked, !model.closing else { return }
                             model.copy(result)
                         }
-                        Button("Anhängen") { accept(append: true) }
-                        Button("Als neue Notiz") { accept(append: false) }.buttonStyle(PrimaryButton())
+                        Button(tr("Anhängen")) { accept(append: true) }
+                        Button(tr("Als neue Notiz")) { accept(append: false) }.buttonStyle(PrimaryButton())
                     }.disabled(result.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 } else if pending {
                     ProgressView().controlSize(.small)
-                    Text(local ? "Stichpunkte werden erstellt …" : "\(service) verarbeitet den Text …")
+                    Text(local ? tr("Stichpunkte werden erstellt …") : tr("{0} verarbeitet den Text …", service))
                         .foregroundStyle(.secondary)
                 } else {
-                    Button(local ? "Stichpunkte erstellen" : "An \(service) senden", action: submit)
+                    Button(local ? tr("Stichpunkte erstellen") : tr("An {0} senden", service), action: submit)
                         .buttonStyle(PrimaryButton()).disabled(!canSubmit)
                 }
             }
@@ -617,13 +720,13 @@ private struct NoteProposal: View {
             let response = Result {
                 if let input {
                     let result = MeetingReport.local(input)
-                    guard !result.isEmpty else { throw AppError("Keine Stichpunkte gefunden.") }
+                    guard !result.isEmpty else { throw AppError(tr("Keine Stichpunkte gefunden.")) }
                     return result.text
                 }
                 guard let value = try Core.call("transform", fields) as? String,
                     !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 else {
-                    throw AppError("Der Anbieter hat keinen Text zurückgegeben.")
+                    throw AppError(tr("Der Anbieter hat keinen Text zurückgegeben."))
                 }
                 return value
             }
@@ -636,7 +739,9 @@ private struct NoteProposal: View {
                 case .success(let text):
                     result = text
                     preview = true
-                case .failure(let error): issue = error.localizedDescription
+                case .failure(let error):
+                    issue =
+                        input == nil ? model.failureText(error, fallback: "WL-TEXT-01") : error.localizedDescription
                 }
             }
         }

@@ -46,7 +46,7 @@ fn run(
     command.env("SECRET_BACKEND", "service").arg(action);
     let account = crate::vault::account(service);
     if key.is_some() {
-        command.arg(format!("--label=Whisperless {account}"));
+        command.arg(format!("--label=Spokello {account}"));
     }
     let mut child = command
         .args(["service", service, "account", account])

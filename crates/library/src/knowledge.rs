@@ -1,8 +1,9 @@
 use super::*;
 use rusqlite::params;
 use std::collections::{HashMap, HashSet};
+use whisperless_credentials::sensitive_for_transfer as sensitive;
 
-const FIELDS: &str = "SELECT id,term,detail,project_id,origin,uses,blocked,created_at,updated_at,last_used_at,alias FROM vocabulary";
+const FIELDS: &str = "SELECT id,term,detail,project_id,origin,uses,blocked,created_at,updated_at,last_used_at,(SELECT forms FROM dictionary_entries WHERE id=vocabulary.id),EXISTS (SELECT 1 FROM dictionary_words w WHERE w.id=vocabulary.id) FROM vocabulary";
 
 fn row(r: &Row<'_>) -> rusqlite::Result<Value> {
     Ok(
@@ -11,17 +12,18 @@ fn row(r: &Row<'_>) -> rusqlite::Result<Value> {
         "origin":r.get::<_,String>(4)?,"uses":r.get::<_,i64>(5)?,
         "blocked":r.get::<_,bool>(6)?,"createdAt":r.get::<_,i64>(7)?,
         "updatedAt":r.get::<_,i64>(8)?,"lastUsedAt":r.get::<_,Option<i64>>(9)?,
-        "alias":r.get::<_,String>(10)?}),
+        "alias":r.get::<_,String>(10)?,"enabled":r.get::<_,bool>(11)?}),
     )
 }
 
-fn get(db: &Connection, entry: &str) -> DbResult<Value> {
-    db.query_row(&format!("{FIELDS} WHERE id=?1"), [entry], row)
+pub(super) fn get(db: &Connection, entry: &str) -> DbResult<Value> {
+    db.prepare_cached(&format!("{FIELDS} WHERE id=?1"))?
+        .query_row([entry], row)
         .optional()?
         .ok_or(MISSING)
 }
 
-fn spelling(value: &str, term: &str) -> DbResult<String> {
+pub(super) fn spelling(value: &str, term: &str) -> DbResult<String> {
     if value.contains(['<', '>']) || value.chars().any(char::is_control) {
         return Err(INVALID);
     }
@@ -64,15 +66,17 @@ fn spelling(value: &str, term: &str) -> DbResult<String> {
 }
 
 // Bound the effective dictionary, not the sum of unrelated projects.
-fn check_alias_limit(db: &Connection) -> DbResult<()> {
-    let count: i64 = db.prepare_cached(
-        "WITH globals AS (SELECT alias_key FROM knowledge WHERE project_id IS NULL AND alias_key IS NOT NULL)
+pub(super) fn check_alias_limit(db: &Connection) -> DbResult<()> {
+    let count: i64 = db
+        .prepare_cached(
+            "WITH globals AS (SELECT alias_key FROM dictionary_aliases WHERE project_id IS NULL)
          SELECT (SELECT count(*) FROM globals) + coalesce((
-             SELECT count(*) AS n FROM knowledge
-             WHERE project_id IS NOT NULL AND alias_key IS NOT NULL AND alias_key NOT IN (SELECT alias_key FROM globals)
+             SELECT count(*) AS n FROM dictionary_aliases
+             WHERE project_id IS NOT NULL AND alias_key NOT IN (SELECT alias_key FROM globals)
              GROUP BY project_id ORDER BY n DESC LIMIT 1
          ), 0)",
-    )?.query_row([], |r| r.get(0))?;
+        )?
+        .query_row([], |r| r.get(0))?;
     if count > 256 {
         return Err(Error(
             "Pro Projekt sind zusammen mit den allgemeinen Einträgen bis zu 256 Ersetzungen möglich.",
@@ -81,7 +85,7 @@ fn check_alias_limit(db: &Connection) -> DbResult<()> {
     Ok(())
 }
 
-fn save(db: &Connection, v: &Value, at: i64) -> DbResult<Value> {
+pub(super) fn save(db: &Connection, v: &Value, at: i64) -> DbResult<Value> {
     let eid = identifier(v, "id")?;
     let existing = eid.map(|id| get(db, id)).transpose()?;
     let old = existing.as_ref().unwrap_or(&Value::Null);
@@ -99,11 +103,10 @@ fn save(db: &Connection, v: &Value, at: i64) -> DbResult<Value> {
     let pid = project(db, if v.get("projectId").is_some() { v } else { old })?;
     let key = normalized(term);
     let conflict: Option<(String, bool, String)> = db
-        .query_row(
+        .prepare_cached(
             "SELECT id,blocked,alias FROM knowledge WHERE project_id IS ?1 AND term_key=?2",
-            params![pid, key],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )
+        )?
+        .query_row(params![pid, key], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
         .optional()?;
     if let Some((_, true, _)) = conflict {
         return Err(Error(
@@ -141,8 +144,9 @@ fn save(db: &Connection, v: &Value, at: i64) -> DbResult<Value> {
     let target = eid.or_else(|| conflict.as_ref().map(|x| x.0.as_str()));
     if db
         .prepare_cached(
-            "SELECT 1 FROM knowledge WHERE project_id IS ?1 AND id IS NOT ?2
-         AND (alias_key IN (?3,?4) OR (term_key=?4 AND origin='manual'))",
+            "SELECT 1 FROM dictionary_aliases WHERE project_id IS ?1 AND id IS NOT ?2 AND alias_key IN (?3,?4)
+             UNION ALL SELECT 1 FROM knowledge WHERE project_id IS ?1 AND id IS NOT ?2
+             AND term_key=?4 AND origin='manual'",
         )?
         .exists(params![pid, target, key, alias_key])?
     {
@@ -159,9 +163,9 @@ fn save(db: &Connection, v: &Value, at: i64) -> DbResult<Value> {
         db.execute("DELETE FROM evidence WHERE entry_id=?1", [existing])?;
         existing.to_owned()
     } else {
-        db.query_row(
+        db.prepare_cached(
             "INSERT INTO knowledge(term,term_key,detail,project_id,origin,created_at,updated_at,alias,alias_key)
-            VALUES(?1,?2,?3,?4,'manual',?5,?5,?6,?7) RETURNING id",
+            VALUES(?1,?2,?3,?4,'manual',?5,?5,?6,?7) RETURNING id")?.query_row(
             params![term, key, detail, pid, at, alias, alias_key],
             |r| r.get(0),
         )?
@@ -172,7 +176,7 @@ fn save(db: &Connection, v: &Value, at: i64) -> DbResult<Value> {
     get(db, &eid)
 }
 
-fn blocked(db: &Connection, pid: Option<&str>, key: &str) -> DbResult<bool> {
+pub(super) fn blocked(db: &Connection, pid: Option<&str>, key: &str) -> DbResult<bool> {
     Ok(db.prepare_cached("SELECT 1 FROM knowledge WHERE blocked AND term_key=?1 AND (project_id IS NULL OR project_id IS ?2)")?
         .exists(params![key,pid])?)
 }
@@ -191,8 +195,8 @@ fn remember(
     }
     if db
         .prepare_cached(
-            "SELECT 1 FROM knowledge WHERE (project_id IS NULL OR project_id IS ?2)
-         AND origin='manual' AND (term_key=?1 OR alias_key=?1)",
+            "SELECT 1 FROM dictionary_keys a JOIN knowledge k ON k.id=a.id
+         WHERE (a.project_id IS NULL OR a.project_id IS ?2) AND k.origin='manual' AND a.spelling=?1",
         )?
         .exists(params![key, pid])?
     {
@@ -324,9 +328,7 @@ fn propose(db: &Connection, source: &str, wrong: &str, term: &str) -> DbResult<b
     let key = normalized(term);
     let prior = normalized(wrong);
     if db
-        .prepare_cached(
-            "SELECT 1 FROM knowledge WHERE term_key IN (?1,?2) OR alias_key IN (?1,?2)",
-        )?
+        .prepare_cached("SELECT 1 FROM dictionary_keys WHERE spelling IN (?1,?2)")?
         .exists(params![key, prior])?
     {
         return Ok(false);
@@ -349,6 +351,9 @@ fn propose(db: &Connection, source: &str, wrong: &str, term: &str) -> DbResult<b
              CREATE TEMP TRIGGER correction_saved AFTER INSERT ON main.knowledge BEGIN
                 DELETE FROM personal_corrections WHERE term_key IN (new.term_key,new.alias_key)
                     OR prior IN (new.term_key,new.alias_key);
+             END;
+             CREATE TEMP TRIGGER correction_variant AFTER INSERT ON main.dictionary_variants BEGIN
+                DELETE FROM personal_corrections WHERE term_key=new.form_key OR prior=new.form_key;
              END;
              CREATE TEMP TRIGGER correction_edited AFTER UPDATE OF term_key,alias_key ON main.knowledge BEGIN
                 DELETE FROM personal_corrections WHERE term_key IN (new.term_key,new.alias_key)
@@ -408,7 +413,7 @@ fn suggestions(db: &Connection, s: &Settings) -> DbResult<Value> {
         }
     }
     let mut existing =
-        db.prepare_cached("SELECT 1 FROM knowledge WHERE term_key=?1 OR alias_key=?1 LIMIT 1")?;
+        db.prepare_cached("SELECT 1 FROM dictionary_keys WHERE spelling=?1 LIMIT 1")?;
     let mut ranked = Vec::new();
     for (key, (term, count)) in hits {
         if count >= 2 && !existing.exists([&key])? {
@@ -538,15 +543,15 @@ fn correct(db: &Connection, v: &Value, s: &Settings, at: i64) -> DbResult<Value>
 fn aliases(db: &Connection, pid: Option<&str>) -> DbResult<Value> {
     let mut result = list(
         db,
-        "SELECT k.alias,k.term FROM knowledge k
-         WHERE k.alias_key IS NOT NULL AND k.origin='manual' AND NOT k.blocked
+        "SELECT a.alias,k.term FROM dictionary_aliases a JOIN knowledge k ON k.id=a.id
+         WHERE k.origin='manual' AND NOT k.blocked
            AND (k.project_id IS NULL OR k.project_id IS ?1)
-           AND NOT EXISTS (SELECT 1 FROM knowledge b WHERE b.blocked
-               AND b.term_key IN (k.alias_key,k.term_key) AND (b.project_id IS NULL OR b.project_id IS ?1))
+           AND k.id NOT IN (SELECT id FROM dictionary_keys
+               WHERE spelling IN (SELECT term_key FROM knowledge WHERE blocked AND (project_id IS NULL OR project_id IS ?1)))
            AND (k.project_id IS NOT NULL OR NOT EXISTS (
-               SELECT 1 FROM knowledge p WHERE p.project_id=?1 AND p.origin='manual'
-               AND (p.alias_key=k.alias_key OR p.term_key=k.alias_key)))
-         ORDER BY k.project_id IS NOT NULL DESC, length(k.alias) DESC, k.alias_key",
+               SELECT 1 FROM dictionary_keys p JOIN knowledge w ON w.id=p.id
+               WHERE p.project_id=?1 AND w.origin='manual' AND p.spelling=a.alias_key))
+         ORDER BY k.project_id IS NOT NULL DESC, length(a.alias) DESC, a.alias_key",
         [pid],
         |r| Ok(json!([r.get::<_, String>(0)?, r.get::<_, String>(1)?])),
     )?;
@@ -576,7 +581,7 @@ fn context(db: &Connection, v: &Value, s: &Settings, at: i64) -> DbResult<Value>
         WHERE (project_id IS NULL OR project_id IS ?1) AND NOT blocked
         AND NOT EXISTS (SELECT 1 FROM knowledge b WHERE b.blocked AND b.term_key=k.term_key
             AND (b.project_id IS NULL OR b.project_id IS ?1))
-        AND NOT EXISTS (SELECT 1 FROM knowledge a WHERE a.alias_key=k.term_key
+        AND NOT EXISTS (SELECT 1 FROM dictionary_aliases a WHERE a.alias_key=k.term_key
             AND (a.project_id IS NULL OR a.project_id IS ?1)
             AND (k.origin<>'manual' OR (k.project_id IS NULL AND a.project_id IS NOT NULL)))
         ORDER BY (instr(?2,term_key)>0) DESC,project_id IS NOT NULL DESC,origin='manual' DESC,
@@ -622,6 +627,7 @@ fn context(db: &Connection, v: &Value, s: &Settings, at: i64) -> DbResult<Value>
 
 pub(super) fn call(db: &Connection, op: &str, v: &Value, s: &Settings, at: i64) -> DbResult<Value> {
     match op {
+        "knowledge" if s.private_mode => Ok(json!([])),
         "knowledge" => {
             let pid = project_filter(v)?;
             let query = normalized(optional(v, "query", 512)?.unwrap_or(""));
@@ -630,14 +636,33 @@ pub(super) fn call(db: &Connection, op: &str, v: &Value, s: &Settings, at: i64) 
                 db,
                 &format!(
                     "{FIELDS} WHERE (?1 IS NULL OR coalesce(project_id,'')=?1)
-                AND (?2 = '' OR instr(term_key,?2)>0 OR instr(alias_key,?2)>0 OR wl_contains(detail,?2))
+                AND (?2 = '' OR instr(term_key,?2)>0 OR instr(alias_key,?2)>0 OR wl_contains(detail,?2)
+                    OR EXISTS(SELECT 1 FROM dictionary_variants WHERE entry_id=vocabulary.id AND instr(form_key,?2)>0))
                 ORDER BY blocked,updated_at DESC,term_key LIMIT ?3 OFFSET ?4"
                 ),
                 params![pid, query, limit, offset],
                 row,
             )
         }
-        "saveKnowledge" => save(db, v, at),
+        "saveKnowledge" => {
+            // A legacy metadata update must not quietly discard approved variants.
+            if db
+                .prepare_cached(
+                    "SELECT 1 FROM dictionary_variants v JOIN knowledge k ON k.id=v.entry_id
+                 WHERE k.id=?1 OR (k.term_key=?2 AND k.project_id IS ?3)",
+                )?
+                .exists(params![
+                    identifier(v, "id")?,
+                    normalized(v["term"].as_str().unwrap_or("")),
+                    v["projectId"].as_str()
+                ])?
+            {
+                return Err(Error(
+                    "Bitte die bestehende Ersetzung im Wörterbuch bearbeiten.",
+                ));
+            }
+            save(db, v, at)
+        }
         "deleteKnowledge" => {
             if db.execute("DELETE FROM knowledge WHERE id=?1", [id(v)?])? == 0 {
                 return Err(MISSING);

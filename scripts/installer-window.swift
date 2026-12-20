@@ -2,13 +2,15 @@ import AppKit
 
 final class InstallView: NSView {
     private var signalTime: TimeInterval = 0.25
-    private let instruction = NSTextField(labelWithString: InstallerArt.instruction)
+    private let instruction = NSTextField(labelWithString: tr("Ziehe Spokello in den Ordner „Programme“."))
     private let message = NSTextField(labelWithString: "")
     private var dragging = false
     private var hover = false
     private var timer: Timer?
     private let source: URL
     private let applications: URL
+    private let locations: [URL]
+    private let copies: [URL]
     private let running: () -> Bool
     private let confirm: (InstallerCopy.Update) -> Bool
     private var pendingUpdate: InstallerCopy.Update?
@@ -18,11 +20,22 @@ final class InstallView: NSView {
 
     private static func confirmUpdate(_ update: InstallerCopy.Update) -> Bool {
         let alert = NSAlert()
-        alert.messageText = "Whisperless aktualisieren?"
+        if update.migrates {
+            alert.messageText = tr("Whisperless durch Spokello ersetzen?")
+            alert.informativeText = tr(
+                "Spokello (Build {1}) ersetzt Whisperless (Build {0}). Einstellungen, Diktate und Notizen bleiben erhalten. macOS kann erneut nach Freigaben fragen.",
+                update.oldBuild, update.newBuild)
+            alert.addButton(withTitle: tr("Abbrechen"))
+            alert.addButton(withTitle: tr("Ersetzen")).keyEquivalent = ""
+            return alert.runModal() == .alertSecondButtonReturn
+        }
+        alert.messageText = tr("Spokello aktualisieren?")
         alert.informativeText =
-            "Build \(update.oldBuild) wird durch Build \(update.newBuild) ersetzt. Die Einstellungen und deine Diktate bleiben erhalten."
-        alert.addButton(withTitle: "Aktualisieren")
-        alert.addButton(withTitle: "Abbrechen").keyEquivalent = "\u{1b}"
+            tr(
+                "Build {0} wird durch Build {1} ersetzt. Die Einstellungen und deine Diktate bleiben erhalten.",
+                update.oldBuild, update.newBuild)
+        alert.addButton(withTitle: tr("Aktualisieren"))
+        alert.addButton(withTitle: tr("Abbrechen")).keyEquivalent = "\u{1b}"
         return alert.runModal() == .alertFirstButtonReturn
     }
 
@@ -49,10 +62,7 @@ final class InstallView: NSView {
 
     init(
         source: URL,
-        locations: [URL] = [
-            URL(fileURLWithPath: "/Applications", isDirectory: true),
-            FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications"),
-        ],
+        locations: [URL] = InstallerCopy.locations(home: FileManager.default.homeDirectoryForCurrentUser),
         running: @escaping () -> Bool = {
             NSRunningApplication.runningApplications(withBundleIdentifier: "app.whisperless.macos").contains {
                 !$0.isTerminated
@@ -63,10 +73,9 @@ final class InstallView: NSView {
         self.source = source
         self.running = running
         self.confirm = confirm
-        let copies = locations.map { $0.appendingPathComponent("Whisperless.app") }.filter {
-            var info = stat()
-            return lstat($0.path, &info) == 0 || errno != ENOENT
-        }
+        self.locations = locations
+        let copies = InstallerCopy.copies(in: locations)
+        self.copies = copies
         let existing = copies.first
         applications = existing?.deletingLastPathComponent() ?? locations[0]
         super.init(frame: NSRect(origin: .zero, size: InstallerArt.size))
@@ -86,28 +95,31 @@ final class InstallView: NSView {
         addSubview(message)
         let build = InstallerCopy.build(source)
         if copies.count > 1 {
-            block("Whisperless liegt in beiden Programme-Ordnern. Keine Kopie wurde verändert.")
+            block(tr("Mehrere App-Kopien gefunden. Es wurde nichts ersetzt."))
+        } else if let existing, let update = InstallerCopy.update(from: existing, to: source, allowMigration: true) {
+            pendingUpdate = update
+            instruction.stringValue = update.migrates
+                ? tr("Ziehe Spokello auf „Programme“, um Whisperless zu ersetzen.")
+                : tr("Ziehe Spokello zum Aktualisieren auf „Programme“.")
+            folder.setAccessibilityLabel(
+                update.migrates ? tr("Whisperless durch Spokello ersetzen?") : tr("Spokello aktualisieren"))
+            icon.allowsExternalCopy = false
+            message.stringValue = tr(
+                "Build {0} auf {1} aktualisieren · Oder klicke auf den Ordner.", update.oldBuild, update.newBuild)
         } else if let existing, let build, let old = InstallerCopy.build(existing) {
             if old >= build {
                 showInstalled(
                     existing,
                     title: old == build
-                        ? "Build \(build) ist bereits installiert." : "Ein neuerer Build ist bereits installiert.")
-            } else if let update = InstallerCopy.update(from: existing, to: source), update.oldBuild == old,
-                update.newBuild == build
-            {
-                pendingUpdate = update
-                instruction.stringValue = "Ziehe Whisperless zum Aktualisieren auf „Programme“."
-                folder.setAccessibilityLabel("Whisperless aktualisieren")
-                icon.allowsExternalCopy = false
-                message.stringValue = "Build \(old) auf \(build) aktualisieren · Oder klicke auf den Ordner."
+                        ? tr("Build {0} ist bereits installiert.", build)
+                        : tr("Ein neuerer Build ist bereits installiert."))
             } else {
-                block("Die vorhandene App hat sich geändert. Öffne den Installer erneut.")
+                block(tr("Die vorhandene App hat sich geändert. Öffne den Installer erneut."))
             }
         } else if existing != nil || build == nil {
-            block("Diese App lässt sich nicht prüfen. Es wurde nichts ersetzt.")
+            block(tr("Diese App lässt sich nicht prüfen. Es wurde nichts ersetzt."))
         } else {
-            message.stringValue = "Oder klicke zum Installieren auf den Ordner."
+            message.stringValue = tr("Oder klicke zum Installieren auf den Ordner.")
         }
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(updateMotion),
@@ -162,7 +174,7 @@ final class InstallView: NSView {
     private func block(_ text: String) {
         folder.isEnabled = false
         icon.isEnabled = false
-        instruction.stringValue = "Installation angehalten"
+        instruction.stringValue = tr("Installation angehalten")
         report(text)
     }
 
@@ -170,17 +182,17 @@ final class InstallView: NSView {
         installed = app
         pendingUpdate = nil
         icon.allowsExternalCopy = false
-        icon.setAccessibilityLabel("Whisperless ist installiert")
+        icon.setAccessibilityLabel(tr("Spokello ist installiert"))
         instruction.stringValue = title
-        folder.setAccessibilityLabel("Whisperless im Finder zeigen")
-        report("Klicke auf „Programme“, um die App im Finder zu zeigen.")
+        folder.setAccessibilityLabel(tr("Spokello im Finder zeigen"))
+        report(tr("Klicke auf „Programme“, um die App im Finder zu zeigen."))
     }
 
     private func install() -> Bool {
         guard !copying, folder.isEnabled else { return false }
         if let installed {
             guard InstallerCopy.valid(installed) else {
-                block("Die installierte App hat sich geändert. Öffne den Installer erneut.")
+                block(tr("Die installierte App hat sich geändert. Öffne den Installer erneut."))
                 return false
             }
             NSWorkspace.shared.activateFileViewerSelecting([installed])
@@ -192,7 +204,7 @@ final class InstallView: NSView {
         }
         let update = pendingUpdate
         if let update, !confirm(update) {
-            report("Update abgebrochen. Deine Installation bleibt erhalten.")
+            report(tr("Update abgebrochen. Deine Installation bleibt erhalten."))
             return false
         }
         guard !running() else {
@@ -202,17 +214,21 @@ final class InstallView: NSView {
         copying = true
         icon.isEnabled = false
         folder.isEnabled = false
-        report("Whisperless wird kopiert und geprüft …")
-        DispatchQueue.global(qos: .userInitiated).async { [source, applications, running] in
+        report(tr("Spokello wird kopiert und geprüft …"))
+        DispatchQueue.global(qos: .userInitiated).async { [source, applications, locations, copies, running] in
             let result = Result {
-                try InstallerCopy.install(source, into: applications, replacing: update, canReplace: { !running() })
+                try InstallerCopy.install(source, into: applications, replacing: update) {
+                    !running() && InstallerCopy.copies(in: locations) == copies
+                }
             }
             DispatchQueue.main.async { self.finish(result, updating: update != nil) }
         }
         return true
     }
 
-    private static let quitHint = "Beende Whisperless zuerst über das Menüleistensymbol. Versuche es dann erneut."
+    private static var quitHint: String {
+        tr("Beende zuerst die laufende App über die Menüleiste und versuche es erneut.")
+    }
 
     private func finish(_ result: Result<Void, Error>, updating: Bool) {
         copying = false
@@ -221,21 +237,25 @@ final class InstallView: NSView {
         do {
             try result.get()
             showInstalled(
-                applications.appendingPathComponent("Whisperless.app"),
-                title: updating ? "Whisperless wurde aktualisiert." : "Whisperless wurde installiert.")
+                applications.appendingPathComponent(InstallerCopy.name),
+                title: updating ? tr("Spokello wurde aktualisiert.") : tr("Spokello wurde installiert."))
         } catch CocoaError.userCancelled {
-            report(Self.quitHint)
+            if InstallerCopy.copies(in: locations) != copies {
+                block(tr("Das Ziel hat sich geändert. Öffne den Installer erneut."))
+            } else {
+                report(Self.quitHint)
+            }
         } catch CocoaError.fileWriteFileExists {
-            block("Das Ziel hat sich geändert. Öffne den Installer erneut.")
+            block(tr("Das Ziel hat sich geändert. Öffne den Installer erneut."))
         } catch CocoaError.fileWriteNoPermission {
-            report("Im Programme-Ordner fehlt die Schreibberechtigung.")
+            report(tr("Im Programme-Ordner fehlt die Schreibberechtigung."))
         } catch CocoaError.fileReadCorruptFile {
-            block("Öffne eine unveränderte Kopie des Installationspakets.")
+            block(tr("Öffne eine unveränderte Kopie des Installationspakets."))
         } catch InstallerCopy.Recovery.required(let backup) {
-            block("Prüfe die gesicherte Kopie im Finder, bevor du fortfährst.")
+            block(tr("Prüfe die gesicherte Kopie im Finder, bevor du fortfährst."))
             NSWorkspace.shared.activateFileViewerSelecting([backup])
         } catch {
-            report("Die Installation ist fehlgeschlagen. Prüfe den freien Speicherplatz.")
+            report(tr("Die Installation ist fehlgeschlagen. Prüfe den freien Speicherplatz."))
         }
     }
 
@@ -255,7 +275,7 @@ final class InstallView: NSView {
             target.lineWidth = 2
             target.stroke()
         }
-        for (point, title) in [(InstallerArt.source, "Whisperless"), (InstallerArt.destination, "Programme")] {
+        for (point, title) in [(InstallerArt.source, "Spokello"), (InstallerArt.destination, tr("Programme"))] {
             InstallerArt.text(title, x: point.x, y: 77, size: 15, weight: .medium, ink: 0xF1F6FF)
         }
     }
@@ -265,6 +285,7 @@ final class InstallView: NSView {
 private final class InstallerApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var window: NSWindow?
     static func main() {
+        AppLanguage.system.activate()
         let app = NSApplication.shared
         let delegate = InstallerApp()
         app.delegate = delegate
@@ -273,11 +294,11 @@ private final class InstallerApp: NSObject, NSApplicationDelegate, NSWindowDeleg
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let source = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/Whisperless.app")
+        let source = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/Spokello.app")
         guard InstallerCopy.valid(source) else {
             let alert = NSAlert()
-            alert.messageText = "Whisperless konnte nicht geprüft werden."
-            alert.informativeText = "Öffne eine unveränderte Kopie des Installationspakets."
+            alert.messageText = tr("Spokello konnte nicht geprüft werden.")
+            alert.informativeText = tr("Öffne eine unveränderte Kopie des Installationspakets.")
             alert.runModal()
             NSApp.terminate(nil)
             return
@@ -286,9 +307,10 @@ private final class InstallerApp: NSObject, NSApplicationDelegate, NSWindowDeleg
         let submenu = NSMenu()
         menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = submenu
         submenu.addItem(
-            withTitle: "Fenster schließen", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+            withTitle: tr("Fenster schließen"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         submenu.addItem(
-            withTitle: "Installation beenden", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+            withTitle: tr("Installation beenden"), action: #selector(NSApplication.terminate(_:)),
+            keyEquivalent: "q")
         submenu.items.last?.target = NSApp
         NSApp.mainMenu = menu
         let panel = InstallView(source: source)
@@ -296,7 +318,7 @@ private final class InstallerApp: NSObject, NSApplicationDelegate, NSWindowDeleg
             contentRect: panel.bounds,
             styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView], backing: .buffered,
             defer: false)
-        window.title = "Whisperless installieren"
+        window.title = tr("Spokello installieren")
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.appearance = NSAppearance(named: .darkAqua)

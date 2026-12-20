@@ -1,0 +1,2 @@
+"NSMicrophoneUsageDescription" = "Spokello 使用麦克风来测试音量、听写和录制你发起的会议。语音识别在 Mac 本地完成，或由你选择的服务商处理。";
+"NSAudioCaptureUsageDescription" = "只有在你为会议选择了共享音频的 App 时，Spokello 才会同时录制该 App 的声音。";

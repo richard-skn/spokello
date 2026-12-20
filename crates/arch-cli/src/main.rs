@@ -16,15 +16,15 @@ const LANGUAGES: &[&str] = &[
     "de", "en", "es", "fr", "it", "nl", "pl", "pt", "tr", "ar", "zh", "ja", "ru", "uk", "sv", "el",
     "da", "ko", "hi", "cs", "fi",
 ];
-const HELP: &str = "Whisperless für Linux mit PipeWire und Wayland
-  whisperless models | models download MODELL | models remove MODELL
-  whisperless key set [MODELL] | key test [MODELL] | key remove [--model MODELL]
-  whisperless mic test [--input NODE]
-  whisperless status [--model MODELL] | stats | notes | cancel
-  whisperless dictate [MODUS] (--copy | --note) [OPTIONEN]
-  whisperless press [MODUS] (--copy | --note) [OPTIONEN]
-  whisperless release [MODUS]
-  whisperless toggle [MODUS] (--copy | --note) [OPTIONEN]
+const HELP: &str = "Spokello für Linux mit PipeWire und Wayland
+  spokello models | models download MODELL | models remove MODELL
+  spokello key set [MODELL] | key test [MODELL] | key remove [--model MODELL]
+  spokello mic test [--input NODE]
+  spokello status [--model MODELL] | stats | notes | cancel
+  spokello dictate [MODUS] (--copy | --note) [OPTIONEN]
+  spokello press [MODUS] (--copy | --note) [OPTIONEN]
+  spokello release [MODUS]
+  spokello toggle [MODUS] (--copy | --note) [OPTIONEN]
 
 Ohne MODUS gilt standard. Weitere Modi sind raw, corrected und prompt.
 raw behält den Wortlaut. Maximal acht Minuten pro Diktat.
@@ -98,7 +98,7 @@ fn key_model(value: &str) -> Result<&'static str> {
     preset(value, FILE_MODELS)
         .or_else(|| preset(value, TEXT_MODELS))
         .or((value == LIVE_MODEL).then_some(LIVE_MODEL))
-        .ok_or_else(|| "Bitte ein Modell aus whisperless --help wählen.".into())
+        .ok_or_else(|| "Bitte ein Modell aus spokello --help wählen.".into())
 }
 
 fn local_model(id: &str) -> Result<&'static str> {
@@ -106,7 +106,7 @@ fn local_model(id: &str) -> Result<&'static str> {
         .iter()
         .find(|m| m.id == id)
         .map(|m| m.id)
-        .ok_or_else(|| "Wähle ein lokales Modell aus whisperless models.".into())
+        .ok_or_else(|| "Wähle ein lokales Modell aus spokello models.".into())
 }
 
 fn valid_mode(mode: &str) -> bool {
@@ -120,7 +120,7 @@ fn languages(value: &str) -> Result<Vec<&'static str>> {
     }
     for code in value.split(',') {
         let code = preset(code, LANGUAGES)
-            .ok_or("Wähle auto oder Sprachkürzel wie de,en aus whisperless --help.")?;
+            .ok_or("Wähle auto oder Sprachkürzel wie de,en aus spokello --help.")?;
         if codes.contains(&code) {
             return Err("Bitte jedes Sprachkürzel nur einmal angeben.".into());
         }
@@ -144,7 +144,7 @@ fn input_node(node: &str) -> Result<String> {
 }
 
 fn parse(args: &[&str]) -> Result<Action> {
-    let invalid = "Ungültiger Aufruf. Hilfe mit whisperless --help.";
+    let invalid = "Ungültiger Aufruf. Hilfe mit spokello --help.";
     Ok(match args {
         [] | ["--help" | "-h" | "help"] => Action::Help,
         ["--version"] => Action::Version,
@@ -196,7 +196,7 @@ fn parse(args: &[&str]) -> Result<Action> {
                         model = Some(
                             preset(id, FILE_MODELS)
                                 .or_else(|| local_model(id).ok())
-                                .ok_or("Bitte ein Dateimodell aus whisperless --help wählen.")?,
+                                .ok_or("Bitte ein Dateimodell aus spokello --help wählen.")?,
                         );
                     }
                     "--live" | "--model" => {
@@ -205,7 +205,7 @@ fn parse(args: &[&str]) -> Result<Action> {
                     "--text-model" if text_model.is_none() && mode != "raw" => {
                         text_model = Some(
                             preset(flags.next().ok_or(invalid)?, TEXT_MODELS)
-                                .ok_or("Bitte ein Textmodell aus whisperless --help wählen.")?,
+                                .ok_or("Bitte ein Textmodell aus spokello --help wählen.")?,
                         );
                     }
                     "--languages" if codes.is_none() => {
@@ -314,12 +314,12 @@ fn run(action: Action) -> Result<()> {
         return Ok(());
     }
     if action == Action::Version {
-        println!("Whisperless {}", env!("CARGO_PKG_VERSION"));
+        println!("Spokello {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
     if !cfg!(target_os = "linux") {
         return Err(
-            "Dieser Client ist für Linux. Auf dem Mac bitte Whisperless.app öffnen.".into(),
+            "Dieser Client ist für Linux. Auf dem Mac bitte Spokello.app öffnen.".into(),
         );
     }
     match action {
@@ -442,7 +442,7 @@ fn main() -> ExitCode {
     match parse(&args).and_then(run) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            terminal::status(&format!("Whisperless: {error}"));
+            terminal::status(&format!("Spokello: {error}"));
             if cfg!(target_os = "linux") {
                 match args.first().copied() {
                     Some("press" | "toggle") if error == record::SESSION => {

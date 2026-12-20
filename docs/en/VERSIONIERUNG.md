@@ -1,8 +1,8 @@
-[Documentation](../README.md) · [Getting started](../GETTING-STARTED.md) · [Inside Whisperless](../INSIDE.md) · [Project](../../README.md) · [Deutsch](../VERSIONIERUNG.md)
+[Documentation](../README.md) · [Getting started](../GETTING-STARTED.md) · [Inside Spokello](../INSIDE.md) · [Project](../../README.md) · [Deutsch](../VERSIONIERUNG.md)
 
 # Versioning and release practices
 
-Desktop Alpha 9 uses version `0.1.0-alpha.9` and build `9`. Android remains on Alpha 8, build `8`. A new installer needs both a newer version and a higher numeric build. The updater compares both before installation.
+[Spokello 0.1.0](GITHUB-INSTALLATION.md) is the first regular release after the Whisperless Alpha. macOS, Windows, Linux and [Android](ANDROID.md) all use build **10** and the tag **v0.1.0**. The app keeps its existing package identifiers for [in-place upgrades](UPDATES.md).
 
 ## Keep versions in sync
 
@@ -12,7 +12,7 @@ Desktop Alpha 9 uses version `0.1.0-alpha.9` and build `9`. Android remains on A
 | Mac | [Info.plist](../../macOS/Resources/Info.plist) supplies the numeric `CFBundleVersion`. The [build script](../../scripts/build.sh) writes the full version to `WhisperlessVersion` and the numeric release to `CFBundleShortVersionString`. |
 | Windows and Linux | Match the [GTK manifest](../../linux/Cargo.toml), [desktop lockfile](../../linux/Cargo.lock), package names and platform metadata to the release. |
 | Android | The [APK builder](../../android/build.py) reads the core version and the Mac build number. Android releases require their own signed APK. |
-| GitHub | Use `v<version>` as the tag, for example `v0.1.0-alpha.9`. Keep the release files, signed catalog and installation links consistent. |
+| GitHub | Use `v<version>` as the tag, for example `v0.1.0`. Keep the release files, signed catalog and installation links consistent. |
 
 ## Prepare a release
 

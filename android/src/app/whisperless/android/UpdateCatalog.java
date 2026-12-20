@@ -14,6 +14,7 @@ import java.util.Map;
 final class UpdateCatalog {
     String tag = "";
     private boolean draft = true;
+    private boolean prerelease = true;
     private final Map<String, Long> ids = new HashMap<>(), sizes = new HashMap<>();
 
     static final class Incomplete extends IOException {
@@ -60,6 +61,7 @@ final class UpdateCatalog {
             switch (json.nextName()) {
                 case "tag_name": tag = text(json); break;
                 case "draft": draft = json.nextBoolean(); break;
+                case "prerelease": prerelease = json.nextBoolean(); break;
                 case "assets":
                     json.beginArray();
                     while (json.hasNext()) asset(json);
@@ -77,6 +79,7 @@ final class UpdateCatalog {
     }
 
     static UpdateCatalog newest(byte[] input, String installed) throws IOException {
+        boolean stable = !installed.contains("-");
         UpdateCatalog newest = null;
         boolean incomplete = false;
         try (JsonReader json = reader(input)) {
@@ -86,6 +89,7 @@ final class UpdateCatalog {
                 entry.read(json);
                 if (entry.draft || !entry.tag.startsWith("v")) continue;
                 String version = entry.tag.substring(1);
+                if (stable && (entry.prerelease || version.contains("-"))) continue;
                 if (!UpdateRelease.newer(version, installed)) continue;
                 if (!entry.hasAsset(entry.apk(), UpdateRelease.MAX_APK)
                         || !entry.hasAsset(UpdateRelease.MANIFEST, UpdateRelease.MAX_MANIFEST)
@@ -103,7 +107,7 @@ final class UpdateCatalog {
         return newest;
     }
 
-    private String apk() { return "Whisperless-" + tag.substring(1) + ".apk"; }
+    private String apk() { return "Spokello-" + tag.substring(1) + ".apk"; }
 
     long apkId(long signedSize) throws GeneralSecurityException {
         if (sizes.get(apk()) != signedSize) throw new GeneralSecurityException();
@@ -121,6 +125,7 @@ final class UpdateCatalog {
     static UpdateRelease verified(String tag, byte[] bytes, byte[] signature, long now)
             throws IOException, GeneralSecurityException {
         UpdateRelease.authenticate(bytes, signature, Publisher.PUBLIC_KEY);
+        if (!Publisher.VERSION.contains("-") && tag.contains("-")) throw new GeneralSecurityException();
         return parse(tag, bytes, now);
     }
 

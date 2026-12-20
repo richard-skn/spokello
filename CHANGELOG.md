@@ -1,6 +1,16 @@
 # Release notes
 
-## [0.1.0-alpha.9 · 19 December 2026](https://github.com/richard-skn/whisperless/releases/tag/v0.1.0-alpha.9)
+## [Spokello 0.1.0 · 20 December 2026](https://github.com/richard-skn/spokello/releases/tag/v0.1.0)
+
+This is the first stable release of Spokello, previously called Whisperless. [Install this version manually](docs/en/UPDATES.md) to switch from the Alpha. Keep your data folders. On Mac, use the installer inside the disk image to replace the previous app.
+
+- **Dictation.** Copy the last finished dictation from Overview, recover an unconfirmed insertion and check its status in History. The processing indicator keeps moving after you release the shortcut, with a still version for reduced motion. The Windows recording bar follows the target display.
+- **[Dictionary](docs/en/WOERTERBUCH.md).** Save spellings for all dictations or just one project. Try a sentence, compare it with the original, import a list or review suggestions from an MCP client.
+- **[Meetings](docs/en/MEETINGS.md).** Check why a call was detected. Optionally identify supported services in the active browser on Mac and Windows. Browser recording starts manually. Review proposed dates against the transcript before exporting a calendar draft.
+- **[Text tools](docs/en/UEBERGABE.md).** Review edits, use an optional text provider including Anthropic, and share selected content through a local MCP helper. A diagnostic preview lets you inspect error codes before opening an issue.
+- **Updates.** A signed catalog covers Mac, Windows, Arch, Debian, Fedora and Android. Stable builds skip prereleases. Existing data and credential identifiers are retained.
+
+## [0.1.0-alpha.9 · 19 December 2026](https://github.com/richard-skn/spokello/releases/tag/v0.1.0-alpha.9)
 
 Desktop release for Apple silicon, Windows x64 and Linux x86_64. Android remains on Alpha 8.
 
@@ -10,7 +20,7 @@ Desktop release for Apple silicon, Windows x64 and Linux x86_64. Android remains
 - Start a meeting manually or authorize a single upcoming call on supported Macs. Review key points, decisions and tasks after recording.
 - Select recognition and text processing per task. The desktop catalog includes six featured Whisper models, additional weight variants and Hugging Face search. Packaged Windows and Linux clients include a local CPU helper.
 
-## [0.1.0-alpha.8 · 17 December 2026](https://github.com/richard-skn/whisperless/releases/tag/v0.1.0-alpha.8)
+## [0.1.0-alpha.8 · 17 December 2026](https://github.com/richard-skn/spokello/releases/tag/v0.1.0-alpha.8)
 
 - Added the shared GTK 4 desktop client, a Windows per-user installer and Linux packages for Arch and Omarchy, Debian and Fedora.
 - Integrated shortcuts on supported Hyprland sessions and added project-based notes on the desktop.

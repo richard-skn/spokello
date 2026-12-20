@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Local Whisperless Git hooks. Never print contents, paths or scanner output."""
+"""Local Spokello Git hooks. Never print contents, paths or scanner output."""
 import hashlib
 import os
 from pathlib import Path
@@ -11,7 +11,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 SCANNER = HERE / "gitleaks"
 BINARY_SHA256 = "ba52fb1bfabbcde42f032afad3d6e0b19dff8ed105229a16e7caa338bbc0e84f"
-PUBLIC_ORIGIN = "https://github.com/richard-skn/whisperless.git"
+PUBLIC_ORIGIN = "https://github.com/richard-skn/spokello.git"
 PUBLIC_REPOSITORY_ID = "1498245340"
 LIMIT = 8 * 1024 * 1024
 PRIVATE = re.compile(
@@ -51,7 +51,7 @@ BLOCKED = re.compile(
 
 
 def stop(reason):
-    sys.exit("Whisperless · Git gestoppt. " + reason)
+    sys.exit("Spokello · Git gestoppt. " + reason)
 
 
 def git(*args, data=None):

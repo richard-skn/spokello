@@ -2,7 +2,7 @@
 set -euo pipefail
 unset CDPATH
 cd -P -- "$(dirname "$0")/.."
-stop() { printf 'Whisperless: %s\n' "$1" >&2; exit 1; }
+stop() { printf 'Spokello: %s\n' "$1" >&2; exit 1; }
 
 mode=${1:-debug}
 [[ $# -le 1 && ( $mode == debug || $mode == release ) ]] || stop 'Aufruf: ./scripts/build.sh [debug|release]'
@@ -12,16 +12,23 @@ cargo="$HOME/.cargo/bin/cargo"
 [[ -f scripts/icon.swift ]] || stop 'scripts/icon.swift fehlt.'
 export MACOSX_DEPLOYMENT_TARGET=14.0
 out="$PWD/dist/$mode"
-app="$out/Whisperless.app"
+app="$out/Spokello.app"
 [[ ! -L dist && ! -L $out && ! -L $app ]] || stop 'Das Buildziel ist ein symbolischer Link.'
 if [[ -e $app ]]; then
-    [[ -f "$app/Contents/Resources/Build.txt" &&
-       $(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist") == app.whisperless.macos ]] ||
+    [[ -x "$app/Contents/MacOS/Spokello" && ! -L "$app/Contents/MacOS/Spokello" &&
+       -f "$app/Contents/Resources/Build.txt" && ! -L "$app/Contents/Resources/Build.txt" &&
+       $(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist") == app.whisperless.macos &&
+       $(plutil -extract CFBundleExecutable raw "$app/Contents/Info.plist") == Spokello &&
+       $(head -n 1 "$app/Contents/Resources/Build.txt") == "Spokello $(plutil -extract WhisperlessVersion raw "$app/Contents/Info.plist") ($mode)" ]] ||
         stop 'Das Ziel enthält eine unbekannte App. Der bisherige Stand bleibt erhalten.'
 fi
 
 version=$(awk -F'"' '/^version[[:space:]]*=/ {print $2; exit}' crates/core/Cargo.toml)
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9a-zA-Z.+-]+)?$ ]] || stop 'Die Paketversion ist ungültig.'
+if [[ -n ${WHISPERLESS_LOCAL_REVISION:-} ]]; then
+    [[ $WHISPERLESS_LOCAL_REVISION =~ ^[1-9][0-9]{0,2}$ ]] || stop 'Die lokale Revision muss zwischen 1 und 999 liegen.'
+    version="$version+local.$WHISPERLESS_LOCAL_REVISION"
+fi
 stamp=$(/usr/bin/python3 -I scripts/mac-build-id.py)
 
 mkdir -p "$out"
@@ -33,17 +40,24 @@ cleanup() {
     rm -rf -- "$work"
 }
 trap cleanup EXIT
-bundle="$work/Whisperless.app/Contents"
+bundle="$work/Spokello.app/Contents"
 mkdir -p "$bundle/MacOS" "$bundle/Resources"
 cp macOS/Resources/Info.plist "$bundle/Info.plist"
 mkdir -p "$bundle/Resources/Providers"
 install -m 644 macOS/Resources/Providers/*.svg macOS/Resources/Providers/LICENSE.txt "$bundle/Resources/Providers/"
-install -m 644 LICENSE "$bundle/Resources/Whisperless-Lizenz.txt"
+mkdir -p "$bundle/Resources/Localization/Errors"
+install -m 644 macOS/Resources/Localization/*.json "$bundle/Resources/Localization/"
+install -m 644 locales/errors/*.json "$bundle/Resources/Localization/Errors/"
+for directory in macOS/Resources/*.lproj; do
+    mkdir -p "$bundle/Resources/${directory##*/}"
+    install -m 644 "$directory/InfoPlist.strings" "$bundle/Resources/${directory##*/}/"
+done
+install -m 644 LICENSE "$bundle/Resources/Spokello-Lizenz.txt"
 plutil -replace CFBundleShortVersionString -string "${version%%[-+]*}" "$bundle/Info.plist"
 plutil -insert WhisperlessVersion -string "$version" "$bundle/Info.plist"
 plutil -lint -s "$bundle/Info.plist"
 
-args=(build --locked -p whisperless-core --target-dir "$PWD/target")
+args=(build --locked -p whisperless-core -p whisperless-library --target-dir "$PWD/target")
 flags=(-Onone -g -D DEBUG)
 if [[ $mode == release ]]; then
     args+=(--release)
@@ -72,24 +86,26 @@ fi
 shopt -s nullglob
 # Swift #filePath can retain absolute source arguments despite -file-prefix-map.
 sources=(macOS/App/*.swift macOS/System/*.swift macOS/UI/*.swift scripts/installer-copy.swift)
-xcrun swiftc -parse-as-library -swift-version 5 -module-name Whisperless \
+xcrun swiftc -parse-as-library -swift-version 5 -module-name Spokello \
     -target arm64-apple-macosx14.0 -file-prefix-map "$PWD=." "${flags[@]}" \
     -import-objc-header macOS/Bridge.h "${sources[@]}" "target/$mode/libwhisperless_core.a" \
     -framework Security -framework SystemConfiguration -framework CoreFoundation -liconv -lz \
-    -o "$bundle/MacOS/Whisperless"
+    -o "$bundle/MacOS/Spokello"
 /usr/bin/swift scripts/icon.swift "$bundle/Resources/Icon.icns"
 [[ -s "$bundle/Resources/Icon.icns" ]] || stop 'Das App-Symbol konnte nicht erstellt werden.'
 {
-    printf 'Whisperless %s (%s)\n%s\nmacOS %s arm64, SDK %s\n' \
+    printf 'Spokello %s (%s)\n%s\nmacOS %s arm64, SDK %s\n' \
         "$version" "$mode" "$stamp" "$(sw_vers -productVersion)" "$(xcrun --sdk macosx --show-sdk-version)"
     "$HOME/.cargo/bin/rustc" --version
     xcrun swiftc --version 2>&1
 } > "$bundle/Resources/Build.txt"
 
 ./scripts/build-local-whisper.sh "$bundle"
+install -m 755 "target/$mode/whisperless-mcp" "$bundle/Helpers/spokello-mcp"
+codesign --force --sign - --timestamp=none "$bundle/Helpers/spokello-mcp"
 [[ $(/usr/bin/python3 -I scripts/mac-build-id.py) == "$stamp" ]] || stop 'Quellstand während des Builds geändert.'
-codesign --force --sign - --timestamp=none "$work/Whisperless.app"
-codesign --verify --strict "$work/Whisperless.app"
+codesign --force --sign - --timestamp=none "$work/Spokello.app"
+codesign --verify --strict "$work/Spokello.app"
 if [[ $mode == release ]]; then
     # Inspect the final signed bundle. Never print matched strings from the binary.
     if LC_ALL=C /usr/bin/grep -aFrq -e "$HOME" -e "$PWD" -e "$cargo_home" -e "$rustup_home" \
@@ -100,5 +116,5 @@ if [[ $mode == release ]]; then
     fi
 fi
 if [[ -e $app ]]; then mv "$app" "$work/previous.app"; fi
-mv "$work/Whisperless.app" "$app"
-printf 'Whisperless %s (%s)\n%s\n%s\n' "$version" "$mode" "$stamp" "$app"
+mv "$work/Spokello.app" "$app"
+printf 'Spokello %s (%s)\n%s\n%s\n' "$version" "$mode" "$stamp" "$app"

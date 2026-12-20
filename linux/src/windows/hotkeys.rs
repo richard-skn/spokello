@@ -8,18 +8,29 @@ use crate::Result;
 use gtk::glib;
 use std::{
     ptr::null_mut,
-    sync::{Mutex, mpsc},
+    sync::{
+        Mutex,
+        atomic::{AtomicU64, Ordering},
+        mpsc,
+    },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use windows_sys::Win32::{
-    System::Threading::GetCurrentThreadId,
+    System::{SystemInformation::GetTickCount64, Threading::GetCurrentThreadId},
     UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
 
 const FAILED: &str = "Windows konnte die globalen Tastenkürzel nicht einrichten.";
 const UNKNOWN: &str = "Diese Taste wird vom Windows-Tastaturlayout nicht unterstützt.";
 const REBIND: u32 = WM_APP + 1;
+static RESUMED: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn resume_shortcuts() {
+    // SAFETY: read the system tick counter. Reject the entire unlock tick
+    // rather than comparing two clocks with different resolutions.
+    RESUMED.store(unsafe { GetTickCount64() }, Ordering::Release);
+}
 
 #[derive(PartialEq, Eq, Clone, Copy)]
 struct Chord {
@@ -103,15 +114,46 @@ struct Entry {
 }
 
 impl Entry {
-    fn emit(&self, pressed: bool) {
-        if let Some(action) = self.binding.action(pressed) {
-            let mode = self.binding.mode.clone();
-            glib::idle_add_once(move || dispatch(action, &mode));
-        }
+    fn emit(&self, action: &'static str, edge: super::KeyEdge) {
+        let mode = self.binding.mode.clone();
+        glib::idle_add_once(move || dispatch(action, &mode, edge));
     }
     fn down(&self) -> bool {
         // SAFETY: only the high (currently pressed) bit of this registered key.
         unsafe { GetAsyncKeyState(self.chord.key as i32) < 0 }
+    }
+    fn hotkey(&mut self, sent: u32) {
+        // Preserve the press time across both queues. GTK rejects an edge
+        // predating the current session even if the key is down again.
+        let mut edge = super::KeyEdge::capture();
+        let down = self.down();
+        let input = if down { None } else { super::last_input() };
+        // Pair the clocks after any slow focus or session queries. Sampling
+        // the monotonic clock first errs towards an earlier press on a stall.
+        let now = Instant::now();
+        // SAFETY: MSG.time holds the low 32 bits of the Windows tick count.
+        let tick = unsafe { GetTickCount64() };
+        let age = (tick as u32).wrapping_sub(sent);
+        let resumed = RESUMED.load(Ordering::Acquire);
+        if age > 500 || (resumed != 0 && tick.saturating_sub(age.into()) <= resumed) {
+            return;
+        }
+        let Some(at) = now.checked_sub(Duration::from_millis(age.into())) else {
+            return;
+        };
+        edge.at = at;
+        if down {
+            if let Some(action) = self.binding.action(true) {
+                self.held = !self.binding.toggle;
+                self.emit(action, edge);
+            }
+        } else if self.binding.mode != "cancel"
+            && input.is_some_and(|t| t.wrapping_sub(sent) <= age)
+        {
+            // A short tap can already be up. It may only end hands-free
+            // recording in the same mode, never authorize a new recording.
+            self.emit("released", edge);
+        }
     }
 }
 
@@ -215,15 +257,13 @@ fn run(changes: mpsc::Receiver<Change>, ready: mpsc::Sender<u32>) {
             && !key.held
             && (msg.lParam as u32 >> 16) == key.chord.key
             && (msg.lParam as u32 & 0xffff & !MOD_NOREPEAT) == key.chord.mods
-            && key.down()
         {
-            key.emit(true);
-            key.held = !key.binding.toggle;
+            key.hotkey(msg.time);
         }
         for key in keys.iter_mut().filter(|k| k.held) {
             if !key.down() {
                 key.held = false;
-                key.emit(false);
+                key.emit("--release", super::KeyEdge::capture());
             }
         }
     }

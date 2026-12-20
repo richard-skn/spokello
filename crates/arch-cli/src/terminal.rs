@@ -117,7 +117,7 @@ pub fn read_key(tty: File, model: &str) -> Result<Zeroizing<String>> {
         return Err(TTY.into());
     }
     if model.starts_with("elevenlabs/") {
-        writeln!(restore.0, "Vor dem Speichern ruft Whisperless nur die ElevenLabs-Modellliste ab. Erst ein kostenpflichtiges Diktat prüft die Gültigkeit des Schlüssels für Scribe. Mit Escape abbrechen.")
+        writeln!(restore.0, "Vor dem Speichern ruft Spokello nur die ElevenLabs-Modellliste ab. Erst ein kostenpflichtiges Diktat prüft die Gültigkeit des Schlüssels für Scribe. Mit Escape abbrechen.")
             .map_err(|_| TTY)?;
     }
     write!(

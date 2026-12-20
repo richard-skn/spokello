@@ -1,6 +1,9 @@
 use super::*;
 use std::time::SystemTime;
 
+mod inspection;
+use inspection::{Inspection, Reading};
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) struct Conference {
     pub(super) id: &'static str,
@@ -45,9 +48,55 @@ fn conference(id: &str) -> Option<Conference> {
         "webex" | "ciscocollabhost" | "com.cisco.webexmeetingsapp" | "cisco-webex-meetings" => 2,
         "jitsi" | "jitsi-meet" | "org.jitsi.jitsi-meet" => 3,
         "gotomeeting" | "goto" | "com.logmein.gotomeeting" => 4,
-        _ => return None,
+        other => {
+            // Hints only. Neither messengers nor browsers are offered in the
+            // one-time authorization picker, even when a helper owns the mic.
+            let (id, name, glyph) = match other {
+                "slack" | "com.slack.slack" => ("slack", "Slack", "S"),
+                "discord" | "com.discordapp.discord" => ("discord", "Discord", "D"),
+                "signal" | "signal-desktop" | "org.signal.signal" => ("signal", "Signal", "S"),
+                "telegram" | "telegram-desktop" | "org.telegram.desktop" => {
+                    ("telegram", "Telegram", "T")
+                }
+                "whatsapp" | "whatsapp.root" => ("whatsapp", "WhatsApp", "W"),
+                "chrome" | "google-chrome" | "google-chrome-stable" | "com.google.chrome" => {
+                    ("chrome", "Google Chrome", "C")
+                }
+                "msedge" | "microsoft-edge" | "microsoft-edge-stable" | "com.microsoft.edge" => {
+                    ("msedge", "Microsoft Edge", "E")
+                }
+                "chromium" | "chromium-browser" | "org.chromium.chromium" => {
+                    ("chromium", "Chromium", "C")
+                }
+                "firefox" | "firefox-esr" | "org.mozilla.firefox" => ("firefox", "Firefox", "F"),
+                "brave" | "brave-browser" | "com.brave.browser" => ("brave", "Brave", "B"),
+                "zen" | "zen-browser" | "app.zen_browser.zen" => ("zen", "Zen", "Z"),
+                "opera" | "com.opera.opera" => ("opera", "Opera", "O"),
+                "vivaldi" | "vivaldi-stable" | "com.vivaldi.vivaldi" => ("vivaldi", "Vivaldi", "V"),
+                "librewolf" | "io.gitlab.librewolf-community" => ("librewolf", "LibreWolf", "L"),
+                _ => return None,
+            };
+            return Some(Conference { id, name, glyph });
+        }
     };
     Some(APPS[index])
+}
+
+impl Conference {
+    fn browser(self) -> bool {
+        matches!(
+            self.id,
+            "chrome"
+                | "msedge"
+                | "chromium"
+                | "firefox"
+                | "brave"
+                | "zen"
+                | "opera"
+                | "vivaldi"
+                | "librewolf"
+        )
+    }
 }
 
 struct Permission {
@@ -71,8 +120,10 @@ impl Permission {
 #[derive(Default)]
 pub(super) struct MeetingState {
     grant: RefCell<Option<Permission>>,
-    checking: Cell<bool>,
+    checking: Cell<Option<Instant>>,
+    inspection: Inspection,
     last_check: Cell<Option<SystemTime>>,
+    pending: Cell<Option<(Conference, u32)>>,
     seen: Cell<Option<(Conference, u32)>>,
     pub(super) source: Cell<Option<Conference>>,
     pub(super) automatic: Cell<Option<u32>>,
@@ -98,7 +149,13 @@ impl MeetingState {
         self.source.set(None);
         self.automatic.set(None);
         self.microphone.take();
+        self.clear_detection();
+    }
+    fn clear_detection(&self) {
+        self.checking.set(None);
+        self.inspection.clear();
         self.grant.take();
+        self.pending.set(None);
         self.seen.set(None);
     }
 }
@@ -114,9 +171,9 @@ impl App {
             item(
                 &card,
                 "changes-prevent-symbolic",
-                "Privatmodus",
-                "Für Meetings muss der Privatmodus aus sein.",
-                &button("Datenschutz", move || app.go(Page::Privacy)),
+                tr!("Privatmodus"),
+                tr!("Für Meetings muss der Privatmodus aus sein."),
+                &button(tr!("Datenschutz"), move || app.go(Page::Privacy)),
             );
             page.append(&card);
             return page;
@@ -134,28 +191,29 @@ impl App {
                         .unwrap_or_default();
                     let caption = if !reason.is_empty() {
                         page.append(&label(&reason));
-                        "Fortsetzen"
+                        tr!("Fortsetzen")
                     } else if p.local() {
-                        "Lokal transkribieren"
+                        tr!("Lokal transkribieren")
                     } else {
-                        "Transkribieren"
+                        tr!("Transkribieren")
                     };
                     let provider = preferences::provider(&p.model);
                     actions.append(&primary(caption, move || app.review_meeting(provider)));
                     if self.prefs().analyze_meetings {
-                        page.append(&hint(&format!(
-                            "Danach geht das Transkript zur Analyse an {}.",
+                        page.append(&hint(&tr!(
+                            "Danach geht das Transkript zur Analyse an {0}.",
                             preferences::provider(self.prefs().text_for(Task::Meeting))
                         )));
                     }
                 }
-                Phase::Listening | Phase::Starting => {
-                    actions.append(&primary("Aufnahme beenden", move || app.0.audio.stop()))
-                }
+                Phase::Listening | Phase::Starting => actions
+                    .append(&primary(tr!("Aufnahme beenden"), move || {
+                        app.0.audio.stop()
+                    })),
                 _ => (),
             }
             let app = self.clone();
-            actions.append(&button("Verwerfen", move || app.discard_meeting()));
+            actions.append(&button(tr!("Verwerfen"), move || app.discard_meeting()));
             page.append(&actions);
             return page;
         }
@@ -164,13 +222,29 @@ impl App {
             let form = column(12);
             pad(&form, 16, 14);
             let name = gtk::Entry::builder()
-                .placeholder_text("Titel des Meetings")
+                .placeholder_text(tr!("Titel des Meetings"))
                 .text(a.meeting_title.borrow().as_str())
+                .hexpand(true)
                 .build();
             name.connect_changed(move |w| {
                 app.0.audio.meeting_title.replace(w.text().to_string());
             });
-            form.append(&name);
+            let header = row(8);
+            header.append(&name);
+            let app = self.clone();
+            let schedule = button(tr!("Termin …"), move || {
+                let audio = &app.0.audio;
+                library::appointment(
+                    &app,
+                    &app.window(),
+                    &audio.meeting_title.borrow(),
+                    &audio.meetings.report.borrow(),
+                    &audio.transcript.borrow(),
+                )
+            });
+            schedule.set_sensitive(!self.private());
+            header.append(&schedule);
+            form.append(&header);
             let note = gtk::TextView::builder()
                 .vexpand(true)
                 .wrap_mode(gtk::WrapMode::WordChar)
@@ -181,7 +255,7 @@ impl App {
             note.buffer().connect_changed(move |b| {
                 let invalidated = app.0.audio.meetings.clear_report();
                 if invalidated {
-                    app.notice("Der Text wurde geändert. Starte die Analyse erneut.")
+                    app.notice(tr!("Der Text wurde geändert. Starte die Analyse erneut."))
                 }
                 app.0.audio.transcript.replace(Zeroizing::new(
                     b.text(&b.start_iter(), &b.end_iter(), false).to_string(),
@@ -192,15 +266,17 @@ impl App {
             form.append(&view);
             let actions = row(8);
             let app = self.clone();
-            actions.append(&primary("Als Notiz sichern", move || app.save_draft(true)));
+            actions.append(&primary(tr!("Als Notiz sichern"), move || {
+                app.save_draft(None)
+            }));
             let app = self.clone();
-            actions.append(&button("Kopieren", move || {
+            actions.append(&button(tr!("Kopieren"), move || {
                 app.copy(&app.0.audio.transcript.borrow())
             }));
             let app = self.clone();
-            actions.append(&button("Verwerfen", move || app.discard_meeting()));
+            actions.append(&button(tr!("Verwerfen"), move || app.discard_meeting()));
             let app = self.clone();
-            let run = button("Analysieren", move || app.analyze_meeting(false));
+            let run = button(tr!("Analysieren"), move || app.analyze_meeting(false));
             run.set_sensitive(!a.meetings.loading.get() && !self.private());
             actions.insert_child_after(&run, actions.first_child().as_ref());
             form.append(&actions);
@@ -231,9 +307,11 @@ impl App {
         } else {
             confirm(
                 &self.window(),
-                &format!("Aufnahme an {provider} senden?"),
-                "Nur die noch offenen Abschnitte werden übertragen. Es können Kosten entstehen.",
-                "Senden",
+                &tr!("Aufnahme an {0} senden?", provider),
+                tr!(
+                    "Nur die noch offenen Abschnitte werden übertragen. Es können Kosten entstehen."
+                ),
+                tr!("Senden"),
                 send,
             )
         }
@@ -244,9 +322,9 @@ impl App {
         let serial = self.0.audio.serial.get();
         confirm(
             &self.window(),
-            "Meeting verwerfen?",
-            "Die temporäre Aufnahme und das ungesicherte Transkript gehen verloren.",
-            "Verwerfen",
+            tr!("Meeting verwerfen?"),
+            tr!("Die temporäre Aufnahme und das ungesicherte Transkript gehen verloren."),
+            tr!("Verwerfen"),
             move || {
                 if serial != app.0.audio.serial.get() {
                     return;
@@ -269,35 +347,68 @@ impl App {
         let p = self.prefs();
         let toolbar = row(9);
         let app = self.clone();
-        let enabled = switch("Anrufe erkennen", p.detect_meetings, move |on| {
-            app.save(|p| p.detect_meetings = on);
+        let enabled = switch(tr!("Anrufe erkennen"), p.detect_meetings, move |on| {
+            if app.save(|p| {
+                p.detect_meetings = on;
+                if !on {
+                    p.identify_meeting_site = false;
+                }
+            }) && !on
+            {
+                app.disarm();
+            }
             app.refresh();
         });
         toolbar.append(&enabled);
-        let title = label("Anrufe erkennen");
+        let title = label(tr!("Anrufe erkennen"));
         title.set_hexpand(true);
         title.set_wrap(false);
         toolbar.append(&title);
         let app = self.clone();
         if let Some(grant) = m.grant.borrow().as_ref() {
             toolbar.append(&button(
-                &format!("{} · Abbrechen", grant.app.name),
+                &tr!("{0} · Abbrechen", grant.app.name),
                 move || {
                     app.disarm();
                     app.refresh();
                 },
             ));
         } else {
-            toolbar.append(&button("Automatik …", move || app.authorize_call()));
+            toolbar.append(&button(tr!("Automatik …"), move || app.authorize_call()));
         }
         let app = self.clone();
         let monitor = gtk::Switch::new();
+        monitor.set_valign(gtk::Align::Center);
         let check = monitor.clone();
-        toolbar.append(&primary("Aufnehmen", move || {
+        toolbar.append(&primary(tr!("Aufnehmen"), move || {
             app.confirm_meeting(check.is_active())
         }));
         toolbar.set_sensitive(!self.busy());
         page.append(&toolbar);
+        if p.detect_meetings {
+            #[cfg(target_os="linux")]
+            page.append(&hint(tr!("Auch Browser und Messenger werden erkannt. Hinweise basieren auf Mikrofonaktivität. Tabs bleiben privat.")));
+            #[cfg(windows)]
+            {
+                let app = self.clone();
+                let title = tr!("Plattform im Browser erkennen");
+                let identify = switch(title, p.identify_meeting_site, move |on| {
+                    if app.save(|p| p.identify_meeting_site = on) {
+                        app.refresh();
+                    }
+                });
+                identify.set_sensitive(!self.busy());
+                item(
+                    page,
+                    "web-browser-symbolic",
+                    title,
+                    tr!(
+                        "Bei einem Mikrofonhinweis die Adresse der aktiven Browserseite lokal prüfen, etwa für Google Meet oder Teams. Keine Speicherung und kein automatischer Aufnahmestart."
+                    ),
+                    &identify,
+                );
+            }
+        }
 
         let options = row(7);
         let app = self.clone();
@@ -305,7 +416,7 @@ impl App {
         let model = button(
             &format!(
                 "{} · {}",
-                preferences::provider(id),
+                i18n::text(preferences::provider(id)),
                 preferences::model_title(id)
             ),
             move || {
@@ -313,40 +424,48 @@ impl App {
                 app.go(Page::Audio);
             },
         );
-        model.set_tooltip_text(Some("Erkennung und Analyse einstellen"));
+        model.set_tooltip_text(Some(tr!("Erkennung und Analyse einstellen")));
         model.add_css_class("flat");
         model.add_css_class("text-action");
         options.append(&model);
         let space = column(0);
         space.set_hexpand(true);
         options.append(&space);
-        monitor.update_property(&[gtk::accessible::Property::Label(
-            "Systemton bei manueller Aufnahme",
-        )]);
-        monitor.set_tooltip_text(Some(
-            "Standardausgabe mit allen Apps. Nur für diese manuelle Aufnahme.",
-        ));
-        let system = label("Systemton");
+        monitor.update_property(&[gtk::accessible::Property::Label(tr!(
+            "Systemton bei manueller Aufnahme"
+        ))]);
+        monitor.set_tooltip_text(Some(tr!(
+            "Standardausgabe mit allen Apps. Nur für diese manuelle Aufnahme."
+        )));
+        let system = label(tr!("Systemton"));
         system.set_wrap(false);
         options.append(&system);
         options.append(&monitor);
         page.append(&options);
+        page.append(
+            &m.inspection
+                .panel(p.detect_meetings, m.grant.borrow().is_some()),
+        );
     }
     fn confirm_meeting(&self, system: bool) {
         let app = self.clone();
         let epoch = self.0.epoch.get();
         let text = if !system {
-            "Das Mikrofon wird aufgenommen. Haben alle Beteiligten zugestimmt?"
+            tr!("Das Mikrofon wird aufgenommen. Haben alle Beteiligten zugestimmt?")
         } else if cfg!(windows) {
-            "Aufgenommen werden das Mikrofon und die gesamte Standardausgabe, auch der Ton anderer Apps und Windows-Sitzungen. Haben alle Beteiligten zugestimmt?"
+            tr!(
+                "Aufgenommen werden das Mikrofon und die gesamte Standardausgabe, auch der Ton anderer Apps und Windows-Sitzungen. Haben alle Beteiligten zugestimmt?"
+            )
         } else {
-            "Aufgenommen werden das Mikrofon und der gesamte Ton der Standardausgabe, auch aus anderen Apps. Haben alle Beteiligten zugestimmt?"
+            tr!(
+                "Aufgenommen werden das Mikrofon und der gesamte Ton der Standardausgabe, auch aus anderen Apps. Haben alle Beteiligten zugestimmt?"
+            )
         };
         confirm(
             &self.window(),
-            "Aufnahme starten?",
+            tr!("Aufnahme starten?"),
             text,
-            "Zugestimmt, aufnehmen",
+            tr!("Zugestimmt, aufnehmen"),
             move || {
                 if epoch == app.0.epoch.get() {
                     let source = app.0.audio.meetings.seen.get().map(|(app, _)| app);
@@ -386,7 +505,7 @@ impl App {
                 };
                 if items.is_empty() {
                     if offset == 0 {
-                        page.append(&hint("Noch keine gespeicherten Meetings."))
+                        page.append(&hint(tr!("Noch keine gespeicherten Meetings.")))
                     }
                     return;
                 }
@@ -411,7 +530,7 @@ impl App {
                     }
                     let title = column(4);
                     title.set_hexpand(true);
-                    let name = label(meeting["title"].as_str().unwrap_or("Meeting"));
+                    let name = label(meeting["title"].as_str().unwrap_or(tr!("Meeting")));
                     name.set_single_line_mode(true);
                     name.set_wrap(false);
                     name.set_ellipsize(gtk::pango::EllipsizeMode::End);
@@ -420,12 +539,68 @@ impl App {
                     let date =
                         glib::DateTime::from_unix_local(meeting["createdAt"].as_i64().unwrap_or(0))
                             .ok()
-                            .and_then(|at| at.format("%d.%m.%Y · %H:%M").ok())
+                            .and_then(|at| {
+                                at.format(&format!("{} · %H:%M", i18n::date_pattern())).ok()
+                            })
                             .unwrap_or_default();
-                    let source = conference.map_or("Meeting", |s| s.name);
+                    let source = conference.map_or(tr!("Meeting"), |s| s.name);
                     title.append(&hint(&format!("{source} · {date}")));
                     r.append(&title);
-                    for (label, analyze) in [("Öffnen", false), ("Analysieren", true)] {
+                    let owner = app.clone();
+                    let source_id = id.to_owned();
+                    let schedule = button(tr!("Termin …"), move || {
+                        if owner.locked() || owner.private() || owner.busy() {
+                            return;
+                        }
+                        let engine = owner.engine();
+                        let source_id = source_id.clone();
+                        let app = owner.clone();
+                        let epoch = app.0.epoch.get();
+                        work(
+                            move || {
+                                let note = engine.call("note", json!({"id":source_id}))?;
+                                if note["origin"] != "meeting" {
+                                    return Err(
+                                        tr!("Der Termin konnte nicht erstellt werden.").into()
+                                    );
+                                }
+                                let content = note["text"].as_str().unwrap_or_default();
+                                let summary = analysis::saved_meeting_summary(content)?;
+                                Ok((
+                                    note["title"].as_str().unwrap_or_default().to_owned(),
+                                    summary,
+                                    content.to_owned(),
+                                ))
+                            },
+                            move |result| {
+                                if app.0.epoch.get() != epoch
+                                    || app.locked()
+                                    || app.private()
+                                    || app.busy()
+                                {
+                                    return;
+                                }
+                                match result {
+                                    Ok((title, summary, transcript)) => library::appointment(
+                                        &app,
+                                        &app.window(),
+                                        &title,
+                                        &summary,
+                                        &transcript,
+                                    ),
+                                    Err(why) => {
+                                        app.refresh_issue(Some("WL-CAL-01"));
+                                        app.notice(&why);
+                                    }
+                                }
+                            },
+                        )
+                    });
+                    schedule.set_tooltip_text(Some(tr!(
+                        "Kalendereintrag mit Zusammenfassung vorbereiten"
+                    )));
+                    r.append(&schedule);
+                    for (label, analyze) in [(tr!("Öffnen"), false), (tr!("Analysieren"), true)] {
                         let app = app.clone();
                         let id = id.to_owned();
                         let action = button(label, move || {
@@ -451,7 +626,7 @@ impl App {
                 }
                 page.append(&list);
                 if items.len() > LIMIT {
-                    let more = gtk::Button::with_label("Weitere Meetings");
+                    let more = gtk::Button::with_label(tr!("Weitere Meetings"));
                     more.set_halign(Align::Center);
                     more.connect_clicked(glib::clone!(
                         #[weak]
@@ -500,7 +675,7 @@ impl App {
             let text = app.0.audio.transcript.borrow().clone();
             let engine = app.engine();
             app.render_report();
-            work(
+            work_raw(
                 move || analysis::propose(&engine, "meeting", &model, &text),
                 move |result| {
                     let state = &app.0.audio.meetings;
@@ -516,7 +691,14 @@ impl App {
                         Ok(report) => {
                             state.report.replace(Zeroizing::new(report));
                         }
-                        Err(e) => app.notice(&e),
+                        Err(e) => {
+                            // The core's privacy refusal is an expected outcome.
+                            if e != "Mögliche Zugangsdaten erkannt. Der Text bleibt auf diesem Gerät."
+                            {
+                                app.refresh_issue(Some("WL-TEXT-01"));
+                            }
+                            app.notice(&i18n::error(e));
+                        }
                     }
                     app.render_report()
                 },
@@ -525,9 +707,9 @@ impl App {
         if requires_confirmation {
             confirm(
                 &self.window(),
-                &format!("Transkript an {recipient} senden?"),
-                "Für die Analyse können Kosten entstehen.",
-                "Analysieren",
+                &tr!("Transkript an {0} senden?", recipient),
+                tr!("Für die Analyse können Kosten entstehen."),
+                tr!("Analysieren"),
                 run,
             )
         } else {
@@ -548,7 +730,7 @@ impl App {
         clear(&body);
         body.set_visible(true);
         if state.loading.get() {
-            body.append(&hint("Analyse läuft …"));
+            body.append(&hint(tr!("Analyse läuft …")));
             return;
         }
         if state.report.borrow().is_empty() {
@@ -561,11 +743,11 @@ impl App {
         body.append(&text);
         let actions = row(7);
         let app = self.clone();
-        actions.append(&button("Kopieren", move || {
+        actions.append(&button(tr!("Kopieren"), move || {
             app.copy(&app.0.audio.meetings.report.borrow())
         }));
         let app = self.clone();
-        actions.append(&button("An Transkript anhängen", move || {
+        actions.append(&button(tr!("An Transkript anhängen"), move || {
             if app.locked() {
                 return;
             }
@@ -590,10 +772,74 @@ impl App {
         }
     }
 
+    #[cfg(windows)]
+    fn browser_notice(&self, service: Conference, pid: u32) {
+        let app = self.clone();
+        let epoch = app.0.epoch.get();
+        work(
+            move || {
+                let Some(browser) =
+                    desktop::target().filter(|t| conference(&t.icon) == Some(service))
+                else {
+                    return Ok(Err(Reading::Changed));
+                };
+                let Ok(owner) = audio::capture_pid(browser.pid, true) else {
+                    return Ok(Err(Reading::Unavailable));
+                };
+                if owner != Some(pid) {
+                    return Ok(Err(Reading::Changed));
+                }
+                let platform = desktop::meeting_platform(&browser);
+                // A still-active browser without an identifiable site may
+                // receive a generic hint. A stale foreground sample may not.
+                Ok((desktop::target().as_ref() == Some(&browser))
+                    .then_some(platform)
+                    .ok_or(Reading::Changed))
+            },
+            move |result| {
+                let state = &app.0.audio.meetings;
+                if state.seen.get() != Some((service, pid)) {
+                    return;
+                }
+                if app.0.epoch.get() != epoch
+                    || app.locked()
+                    || app.private()
+                    || app.busy()
+                    || app.0.terminating.get()
+                    || !app.prefs().detect_meetings
+                {
+                    // The asynchronous hint was never shown. Let a fresh pair
+                    // of matching samples try again after navigation or work.
+                    state.seen.set(None);
+                    state.pending.set(None);
+                    return;
+                }
+                let platform = match result.unwrap_or(Err(Reading::Unavailable)) {
+                    Ok(platform) => platform.filter(|_| app.prefs().identify_meeting_site),
+                    Err(reason) => {
+                        state.seen.set(None);
+                        state.pending.set(None);
+                        state.inspection.record(reason);
+                        return;
+                    }
+                };
+                state.inspection.record(Reading::Platform {
+                    known: platform.is_some(),
+                });
+                let label = platform.map_or_else(
+                    || service.name.to_owned(),
+                    |p| format!("{p} · {}", service.name),
+                );
+                app.meeting_notice(
+                    &tr!("{0} nutzt das Mikrofon", label),
+                    tr!("Meetings öffnen und Aufnahme vorbereiten."),
+                );
+            },
+        );
+    }
+
     pub(crate) fn disarm(&self) {
-        let state = &self.0.audio.meetings;
-        state.grant.take();
-        state.seen.set(None);
+        self.0.audio.meetings.clear_detection();
         if let Some(app) = self.window().application() {
             app.withdraw_notification("whisperless-meeting")
         }
@@ -623,7 +869,7 @@ impl App {
                     }
                 };
                 let modal = gtk::Window::builder()
-                    .title("Nächsten Anruf aufnehmen")
+                    .title(tr!("Nächsten Anruf aufnehmen"))
                     .modal(true)
                     .transient_for(&app.window())
                     .destroy_with_parent(true)
@@ -635,20 +881,22 @@ impl App {
                 modal.add_css_class("whisperless");
                 let form = column(14);
                 pad(&form, 18, 18);
-                let picker = select("Meeting-App", &APPS.map(|a| a.name), 0, |_| {});
+                let picker = select(tr!("Meeting-App"), &APPS.map(|a| a.name), 0, |_| {});
                 form.append(&picker);
-                let info = label(&format!(
-                    "Einmal innerhalb von 30 Minuten, wenn die gewählte App im Vordergrund das Mikrofon nutzt. Aufgenommen wird nur „{device}“."
+                let info = label(&tr!(
+                    "Einmal innerhalb von 30 Minuten, wenn die gewählte App im Vordergrund das Mikrofon nutzt. Aufgenommen wird nur „{0}“.",
+                    device
                 ));
                 info.set_max_width_chars(48);
                 form.append(&info);
-                let consent =
-                    gtk::CheckButton::with_label("Alle Beteiligten haben der Aufnahme zugestimmt.");
+                let consent = gtk::CheckButton::with_label(tr!(
+                    "Alle Beteiligten haben der Aufnahme zugestimmt."
+                ));
                 form.append(&consent);
                 let actions = row(10);
                 actions.set_halign(Align::End);
                 actions.append(&button(
-                    "Abbrechen",
+                    tr!("Abbrechen"),
                     glib::clone!(
                         #[weak]
                         modal,
@@ -656,7 +904,7 @@ impl App {
                     ),
                 ));
                 let enable = primary(
-                    "Einmal aktivieren",
+                    tr!("Einmal aktivieren"),
                     glib::clone!(
                         #[weak]
                         modal,
@@ -689,13 +937,14 @@ impl App {
                                     return;
                                 }
                                 if current.as_ref().ok() != Some(&session) {
-                                    app.notice(
-                                        "Die Sitzung ist nicht mehr aktiv. Bitte erneut freigeben.",
-                                    );
+                                    app.notice(tr!(
+                                        "Die Sitzung ist nicht mehr aktiv. Bitte erneut freigeben."
+                                    ));
                                     return;
                                 }
                                 if app.save(|p| p.detect_meetings = true) {
                                     let state = &app.0.audio.meetings;
+                                    state.pending.set(None);
                                     state.last_check.set(Some(SystemTime::now()));
                                     state.grant.replace(Some(Permission {
                                         app: service,
@@ -753,8 +1002,8 @@ impl App {
             self.window().present();
         } else {
             self.meeting_notice(
-                "Meeting-Aufnahme startet",
-                "Zum Beenden in Whisperless öffnen.",
+                tr!("Meeting-Aufnahme startet"),
+                tr!("Zum Beenden in Spokello öffnen."),
             );
         }
         let a = &self.0.audio;
@@ -762,8 +1011,8 @@ impl App {
         a.meetings.clear();
         a.meetings.source.set(source);
         let title = source.map_or_else(
-            || "Meeting".into(),
-            |service| format!("{} · Meeting", service.name),
+            || tr!("Meeting").into(),
+            |service| tr!("{0} · Meeting", service.name),
         );
         a.meeting_title.replace(title);
         let process = automatic.as_ref().map(|(pid, _)| *pid);
@@ -810,6 +1059,14 @@ impl App {
             }
         }
         if inactive {
+            if state.pending.get().is_some() || state.seen.get().is_some() {
+                self.disarm();
+            } else {
+                state.clear_detection();
+            }
+            if enabled && self.0.session_unknown.get() && !self.locked() && !self.private() {
+                state.inspection.record(Reading::NoSession);
+            }
             if current.is_some() {
                 state.automatic.set(None);
                 self.0.audio.stop();
@@ -817,34 +1074,48 @@ impl App {
             }
             return;
         }
-        if current.is_none() && (self.busy() || self.meeting_draft())
-            || state.checking.replace(true)
-        {
+        if current.is_none() && (self.busy() || self.meeting_draft()) {
+            state.pending.set(None);
+            state.inspection.record(Reading::Paused);
+            return;
+        }
+        state.inspection.refresh();
+        if state.checking.get().is_some() {
+            state.pending.set(None);
             return;
         }
         let app = self.clone();
         let generation = app.0.audio.serial.get();
         let granted = state.grant.borrow().as_ref().map(|p| p.granted);
         let session = session.map(String::from);
-        // Opening Whisperless from a notification changes the foreground app.
+        // Opening Spokello from a notification changes the foreground app.
         // Retain the label only while the same process continues to record.
-        let previous = if self.window().is_active() {
-            state.seen.get()
-        } else {
-            None
-        };
+        let own_window = self.window().is_active();
+        let previous = if own_window { state.seen.get() } else { None };
+        // Opening the inspector must not replace the last check with Spokello itself.
+        if current.is_none() && previous.is_none() && own_window {
+            state.pending.set(None);
+            return;
+        }
+        let started = Instant::now();
+        state.checking.set(Some(started));
         work(
             move || Ok(detect_capture(current, previous)),
             move |result| {
-                let detected = result.unwrap_or_default();
+                let detected = result.unwrap_or(Err(Reading::Unavailable));
                 let state = &app.0.audio.meetings;
-                state.checking.set(false);
+                // Ignore workers started before disarm, lock or a privacy change.
+                if state.checking.get() != Some(started) {
+                    return;
+                }
+                state.checking.set(None);
                 if app.0.terminating.get() || generation != app.0.audio.serial.get() {
+                    state.pending.set(None);
                     return;
                 }
                 if current.is_some() {
                     if state.automatic.get() == current
-                        && (detected.is_none()
+                        && (detected.is_err()
                             || app.locked()
                             || app.private()
                             || !app.0.prefs.borrow().detect_meetings)
@@ -860,10 +1131,18 @@ impl App {
                     || app.private()
                     || app.busy()
                     || app.meeting_draft()
+                    || state.grant.borrow().as_ref().map(|p| p.granted) != granted
                 {
+                    state.pending.set(None);
                     return;
                 }
-                let Some((Some(service), pid)) = detected else {
+                let Ok((Some(service), pid)) = detected else {
+                    if let Err(reason) = detected
+                        && (previous.is_some() || !app.window().is_active())
+                    {
+                        state.inspection.record(reason);
+                    }
+                    state.pending.set(None);
                     if state.seen.take().is_some()
                         && let Some(application) = app.window().application()
                     {
@@ -871,21 +1150,53 @@ impl App {
                     }
                     return;
                 };
+                let already_seen = state.seen.get() == Some((service, pid));
                 if previous.is_some() || app.window().is_active() {
+                    if already_seen {
+                        state.inspection.confirmed(service.browser());
+                    } else {
+                        state.inspection.record(Reading::Pending);
+                    }
+                    state.pending.set(None);
                     return;
                 }
-                let approved = state.grant.borrow().as_ref().is_some_and(|p| {
-                    p.valid(session.as_deref()) && p.app == service && Some(p.granted) == granted
-                });
+                // Two consecutive session samples suppress short mic probes.
+                if state.pending.replace(Some((service, pid))) != Some((service, pid)) {
+                    // Looking at the inspector is not the start of a new call.
+                    // An authorization still needs two fresh foreground samples.
+                    if already_seen {
+                        state.inspection.confirmed(service.browser());
+                        return;
+                    }
+                    state.inspection.record(Reading::Pending);
+                    if state.seen.take().is_some()
+                        && let Some(application) = app.window().application()
+                    {
+                        application.withdraw_notification("whisperless-meeting");
+                    }
+                    return;
+                }
+                state.inspection.confirmed(service.browser());
+                let approved = APPS.contains(&service)
+                    && state
+                        .grant
+                        .borrow()
+                        .as_ref()
+                        .is_some_and(|p| p.valid(session.as_deref()) && p.app == service);
                 if approved {
                     let permission = state.grant.take();
                     if let Some(permission) = permission {
                         app.start_meeting(Some(service), Some((pid, permission)), false);
                     }
                 } else if state.seen.replace(Some((service, pid))) != Some((service, pid)) {
+                    #[cfg(windows)]
+                    if service.browser() && app.0.prefs.borrow().identify_meeting_site {
+                        app.browser_notice(service, pid);
+                        return;
+                    }
                     app.meeting_notice(
-                        &format!("{} nutzt das Mikrofon", service.name),
-                        "Meetings öffnen und Aufnahme vorbereiten.",
+                        &tr!("{0} nutzt das Mikrofon", service.name),
+                        tr!("Meetings öffnen und Aufnahme vorbereiten."),
                     );
                 }
             },
@@ -896,17 +1207,26 @@ impl App {
 fn detect_capture(
     current: Option<u32>,
     previous: Option<(Conference, u32)>,
-) -> Option<(Option<Conference>, u32)> {
+) -> std::result::Result<(Option<Conference>, u32), Reading> {
     if let Some(pid) = current {
-        return audio::active_capture(pid).then_some((None, pid));
+        return audio::active_capture(pid)
+            .then_some((None, pid))
+            .ok_or(Reading::NoInput);
     }
+    let owner = |pid, browser| {
+        audio::capture_pid(pid, browser)
+            .map_err(|_| Reading::Unavailable)?
+            .ok_or(Reading::NoInput)
+    };
     if let Some((service, pid)) = previous {
-        return audio::active_capture(pid).then_some((Some(service), pid));
+        return Ok((Some(service), owner(pid, false)?));
     }
-    let target = desktop::target()?;
-    let source = conference(target.icon.strip_suffix(".desktop").unwrap_or(&target.icon))?;
-    if !audio::active_capture(target.pid) || desktop::target().as_ref() != Some(&target) {
-        return None;
+    let target = desktop::target().ok_or(Reading::NoWindow)?;
+    let source = conference(target.icon.strip_suffix(".desktop").unwrap_or(&target.icon))
+        .ok_or(Reading::UnknownApp)?;
+    let owner = owner(target.pid, source.browser())?;
+    if desktop::target().as_ref() != Some(&target) {
+        return Err(Reading::Changed);
     }
-    Some((Some(source), target.pid))
+    Ok((Some(source), owner))
 }

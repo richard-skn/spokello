@@ -4,9 +4,42 @@ use super::*;
 #[derive(Default)]
 pub(super) struct Updater {
     running: Cell<bool>,
-    message: RefCell<String>,
+    status: RefCell<UpdateStatus>,
     ready: RefCell<Option<Value>>,
     installed: Cell<bool>,
+}
+
+// Keep update results usable when the interface language changes. Re-rendering
+// a status must not trigger a network request, installation or second check.
+#[derive(Default)]
+enum UpdateStatus {
+    #[default]
+    Idle,
+    Current,
+    Invalid,
+    Failed(String),
+    Ready(String, Option<String>),
+    #[cfg(target_os = "linux")]
+    Installed,
+}
+
+impl UpdateStatus {
+    fn text(&self) -> String {
+        match self {
+            Self::Idle => String::new(),
+            Self::Current => tr!("Du bist auf dem neuesten Stand.").into(),
+            Self::Invalid => tr!("Die Update-Antwort ist ungültig.").into(),
+            Self::Failed(error) => i18n::error(error.clone()),
+            Self::Ready(version, Some(issue)) => tr!(
+                "{0} Gespeicherte Version {1} ist geprüft und bereit.",
+                i18n::error(issue.clone()),
+                version
+            ),
+            Self::Ready(version, None) => tr!("Version {0} ist geprüft und bereit.", version),
+            #[cfg(target_os = "linux")]
+            Self::Installed => tr!("Installiert. Beende Spokello und öffne es erneut.").into(),
+        }
+    }
 }
 
 fn prepared(receipt: &Value) -> bool {
@@ -54,7 +87,7 @@ impl App {
         if self.0.page.get() == Page::General && !self.locked() {
             self.refresh()
         }
-        work(
+        work_raw(
             move || {
                 let check = engine.call("checkUpdate", json!({"privateGitHub":p.private_github}));
                 match check {
@@ -71,23 +104,15 @@ impl App {
                 u.ready.take();
                 let status = match result {
                     Ok((receipt, error)) if prepared(&receipt) => {
-                        let name = receipt["version"].as_str().unwrap_or_default();
-                        let status = match error {
-                            Some(issue) => format!(
-                                "{issue} Gespeicherte Version {name} ist geprüft und bereit."
-                            ),
-                            None => format!("Version {name} ist geprüft und bereit."),
-                        };
+                        let version = receipt["version"].as_str().unwrap_or_default().to_owned();
                         u.ready.replace(Some(receipt));
-                        status
+                        UpdateStatus::Ready(version, error)
                     }
-                    Ok((v, _)) if v["status"] == "current" => {
-                        "Du bist auf dem neuesten Stand.".into()
-                    }
-                    Ok(_) => "Die Update-Antwort ist ungültig.".into(),
-                    Err(e) => e,
+                    Ok((v, _)) if v["status"] == "current" => UpdateStatus::Current,
+                    Ok(_) => UpdateStatus::Invalid,
+                    Err(e) => UpdateStatus::Failed(e),
                 };
-                u.message.replace(status);
+                u.status.replace(status);
                 if app.0.page.get() == Page::General && !app.locked() {
                     app.refresh()
                 }
@@ -102,24 +127,26 @@ impl App {
             item(
                 &list,
                 "software-update-available-symbolic",
-                "Softwareaktualisierung",
-                "Installiere neuere Pakete über die Paketverwaltung deiner Distribution.",
+                tr!("Softwareaktualisierung"),
+                tr!("Installiere neuere Pakete über die Paketverwaltung deiner Distribution."),
                 &hint(""),
             );
             return list;
         }
         let app = self.clone();
         let details = if cfg!(windows) {
-            "Beim Start und alle sechs Stunden. Installation beim Beenden."
+            tr!("Beim Start und alle sechs Stunden. Installation beim Beenden.")
         } else {
-            "Beim Start und alle sechs Stunden. Die Installation bestätigst du im Systemdialog."
+            tr!(
+                "Beim Start und alle sechs Stunden. Die Installation bestätigst du im Systemdialog."
+            )
         };
         item(
             &list,
             "software-update-available-symbolic",
-            "Updates automatisch laden",
+            tr!("Updates automatisch laden"),
             details,
-            &switch("Updates automatisch laden", p.updates, move |v| {
+            &switch(tr!("Updates automatisch laden"), p.updates, move |v| {
                 if app.save(|p| p.updates = v) && v {
                     app.check_updates(false)
                 }
@@ -129,11 +156,11 @@ impl App {
         item(
             &list,
             "changes-prevent-symbolic",
-            "Privater GitHub-Zugriff",
-            "Benötigt „gh auth login“ mit Leserechten.",
-            &switch("GitHub CLI verwenden", p.private_github, move |on| {
+            tr!("Privater GitHub-Zugriff"),
+            tr!("Benötigt „gh auth login“ mit Leserechten."),
+            &switch(tr!("GitHub CLI verwenden"), p.private_github, move |on| {
                 if app.save(|p| p.private_github = on) {
-                    app.0.update.message.take();
+                    app.0.update.status.take();
                     app.check_updates(false);
                     app.refresh()
                 }
@@ -142,19 +169,19 @@ impl App {
         let app = self.clone();
         let actions = row(7);
         if u.ready.borrow().is_some() {
-            actions.append(&primary("Installieren", move || app.apply_update()));
+            actions.append(&primary(tr!("Installieren"), move || app.apply_update()));
         }
         let app = self.clone();
-        let refresh = button("Prüfen", move || app.check_updates(true));
+        let refresh = button(tr!("Prüfen"), move || app.check_updates(true));
         refresh.set_sensitive(!u.installed.get());
         actions.append(&refresh);
-        let text = u.message.borrow();
+        let text = u.status.borrow().text();
         item(
             &list,
             "folder-download-symbolic",
             "GitHub Releases",
             if u.running.get() {
-                "Update wird geprüft …"
+                tr!("Update wird geprüft …")
             } else {
                 &text
             },
@@ -166,7 +193,7 @@ impl App {
     #[cfg(target_os = "linux")]
     fn apply_update(&self) {
         if self.busy() || self.meeting_draft() || !self.0.downloaded.borrow().is_empty() {
-            self.notice("Bitte schließe die laufende Arbeit zuerst ab.");
+            self.notice(tr!("Bitte schließe die laufende Arbeit zuerst ab."));
             return;
         }
         let u = &self.0.update;
@@ -178,18 +205,18 @@ impl App {
         }
         let app = self.clone();
         self.refresh();
-        work(
+        work_raw(
             move || whisperless_core::install_linux_update(&expected),
             move |result| {
                 let u = &app.0.update;
                 u.running.set(false);
-                u.message.replace(match result {
+                u.status.replace(match result {
                     Ok(()) => {
                         u.ready.take();
                         u.installed.set(true);
-                        "Installiert. Beende Whisperless und öffne es erneut.".into()
+                        UpdateStatus::Installed
                     }
-                    Err(e) => e,
+                    Err(e) => UpdateStatus::Failed(e),
                 });
                 if app.0.page.get() == Page::General {
                     app.refresh()
@@ -199,10 +226,6 @@ impl App {
     }
     #[cfg(windows)]
     fn apply_update(&self) {
-        if self.busy() || self.meeting_draft() || !self.0.downloaded.borrow().is_empty() {
-            self.notice("Bitte schließe die laufende Arbeit zuerst ab.");
-            return;
-        }
         if let Err(error) = self.start_installer() {
             self.notice(&error);
             return;
@@ -212,6 +235,19 @@ impl App {
     #[cfg(windows)]
     pub(super) fn start_installer(&self) -> Result<()> {
         use std::{fs::OpenOptions, os::windows::fs::OpenOptionsExt, process::Command};
+        // Both explicit installation and a silent update on quit use this gate.
+        if self.busy()
+            || self.meeting_active()
+            || self.meeting_draft()
+            || !self.0.downloaded.borrow().is_empty()
+        {
+            return Err(tr!("Bitte schließe die laufende Arbeit zuerst ab.").into());
+        }
+        if self.locked() || self.0.observed_session.borrow().is_none() {
+            return Err(
+                tr!("Die Windows-Sitzung ist gesperrt, getrennt oder nicht erkennbar.").into(),
+            );
+        }
         let u = &self.0.update;
         let Some(receipt) = u.ready.borrow().clone() else {
             return Ok(());
@@ -219,7 +255,7 @@ impl App {
         if u.installed.get() || u.running.get() {
             return Ok(());
         }
-        let error = "Das Update konnte nicht sicher gestartet werden.";
+        let error = tr!("Das Update konnte nicht sicher gestartet werden.");
         let path = PathBuf::from(receipt["path"].as_str().ok_or(error)?);
         let installed = PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or(error)?)
             .join("Programs")
@@ -234,7 +270,7 @@ impl App {
             .share_mode(1)
             .open(&path)
             .map_err(|_| error)?;
-        if self.call("cachedUpdate", Value::Null)? != receipt {
+        if self.call("cachedUpdate", Value::Null)? != receipt || self.locked() {
             return Err(error.into());
         }
         Command::new(&path)

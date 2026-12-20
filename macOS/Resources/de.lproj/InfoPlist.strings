@@ -1,0 +1,2 @@
+"NSMicrophoneUsageDescription" = "Spokello nutzt das Mikrofon für Pegeltests, Diktate und gestartete Meetings. Die Erkennung erfolgt lokal oder über den von dir gewählten Anbieter.";
+"NSAudioCaptureUsageDescription" = "Nur wenn du es für ein Meeting auswählst, nimmt Spokello zusätzlich den Ton einer freigegebenen App auf.";

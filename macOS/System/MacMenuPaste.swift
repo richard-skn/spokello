@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
+import CryptoKit
 
 private struct MenuPasteFailure: LocalizedError {
     let errorDescription: String?
@@ -25,7 +26,7 @@ final class PasteboardLease {
 
     init(_ text: String, on board: NSPasteboard) throws {
         let unavailable = MenuPasteFailure(
-            "Die Zwischenablage lässt sich nicht sicher wiederherstellen. Bitte kopiere den Text selbst.")
+            tr("Die Zwischenablage lässt sich nicht sicher wiederherstellen. Bitte kopiere den Text selbst."))
         let version = board.changeCount
         if #available(macOS 15.4, *), board.accessBehavior == .alwaysDeny { throw unavailable }
         guard let originals = board.pasteboardItems, originals.count <= 16,
@@ -77,8 +78,13 @@ final class PasteboardLease {
 /// focus changes or retries after AXPress. The caller owns editor identity and readback.
 @MainActor
 enum MacMenuPaste {
-    private static let edit = ["edit", "bearbeiten", "édition", "edición", "modifica", "wijzig", "editar"]
-    private static let paste = ["paste", "einsetzen", "einfügen", "coller", "pegar", "incolla", "plak", "colar"]
+    private static let edit = [
+        "edit", "bearbeiten", "édition", "edición", "modifica", "wijzig", "editar", "编辑", "編輯", "編集",
+    ]
+    private static let paste = [
+        "paste", "einsetzen", "einfügen", "coller", "pegar", "incolla", "plak", "colar", "粘贴", "貼上", "ペースト",
+        "貼り付け",
+    ]
 
     private static var pending: PasteboardLease?
 
@@ -87,18 +93,29 @@ enum MacMenuPaste {
         pending = nil
     }
 
+    // The editor has consumed the text as soon as its full value is confirmed.
+    // A late completion may not release a different attempt's pasteboard.
+    static func restoration() -> () -> Void {
+        { [weak lease = pending] in
+            if let lease, pending === lease { finishPending() }
+        }
+    }
+
     static func matches(title: String, key: String?, modifiers: Int?) -> Bool {
         paste.contains(title.lowercased()) && key?.lowercased() == "v" && modifiers == 0
     }
 
     private static func children(_ element: AXUIElement, pid: pid_t) -> [AXUIElement] {
+        AXUIElementSetMessagingTimeout(element, 0.18)
         guard let children = element.attribute(kAXChildrenAttribute) as? [AnyObject],
             children.count <= 96
         else { return [] }
         return children.compactMap { value in
             guard CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
             let child = value as! AXUIElement
-            return child.belongs(to: pid) ? child : nil
+            guard child.belongs(to: pid) else { return nil }
+            AXUIElementSetMessagingTimeout(child, 0.18)
+            return child
         }
     }
 
@@ -131,22 +148,23 @@ enum MacMenuPaste {
         _ text: String, pid: pid_t, terminal: Bool, board: NSPasteboard = .general,
         stillCurrent: () -> Bool, willWrite: () -> Void
     ) throws {
-        let stale = MenuPasteFailure("Einsetzen nicht verfügbar. Prüfe das aktive Eingabefeld.")
+        let stale = MenuPasteFailure(tr("Einsetzen nicht verfügbar. Prüfe das aktive Eingabefeld."))
+        let presses = EditorInput()
         guard !text.isEmpty, !text.utf8.contains(0), MacTextTarget.trusted, !IsSecureEventInputEnabled(),
             let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier == pid,
             let bundle = app.bundleIdentifier
         else { throw stale }
-        guard
-            terminal
-                ? (TerminalTarget.supports(bundle) && TerminalTarget.allows(text)) : TargetPolicy.chatApp(bundle)
+        guard TargetPolicy.allowedApp(bundle) || (terminal && TerminalTarget.supports(bundle)),
+            !terminal || TerminalTarget.allows(text)
         else { throw stale }
         guard pending == nil, let item = pasteItem(pid: pid), stillCurrent() else { throw stale }
         let lease = try PasteboardLease(text, on: board)
         pending = lease
         guard !IsSecureEventInputEnabled(), item.belongs(to: pid), isPasteCommand(item),
             item.attribute(kAXEnabledAttribute) as? Bool == true,
-            stillCurrent(), NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
-            lease.ownsBoard
+            stillCurrent(), !IsSecureEventInputEnabled(),
+            NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+            lease.ownsBoard, presses == EditorInput()
         else {
             finishPending()
             throw stale
@@ -154,11 +172,12 @@ enum MacMenuPaste {
         willWrite()
         let result = AXUIElementPerformAction(item, kAXPressAction as CFString)
         // Some web editors fetch the clipboard one run-loop turn after accepting AXPress.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak lease] in
-            if let lease, pending === lease { finishPending() }
-        }
-        if result != .success {
-            throw MenuPasteFailure("Einsetzen nicht bestätigt. Prüfe das Feld vor einem weiteren Versuch.")
+        let restore = restoration()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { restore() }
+        // AXPress can finish in the client even if its reply times out.
+        // Only an ordinary editor can provide independent proof of the write.
+        if result != .success && (terminal || result != .cannotComplete) {
+            throw MenuPasteFailure(tr("Einsetzen nicht bestätigt. Prüfe das Feld vor einem weiteren Versuch."))
         }
     }
 }
@@ -168,22 +187,20 @@ enum MacMenuPaste {
 @MainActor
 final class TerminalTarget {
     let appName: String
-    private let pid: pid_t
-    private let window: AXUIElement
-    private let pane: AXUIElement
+    private let focus: FrontFocus
+    private let identity: SHA256.Digest
     private(set) var attempted = false
 
-    private init(_ app: NSRunningApplication, _ window: AXUIElement, _ pane: AXUIElement) {
-        self.pid = app.processIdentifier
-        self.appName = app.localizedName ?? "Terminal"
-        self.window = window
-        self.pane = pane
+    private init(_ focus: FrontFocus, identity: SHA256.Digest) {
+        self.focus = focus
+        self.appName = focus.app.localizedName ?? focus.bundle
+        self.identity = identity
     }
 
     nonisolated static func supports(_ bundle: String) -> Bool {
         [
             "com.apple.terminal", "com.googlecode.iterm2", "com.mitchellh.ghostty", "net.kovidgoyal.kitty",
-            "org.alacritty", "com.github.wez.wezterm",
+            "org.alacritty", "com.github.wez.wezterm", "dev.warp.warp-stable", "dev.warp.warp-preview",
         ].contains(bundle.lowercased())
     }
 
@@ -196,37 +213,35 @@ final class TerminalTarget {
     }
 
     static func capture(expectedPID: pid_t? = nil) -> TerminalTarget? {
-        guard MacTextTarget.trusted, !IsSecureEventInputEnabled(),
-            let app = NSWorkspace.shared.frontmostApplication, let bundle = app.bundleIdentifier,
-            supports(bundle), expectedPID == nil || app.processIdentifier == expectedPID
-        else { return nil }
-        let pid = app.processIdentifier
-        let target = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(target, 0.18)
-        guard let window = target.element(kAXFocusedWindowAttribute), window.belongs(to: pid),
-            let pane = target.element(kAXFocusedUIElementAttribute), pane.belongs(to: pid),
-            pane.attribute(kAXRoleAttribute) as? String == kAXTextAreaRole,
-            pane.attribute(kAXFocusedAttribute) as? Bool == true,
-            let owner = pane.element(kAXWindowAttribute), CFEqual(owner, window)
+        guard let focus = FrontFocus.read(expectedPID: expectedPID, terminal: true), let pane = focus.field,
+            let role = pane.attribute(kAXRoleAttribute) as? String,
+            [kAXTextAreaRole, kAXTextFieldRole, kAXGroupRole].contains(role),
+            pane.attribute(kAXFocusedAttribute) as? Bool == true
         else { return nil }
         do {
-            let protected: Bool? = try pane.optionalMarker("AXProtectedContent")
             let enabled: Bool? = try pane.optionalMarker(kAXEnabledAttribute)
-            let subrole: String? = try pane.optionalMarker(kAXSubroleAttribute)
-            guard protected != true, enabled != false, subrole != kAXSecureTextFieldSubrole else { return nil }
+            guard enabled != false, try pane.unprotectedContainer() else { return nil }
+            let labels = try pane.editorLabels(role: role)
+            let standalone = supports(focus.bundle)
+            guard TargetPolicy.safeLabels(labels, terminal: true),
+                (standalone && role != kAXGroupRole) || TargetPolicy.terminalInput(labels)
+            else { return nil }
+            let identity = try focus.terminalIdentity(pane, labels: [role] + labels, standalone: standalone)
+            return TerminalTarget(focus, identity: identity)
         } catch { return nil }
-        return TerminalTarget(app, window, pane)
     }
 
     func isCurrent() -> Bool {
-        guard !attempted, let now = Self.capture(expectedPID: pid) else { return false }
-        return CFEqual(now.window, window) && CFEqual(now.pane, pane)
+        guard !attempted, let now = Self.capture(expectedPID: focus.app.processIdentifier) else { return false }
+        return focus.matches(now.focus) && identity == now.identity
     }
 
     func insert(_ text: String) throws {
         guard Self.allows(text), isCurrent() else {
-            throw MenuPasteFailure("Wähle dieselbe Terminaleingabe und einen Text ohne Zeilenumbruch.")
+            throw MenuPasteFailure(tr("Wähle dieselbe Terminaleingabe und einen Text ohne Zeilenumbruch."))
         }
-        try MacMenuPaste.insert(text, pid: pid, terminal: true, stillCurrent: isCurrent) { attempted = true }
+        try MacMenuPaste.insert(text, pid: focus.app.processIdentifier, terminal: true, stillCurrent: isCurrent) {
+            attempted = true
+        }
     }
 }

@@ -19,74 +19,106 @@ extension MacDelegate {
         header.view = summary
         menu.addItem(header)
         menu.addItem(.separator())
-        add(menu, "open", "Whisperless öffnen", "macwindow", enabled: !model.isLocked && !model.closing)
+        if let take = model.active, !model.isLocked, !model.closing, model.phase != .idle {
+            if model.phase == .listening {
+                add(
+                    menu, "finishTake", tr("Aufnahme beenden"), "stop.circle", value: take.job,
+                    enabled: !take.ending)
+            }
+            let cancel = model.phase == .listening ? tr("Diktat abbrechen") : tr("Verarbeitung abbrechen")
+            add(menu, "cancelTake", cancel, "xmark.circle", value: take.job, enabled: true)
+            menu.addItem(.separator())
+            add(menu, "open", tr("Spokello öffnen"), "macwindow", enabled: true)
+            return
+        }
+        if !model.isLocked && !model.privateMode && model.startupError.isEmpty && !model.closing {
+            add(menu, "copyLatest", tr("Letztes Diktat kopieren"), "doc.on.doc", enabled: model.canCopyLatest)
+            if let id = model.liveRecovery {
+                add(
+                    menu, "recover", tr("Live-Diktat retten …"), "waveform.badge.magnifyingglass", value: id,
+                    enabled: canChangeStatus && !model.isolated && model.issuePreview == nil)
+            }
+        }
+        add(menu, "open", tr("Spokello öffnen"), "macwindow", enabled: !model.isLocked && !model.closing)
         if !model.isLocked && model.startupError.isEmpty && !model.closing {
             if !model.prefs.complete && !model.setup && model.reviewDraft == nil {
-                add(menu, "setup", "Einrichtung fortsetzen", "slider.horizontal.3")
+                add(menu, "setup", tr("Einrichtung fortsetzen"), "slider.horizontal.3")
             }
             if !model.speechReady {
                 add(
                     menu, "account",
-                    model.prefs.isLocal ? "Lokales Modell wählen …" : "\(model.prefs.providerName) einrichten …",
+                    model.prefs.isLocal
+                        ? tr("Lokales Modell wählen …") : tr("{0} einrichten …", model.prefs.providerName),
                     model.prefs.isLocal ? "internaldrive" : "key")
             }
             if !model.hasMic || !model.granted {
-                add(menu, "permissions", "Zugriff einrichten …", "lock.shield")
+                add(menu, "permissions", tr("Zugriff einrichten …"), "lock.shield")
             }
             let now = Date()
             let drafts = model.pending.filter { $0.expires > now }
             if !drafts.isEmpty { menu.addItem(.separator()) }
             if let review = model.reviewDraft, review.expires > now {
-                add(menu, "review", "Prüfung fortsetzen", "text.bubble", value: review.id)
+                add(menu, "review", tr("Prüfung fortsetzen"), "text.bubble", value: review.id)
             } else {
+                let destination =
+                    drafts.count > 1
+                    ? submenu(menu, "drafts", tr("{0} Entwürfe", drafts.count), "text.bubble") : menu
                 for (index, draft) in drafts.enumerated() {
                     if draft.sample, model.pending.first?.id == draft.id, model.granted,
                         let target = model.currentCandidate
                     {
                         add(
-                            menu, "confirmTest", "Testtext in \(target.appName) einfügen", "text.cursor",
+                            destination, "confirmTest", tr("Testtext in {0} einfügen", target.appName), "text.cursor",
                             value: target)
                     }
                     let label =
                         draft.sample
-                        ? "Einfügetest"
+                        ? tr("Einfügetest")
                         : draft.unconfirmed
-                            ? "Einfügen nicht bestätigt"
-                            : (drafts.count == 1 ? "Diktat bereit" : "Diktat \(index + 1) bereit")
+                            ? tr("Einfügen nicht bestätigt")
+                            : (drafts.count == 1 ? tr("Ziel wählen") : tr("Diktat {0}", index + 1))
                     let remaining = durationText(Int(ceil(draft.expires.timeIntervalSince(now))))
-                    add(menu, "draft", "\(label) · \(remaining)", "text.bubble", value: draft.id)
+                    add(destination, "draft", "\(label) · \(remaining)", "text.bubble", value: draft.id)
                 }
             }
             menu.addItem(.separator())
-            add(menu, "newNote", "Neue Notiz", "square.and.pencil")
+            add(menu, "newNote", tr("Neue Notiz"), "square.and.pencil")
             add(
-                menu, "meetings", model.meeting.active ? "Zum laufenden Meeting …" : "Meetings …",
+                menu, "meetings", model.meeting.active ? tr("Zum laufenden Meeting …") : tr("Meetings …"),
                 model.meeting.recording ? "record.circle.fill" : "person.2",
                 enabled: model.meeting.active || canChangeStatus)
             if model.meeting.recording {
                 add(
-                    menu, "stopMeeting", "Aufnahme beenden", "stop.circle", value: model.meeting.draftID,
+                    menu, "stopMeeting", tr("Aufnahme beenden"), "stop.circle", value: model.meeting.draftID,
                     enabled: true)
             }
-            add(menu, "practice", "Mikrofon testen", "mic")
+            add(menu, "practice", tr("Mikrofon testen"), "mic")
             add(
-                menu, "insertTest", "Einfügen testen …", "text.cursor",
+                menu, "insertTest", tr("Einfügen testen …"), "text.cursor",
                 enabled: model.canStartInsertionTest,
-                detail: "Mit einem leeren Feld, ohne Mikrofon")
-            if !model.privateMode && !model.projects.isEmpty { projectChoices(menu) }
+                detail: tr("Mit einem leeren Feld, ohne Mikrofon"))
+            if !model.privateMode {
+                add(menu, "dictionary", tr("Wörterbuch …"), "character.book.closed", enabled: canChangeStatus)
+                if !model.projects.isEmpty { projectChoices(menu) }
+            }
             menu.addItem(.separator())
-            menu.addItem(.sectionHeader(title: "Schnelleinstellungen"))
+            menu.addItem(.sectionHeader(title: tr("Schnelleinstellungen")))
             microphoneChoices(menu)
             styleChoices(menu)
             processingChoices(menu)
             shortcutOverview(menu)
-            add(menu, "private", "Privatmodus", "hand.raised", checked: model.privateMode)
+            add(menu, "private", tr("Privatmodus"), "hand.raised", checked: model.privateMode)
             menu.addItem(.separator())
-            add(menu, "settings", "Einstellungen …", "gearshape")
+            if !model.privateMode, let issue = model.lastIssue {
+                add(
+                    menu, "issue", tr("Fehler melden …"), "stethoscope", value: issue.id,
+                    enabled: canChangeStatus && model.canPreviewIssue, detail: issue.code)
+            }
+            add(menu, "settings", tr("Einstellungen …"), "gearshape")
         } else {
             menu.addItem(.separator())
         }
-        add(menu, "quit", "Whisperless beenden", "power")
+        add(menu, "quit", tr("Spokello beenden"), "power")
     }
 
     @discardableResult
@@ -123,8 +155,12 @@ extension MacDelegate {
     }
 
     private func projectChoices(_ menu: NSMenu) {
-        let child = submenu(menu, "project", "Projekt für nächstes Diktat", "folder")
-        add(child, "project.auto", "Automatisch", checked: model.nextProject == nil)
+        let child = submenu(menu, "project", tr("Projekt für nächstes Diktat"), "folder")
+        let session = model.dictionaryProject.map { tr("Sitzung · {0}", model.project($0)) } ?? tr("Automatisch")
+        add(child, "project.auto", session, checked: model.nextProject == nil)
+        if model.dictionaryProject != nil {
+            add(child, "project.end", tr("Projekt für diese Sitzung lösen"))
+        }
         child.addItem(.separator())
         for project in model.projects {
             add(child, "project.choice", project.name, value: project.id, checked: model.nextProject == project.id)
@@ -134,22 +170,22 @@ extension MacDelegate {
     private func microphoneChoices(_ menu: NSMenu) {
         let uid = model.prefs.microphone
         let selected = model.devices.first { $0.uid == uid }
-        let name = uid.isEmpty ? "Systemstandard" : selected?.name ?? "Nicht verbunden"
+        let name = uid.isEmpty ? tr("Systemstandard") : selected?.name ?? tr("Nicht verbunden")
         let shortName = name.count > 20 ? String(name.prefix(19)) + "…" : name
-        let child = submenu(menu, "microphone", "Mikrofon · " + shortName, "mic")
-        add(child, "microphone.default", "Systemstandard", checked: uid.isEmpty)
+        let child = submenu(menu, "microphone", tr("Mikrofon · ") + shortName, "mic")
+        add(child, "microphone.default", tr("Systemstandard"), checked: uid.isEmpty)
         for device in model.devices where !device.uid.isEmpty {
             add(child, "microphone.device", device.name, value: device.uid, checked: device.uid == uid)
         }
         if !uid.isEmpty && selected == nil {
-            add(child, "microphone.missing", "Nicht verbunden", checked: true, enabled: false)
+            add(child, "microphone.missing", tr("Nicht verbunden"), checked: true, enabled: false)
         }
         child.addItem(.separator())
-        add(child, "microphone.settings", "Audio & Sprache …", "slider.horizontal.3")
+        add(child, "microphone.settings", tr("Audio & Sprache …"), "slider.horizontal.3")
     }
 
     private func styleChoices(_ menu: NSMenu) {
-        let child = submenu(menu, "style", "Bedienung · " + model.prefs.activeStyle.name, "hand.tap")
+        let child = submenu(menu, "style", tr("Bedienung · ") + model.prefs.activeStyle.name, "hand.tap")
         for style in GestureStyle.allCases {
             let item = add(child, "style." + style.rawValue, style.name, checked: model.prefs.activeStyle == style)
             item.toolTip = style.hint
@@ -157,50 +193,52 @@ extension MacDelegate {
         if model.prefs.visibleShortcuts.contains(where: { $0.unified != true && $0.enabled && $0.customStyle != nil })
         {
             child.addItem(.separator())
-            add(child, "style.custom", "Individuelle Bedienarten bleiben aktiv", enabled: false)
+            add(child, "style.custom", tr("Individuelle Bedienarten bleiben aktiv"), enabled: false)
         }
     }
 
     private func processingChoices(_ menu: NSMenu) {
         let live = model.prefs.liveEnabled
-        let title = live ? "Live" : "Nach dem Diktat"
-        let child = submenu(menu, "processing", "Verarbeitung · " + title, "waveform.path")
+        let title = live ? tr("Live") : tr("Nach dem Diktat")
+        let child = submenu(menu, "processing", tr("Verarbeitung · ") + title, "waveform.path")
         add(
-            child, "processing.batch", "Nach dem Diktat", checked: !live,
+            child, "processing.batch", tr("Nach dem Diktat"), checked: !live,
             detail: model.prefs.isLocal
-                ? "Auf diesem Mac verarbeiten" : "Audio erst am Ende an \(model.prefs.providerName)")
+                ? tr("Auf diesem Mac verarbeiten") : tr("Audio erst am Ende an {0}", model.prefs.providerName))
         if model.prefs.supportsLive {
-            add(child, "processing.live", "Live", checked: live, detail: "Audio schon beim Sprechen an OpenAI")
+            add(
+                child, "processing.live", tr("Live"), checked: live, detail: tr("Audio schon beim Sprechen an OpenAI")
+            )
             child.addItem(.separator())
-            child.addItem(.sectionHeader(title: "Textkorrektur"))
+            child.addItem(.sectionHeader(title: tr("Textkorrektur")))
             let rewrite = !model.prefs.textChoice(for: .dictation).isEmpty
             add(
-                child, "processing.quick", "Schnell", checked: !rewrite,
-                detail: "Lokal gliedern, keine zweite Anfrage")
+                child, "processing.quick", tr("Schnell"), checked: !rewrite,
+                detail: tr("Lokal gliedern, keine zweite Anfrage"))
             add(
                 child, "processing.rewrite",
-                "Mit "
+                tr("Mit ")
                     + (rewrite
                         ? SpeechCatalog.name(SpeechCatalog.provider(model.prefs.textChoice(for: .dictation)))
                         : "OpenAI"),
                 checked: rewrite,
-                detail: "Zusätzlich den Text korrigieren lassen")
+                detail: tr("Zusätzlich den Text korrigieren lassen"))
         }
     }
 
     private func shortcutOverview(_ menu: NSMenu) {
         let count = model.prefs.visibleShortcuts.filter(\.enabled).count
-        let child = submenu(menu, "shortcuts", "Tastenkürzel · \(count) aktiv", "keyboard")
+        let child = submenu(menu, "shortcuts", tr("Tastenkürzel · {0} aktiv", count), "keyboard")
         for key in model.prefs.visibleShortcuts {
             let style = (key.customStyle ?? model.prefs.style).name
-            let detail = (key.enabled ? style : "Aus") + " · " + key.destination.name
+            let detail = (key.enabled ? style : tr("Aus")) + " · " + key.destination.name
             let item = add(
                 child, "shortcut.\(key.id)", key.name + "   " + key.keys.joined(), key.icon,
                 enabled: false, detail: detail)
             item.setAccessibilityLabel("\(key.name), \(key.spokenKeys), \(detail)")
         }
         child.addItem(.separator())
-        add(child, "shortcuts.settings", "Tastenkürzel anpassen …", "slider.horizontal.3")
+        add(child, "shortcuts.settings", tr("Tastenkürzel anpassen …"), "slider.horizontal.3")
     }
 
     // Menu tracking can outlive a take, a project, a device or the draft it was opened for.
@@ -208,6 +246,15 @@ extension MacDelegate {
         guard entry.isEnabled, !model.isLocked, !model.closing, let id = entry.identifier?.rawValue else { return }
         if id == "status.open" {
             if !model.isolated { show() }
+            return
+        }
+        if id == "status.finishTake" || id == "status.cancelTake" {
+            guard let take = model.active, entry.representedObject as? String == take.job else { return }
+            if id == "status.finishTake" {
+                model.finishTaking()
+            } else {
+                model.cancel()
+            }
             return
         }
         if id == "status.stopMeeting" {
@@ -227,6 +274,15 @@ extension MacDelegate {
         }
         guard model.startupError.isEmpty else { return }
         switch id {
+        case "status.copyLatest": model.copyLatest()
+        case "status.recover":
+            guard !model.privateMode, model.issuePreview == nil, let id = model.liveRecovery,
+                entry.representedObject as? String == id
+            else { return }
+            model.openRecovery(id)
+        case "status.issue":
+            guard let issue = model.lastIssue, entry.representedObject as? UUID == issue.id else { return }
+            model.previewIssue()
         case "status.setup": model.resumeSetup()
         case "status.review":
             guard let review = model.reviewDraft, review.expires > Date(),
@@ -242,7 +298,7 @@ extension MacDelegate {
             else { return }
             model.draftAction(.insert)
         case "status.account": model.navigate(.account)
-        case "status.permissions": model.navigate(.permissions)
+        case "status.permissions": model.navigate(.general)
         case "status.microphone.settings": model.navigate(.audio)
         case "status.settings": settings()
         case "status.shortcuts.settings": model.navigate(.shortcuts)
@@ -254,6 +310,15 @@ extension MacDelegate {
         case "status.private":
             guard (entry.state == .on) == model.privateMode else { return }
             model.storage("privateMode", !model.privateMode)
+        case "status.dictionary":
+            guard !model.privateMode, canChangeStatus else { return }
+            model.knowledgeScope = model.dictionaryProject ?? ""
+            model.navigate(.dictionary)
+        case "status.project.end":
+            guard !model.privateMode, canChangeStatus else { return }
+            model.dictionaryProject = nil
+            model.nextProject = nil
+            model.refreshMenu()
         case "status.project.auto", "status.project.choice":
             guard !model.privateMode, !model.projects.isEmpty else { return }
             if id == "status.project.choice" {
@@ -296,5 +361,60 @@ extension MacDelegate {
             model.refreshMenu()
         default: break
         }
+    }
+}
+
+/// The two peaks echo the double l in Spokello. Only the microphone callback advances it.
+@MainActor
+struct MenuMark {
+    private(set) var level: CGFloat = 0
+    static let idle = image(nil)
+    static let pending = image(nil, badge: true)
+    static let listening = (0...12).map { image(CGFloat($0) / 12) }
+    static let recording = (0...12).map { image(CGFloat($0) / 12, badge: true) }
+
+    mutating func next(_ sample: Float, reduced: Bool, meeting: Bool = false) -> NSImage {
+        let value = sample.isFinite ? CGFloat(min(1, max(0, sample))) : 0
+        level = reduced ? 0.5 : level + (value - level) * (value > level ? 0.68 : 0.2)
+        let frame = Int((level * 12).rounded())
+        return meeting ? Self.recording[frame] : Self.listening[frame]
+    }
+
+    private static func image(_ input: CGFloat?, badge: Bool = false) -> NSImage {
+        let width: CGFloat = badge ? (input == nil ? 24 : 31) : 19
+        let image = NSImage(size: NSSize(width: width, height: 18), flipped: false) { bounds in
+            let rect = CGRect(x: bounds.minX, y: bounds.minY, width: 19, height: bounds.height)
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            context.saveGState()
+            defer { context.restoreGState() }
+            context.setFillColor(NSColor.black.cgColor)
+            if badge, input != nil {
+                let outer = CGRect(x: 21, y: 4, width: 10, height: 10)
+                context.setLineWidth(1.25)
+                context.setStrokeColor(NSColor.black.cgColor)
+                context.strokeEllipse(in: outer.insetBy(dx: 0.7, dy: 0.7))
+                context.fillEllipse(in: outer.insetBy(dx: 2.6, dy: 2.6))
+            } else if badge {
+                context.fillEllipse(in: CGRect(x: 19, y: 12, width: 5, height: 5))
+            }
+            if input != nil {
+                NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0), xRadius: 5, yRadius: 5).fill()
+                context.setBlendMode(.clear)
+            }
+            let step: CGFloat = input == nil ? 3.7 : 3
+            let width: CGFloat = input == nil ? 2.25 : 1.8
+            for index in -2...2 {
+                let arch: CGFloat = [0.50, 1, 0.32][abs(index)]
+                let height = input.map { 2 + arch * (3 + 9 * $0) } ?? (15 * arch)
+                let bar = CGRect(
+                    x: rect.midX + CGFloat(index) * step - width / 2,
+                    y: rect.midY - height / 2, width: width, height: height)
+                NSBezierPath(roundedRect: bar, xRadius: width / 2, yRadius: width / 2).fill()
+            }
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = "Spokello"
+        return image
     }
 }

@@ -3,7 +3,7 @@ set -euo pipefail
 umask 077
 unset CDPATH
 
-stop() { printf 'Whisperless: %s\n' "$1" >&2; exit 1; }
+stop() { printf 'Spokello: %s\n' "$1" >&2; exit 1; }
 verify() {
     local sum
     sum=$(/usr/bin/shasum -a 256 < "$1")
@@ -51,7 +51,7 @@ for file in "$dest"/*; do
     esac
 done
 if [[ -e $dest/git_guard.py ]] && ! cmp -s scripts/git_guard.py "$dest/git_guard.py"; then
-    [[ $configured == "$dest" && $links == 4 ]] && grep -Fq '"""Local Whisperless Git hooks.' "$dest/git_guard.py" ||
+    [[ $configured == "$dest" && $links == 4 ]] && grep -Eq '^"""Local (Whisperless|Spokello) Git hooks\.' "$dest/git_guard.py" ||
         stop 'Die bisherige Guard-Kopie ist nicht eindeutig zugeordnet.'
 fi
 
@@ -82,4 +82,4 @@ for hook in "${hooks[@]}"; do
     [[ -L $dest/$hook ]] || ln -s git_guard.py "$dest/$hook"
 done
 [[ $configured == "$dest" ]] || git config --local core.hooksPath "$dest"
-printf 'Whisperless Git-Hooks lokal aktiviert.\n'
+printf 'Spokello Git-Hooks lokal aktiviert.\n'

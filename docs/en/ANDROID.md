@@ -1,16 +1,16 @@
-# Whisperless for Android
+# Spokello for Android
 
-[Documentation](../README.md) · [Getting started](../GETTING-STARTED.md) · [Inside Whisperless](../INSIDE.md) · [Project](../../README.md) · [Deutsch](../ANDROID.md)
+[Documentation](../README.md) · [Getting started](../GETTING-STARTED.md) · [Inside Spokello](../INSIDE.md) · [Project](../../README.md) · [Deutsch](../ANDROID.md)
 
-[Download the Android APK for Alpha 8](https://github.com/richard-skn/whisperless/releases/download/v0.1.0-alpha.8/Whisperless-0.1.0-alpha.8.apk) · [SHA-256 checksum](https://github.com/richard-skn/whisperless/releases/download/v0.1.0-alpha.8/Whisperless-0.1.0-alpha.8.apk.sha256)
+[Download the Android APK for 0.1.0](https://github.com/richard-skn/spokello/releases/download/v0.1.0/Spokello-0.1.0.apk) · [SHA-256 checksum](https://github.com/richard-skn/spokello/releases/download/v0.1.0/Spokello-0.1.0.apk.sha256)
 
-**Android 12 or later · Version 0.1.0-alpha.8 · Build 8 · `app.whisperless.android`**
+**Android 12 or later · Version 0.1.0 · Build 10 · `app.whisperless.android`**
 
-Alpha 9 is a desktop release. **Alpha 8 is the Android download.** No GitHub account is required. The native app adds each dictation to an editable draft. You choose when to copy or share it. The app provides no system keyboard and never sends messages in other apps.
+No GitHub account is required. The native app adds each dictation to an editable draft. You choose when to copy or share it. The app provides no system keyboard and never sends messages in other apps.
 
 ## Install or upgrade
 
-Verify `Whisperless-0.1.0-alpha.8.apk` before opening it on your device. Compare its digest and [signing certificate](../../updates/android-cert.sha256) with values obtained through an independently trusted channel. Check that the installer names **Whisperless**.
+Verify `Spokello-0.1.0.apk` before opening it on your device. Compare its digest and [signing certificate](../../updates/android-cert.sha256) with values obtained through an independently trusted channel. Check that the installer names **Spokello**.
 
 If you have an earlier build, open the APK over the existing installation to keep your settings and keys. The [signing identity](https://developer.android.com/studio/publish/app-signing) must match. If Android reports a conflict, check the APK's origin and the existing certificate before proceeding. **Uninstalling deletes local settings and keys.**
 
@@ -28,13 +28,13 @@ The draft survives rotation but can be lost if Android ends the process. Save im
 
 Under **Einstellungen → App-Updates**, check the installed version and last result. **Jetzt suchen** starts a manual check even when automatic checks are off.
 
-**If you see “Die neuere Veröffentlichung auf GitHub ist für Android unvollständig”**, the app found a newer release without a complete Android package. This is expected when the newer release is the desktop-only Alpha 9. Keep Alpha 8 installed. No GitHub credential is needed to resolve this message.
+If the update screen reports an incomplete release, keep your current installation and check again later. An update requires an APK, a catalog and a matching signature.
 
 ### Automatic checks and installation
 
 - By default, the app checks at process startup and schedules a check about every twelve hours with Android's [JobScheduler](https://developer.android.com/reference/android/app/job/JobInfo.Builder#setPeriodic(long)). Scheduled checks need a network connection and sufficient battery. Android controls the timing. After reboot, opening the app schedules the job again. Reopening within five minutes in the same process skips a repeat automatic request.
 - Checks run without a pop-up. The app prepares a valid package in its private cache. **Bei neuen Versionen benachrichtigen** enables optional notifications and is off by default. On Android 13 and later, enabling it can trigger the [notification permission prompt](https://developer.android.com/develop/ui/compose/notifications/notification-permission).
-- When a package is ready, choose **Installation erlauben** if prompted. Android opens the settings for [this installation source](https://developer.android.com/reference/android/content/pm/PackageManager#canRequestPackageInstalls()). Return to Whisperless and tap the version followed by **installieren**. The app [requires user confirmation](https://developer.android.com/reference/android/content/pm/PackageInstaller.SessionParams#setRequireUserAction(int)) for each installation. You can revoke the source permission afterwards. Device policy, device verification or a different signing certificate can block installation.
+- When a package is ready, choose **Installation erlauben** if prompted. Android opens the settings for [this installation source](https://developer.android.com/reference/android/content/pm/PackageManager#canRequestPackageInstalls()). Return to Spokello and tap the version followed by **installieren**. The app [requires user confirmation](https://developer.android.com/reference/android/content/pm/PackageInstaller.SessionParams#setRequireUserAction(int)) for each installation. You can revoke the source permission afterwards. Device policy, device verification or a different signing certificate can block installation.
 
 ### Network access and credentials
 
@@ -42,14 +42,14 @@ Automatic checks contact GitHub even when you dictate locally. GitHub receives c
 
 **Public releases need no token.** If you previously saved one, **GitHub-Zugang verwalten → Entfernen** removes the local copy. Revoke the token on GitHub separately if appropriate.
 
-For private releases only, **Privaten GitHub-Zugang einrichten** accepts a time-limited [fine-grained token](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) restricted to `richard-skn/whisperless` with **Contents → Read-only**. Verify the scope on GitHub. Whisperless checks the format but cannot inspect the actual permissions and rejects classic tokens. Account restrictions may prevent creation of a suitable token. If you have access, download the signed APK manually from [Releases](https://github.com/richard-skn/whisperless/releases) instead.
+For private releases only, **Privaten GitHub-Zugang einrichten** accepts a time-limited [fine-grained token](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) restricted to `richard-skn/spokello` with **Contents → Read-only**. Verify the scope on GitHub. Spokello checks the format but cannot inspect the actual permissions and rejects classic tokens. Account restrictions may prevent creation of a suitable token. If you have access, download the signed APK manually from [Releases](https://github.com/richard-skn/spokello/releases) instead.
 
 The app encrypts the GitHub credential under a separate AES-GCM identity backed by [Android Keystore](https://developer.android.com/privacy-and-security/keystore). It sends the credential only to the fixed GitHub API endpoint. [Release asset downloads](https://docs.github.com/en/rest/releases/assets#get-a-release-asset) permit a single redirect to an approved GitHub HTTPS host with no authorization header.
 
 ### How an update is verified
 
-1. The app examines the ten entries returned by the [releases API](https://docs.github.com/en/rest/releases/releases#list-releases). It skips drafts and accepts stable, alpha, beta and release candidate versions tagged `v<version>`. It looks for a newer version with an APK, manifest and signature. Missing files cause it to continue through the list. If only incomplete newer releases exist, the app reports that.
-2. The original bytes of `Whisperless-Update-v1.json` must verify against the detached DER signature `Whisperless-Update-v1.sig` using the [embedded public key](../../updates/publisher.b64), ECDSA P-256 and SHA-256. The build number must exceed the installed build.
+1. The app examines ten entries from the [release API](https://docs.github.com/en/rest/releases/releases#list-releases). Stable installations skip drafts, previews and alpha, beta or release candidate tags. A matching version tag and an increased version and build number are required.
+2. The original bytes of `Spokello-Update-v1.json` must verify against the detached DER signature `Spokello-Update-v1.sig` using the [embedded public key](../../updates/publisher.b64), ECDSA P-256 and SHA-256. The build number must exceed the installed build.
 3. Neither version nor build may go backwards relative to a valid cached update. For the same build, the version, length and SHA-256 must match. This lets the app accept a renewed signed manifest without downloading an identical APK again.
 4. The [release checks](../../android/src/app/whisperless/android/UpdateRelease.java) cover expiration, exact APK filename, size up to 32 MiB, SHA-256, package ID, version name, build number and the [current APK signing certificate](https://developer.android.com/reference/android/content/pm/SigningInfo#getApkContentsSigners()). The app rechecks the package before handing it to Android and hashes it again while writing to the installation session.
 5. The cache holds at most one prepared package plus a temporary download. Cleanup removes interrupted downloads and expired or replaced packages. A successful update removes the app's cached copy. APKs you downloaded manually remain in your Downloads folder.
@@ -87,7 +87,7 @@ Retention depends on your provider and account. ElevenLabs may retain audio and 
 
 Use Python 3, a JDK with `java`, `javac` and `keytool` on your path, Android SDK Platform 36 and Build Tools 36.0.0. Set `ANDROID_HOME` or `ANDROID_SDK_ROOT` to the SDK directory. The [builder](../../android/build.py) works offline once the tools are installed. It needs neither Gradle nor third-party libraries.
 
-The version name comes from [Cargo.toml](../../crates/core/Cargo.toml) and the build number from [Info.plist](../../macOS/Resources/Info.plist). **An APK built from a newer desktop source tree uses that tree's version.** The distributed Android APK remains Alpha 8. A build signed with your own identity cannot update the published app in place.
+The version name comes from [Cargo.toml](../../crates/core/Cargo.toml) and the build number from [Info.plist](../../macOS/Resources/Info.plist). **An APK built from a newer desktop source tree uses that tree's version.** A build signed with your own identity cannot update the published app in place.
 
 For repeatable upgrades to your own builds, use a PKCS#12 keystore with exactly one signing identity and a separate password file. Protect both with owner-only permissions and keep secure backups for future upgrades. Set the two variables below to absolute paths outside the repository. The script receives file paths only.
 
@@ -101,7 +101,7 @@ Use the version from the source tree to verify the generated APK and its certifi
 
 ```sh
 version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' crates/core/Cargo.toml)
-apk="Whisperless-$version.apk"
+apk="Spokello-$version.apk"
 (cd dist && shasum -a 256 -c "$apk.sha256")
 "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools/36.0.0/apksigner" verify --verbose --print-certs \
   "dist/$apk"

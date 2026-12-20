@@ -4,7 +4,31 @@ typealias Fields = [String: Any]
 
 struct AppError: LocalizedError {
     let message: String
-    init(_ message: String) { self.message = message }
+    let failureCode: String?
+    let reportable: Bool
+
+    init(_ message: String, reportable: Bool = true) {
+        self.message = message
+        self.failureCode = nil
+        self.reportable = reportable
+    }
+
+    init(core message: String, failureCode: String?) {
+        self.message = AppLanguage.coreMessage(message)
+        self.failureCode = failureCode
+        // A declined keychain prompt shares its message with a locked keychain.
+        // Neither that nor an intentional privacy block should replace a real failure.
+        switch message {
+        case "Die Aufnahme wurde abgebrochen.", "Das Diktat wurde abgebrochen.",
+            "Kein Zugriff auf den Schlüsselbund. Entsperre ihn und erlaube Spokello den Zugriff.",
+            "Mögliche Zugangsdaten erkannt. Der Text bleibt auf diesem Gerät.",
+            "Mögliche Zugangsdaten erkannt. Der Inhalt wird nicht gespeichert.",
+            "Ungültige oder unvollständige Eingabe.":
+            reportable = false
+        default: reportable = true
+        }
+    }
+
     var errorDescription: String? { message }
 }
 
@@ -30,40 +54,42 @@ struct LocalItem: Identifiable {
 /// No local HTTP server, web view or file-based IPC. The native shell calls the Rust library in process.
 enum Core {
     private static func decode(_ pointer: UnsafeMutablePointer<CChar>?) throws -> Any {
-        guard let pointer else { throw AppError("Der Rust-Kern antwortet nicht.") }
+        guard let pointer else { throw AppError(tr("Der Rust-Kern antwortet nicht.")) }
         defer { wl_free(pointer) }
         let data = Data(bytesNoCopy: pointer, count: strlen(pointer), deallocator: .none)
         guard let result = try JSONSerialization.jsonObject(with: data) as? Fields else {
-            throw AppError("Whisperless hat ungültige Daten zurückgegeben.")
+            throw AppError(tr("Spokello hat ungültige Daten zurückgegeben."))
         }
-        if let message = result["error"] as? String { throw AppError(message) }
+        if let message = result["error"] as? String {
+            throw AppError(core: message, failureCode: result["failureCode"] as? String)
+        }
         return result["value"] ?? NSNull()
     }
 
     @discardableResult
     static func call(_ operation: String, _ values: Fields = [:]) throws -> Any {
-        guard JSONSerialization.isValidJSONObject(values) else { throw AppError("Ungültige Eingabe.") }
+        guard JSONSerialization.isValidJSONObject(values) else { throw AppError(tr("Ungültige Eingabe.")) }
         let json = String(decoding: try JSONSerialization.data(withJSONObject: values), as: UTF8.self)
         return try decode(wl_call(operation, json))
     }
 
     static func object(_ operation: String, _ values: Fields = [:]) throws -> Fields {
         guard let fields = try call(operation, values) as? Fields else {
-            throw AppError("Die Antwort war unvollständig.")
+            throw AppError(tr("Die Antwort war unvollständig."))
         }
         return fields
     }
 
     static func list(_ operation: String, _ values: Fields = [:]) throws -> [LocalItem] {
         guard let rows = try call(operation, values) as? [Fields] else {
-            throw AppError("Die Liste war unvollständig.")
+            throw AppError(tr("Die Liste war unvollständig."))
         }
         return rows.map(LocalItem.init)
     }
 
     static func validateAndSave(_ token: String, model: String) throws {
         guard !token.utf8.contains(0), !model.utf8.contains(0) else {
-            throw AppError("Ungültige Zeichen im Schlüssel.")
+            throw AppError(tr("Ungültige Zeichen im Schlüssel."))
         }
         _ = try decode(wl_validate_key(token, model))
     }
@@ -77,7 +103,7 @@ enum Core {
 
     static func audio(_ id: String) throws -> Data {
         var count = 0
-        guard let samples = wl_samples(id, &count), count > 0 else { throw AppError("Keine Aufnahme vorhanden.") }
+        guard let samples = wl_samples(id, &count), count > 0 else { throw AppError(tr("Keine Aufnahme vorhanden.")) }
         defer { wl_free_samples(samples, count) }
         // WAV in memory for AVAudioPlayer. No file in Downloads or temporary directories.
         let byteCount = UInt32(count * 2)

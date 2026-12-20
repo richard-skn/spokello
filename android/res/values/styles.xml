@@ -1,5 +1,5 @@
 <resources>
-    <style name="Whisperless" parent="BaseTheme">
+    <style name="Spokello" parent="BaseTheme">
         <item name="android:colorAccent">@color/whisper</item>
         <item name="android:windowBackground">@color/page</item>
         <item name="android:statusBarColor">@android:color/transparent</item>

@@ -8,7 +8,7 @@ struct MeetingReport: Decodable, Equatable {
     var isEmpty: Bool { points.isEmpty && decisions.isEmpty && tasks.isEmpty }
     static func bullets(_ items: [String]) -> String { items.map { "• " + $0 }.joined(separator: "\n") }
     var text: String {
-        [("Stichpunkte", points), ("Entscheidungen", decisions), ("Aufgaben", tasks)]
+        [(tr("Stichpunkte"), points), (tr("Entscheidungen"), decisions), (tr("Aufgaben"), tasks)]
             .compactMap { name, items in items.isEmpty ? nil : name + "\n" + Self.bullets(items) }
             .joined(separator: "\n\n")
     }
@@ -30,7 +30,7 @@ struct MeetingReport: Decodable, Equatable {
     }
 
     static func decode(_ response: String) throws -> MeetingReport {
-        let invalid = AppError("Die Analyse ist unvollständig. Das Transkript bleibt erhalten.")
+        let invalid = AppError(tr("Die Analyse ist unvollständig. Das Transkript bleibt erhalten."))
         let trimmed = response.trimmingCharacters(in: .whitespacesAndNewlines)
         var lines = trimmed.components(separatedBy: .newlines)
         if lines.count >= 3, ["```json", "```"].contains(lines[0]), lines.last == "```" {
@@ -80,7 +80,7 @@ final class MeetingAnalysis: ObservableObject {
         guard id.isEmpty || !model.isolated else { return }
         transform = { try Self.remote($0, $1) }
         if !id.isEmpty && !model.canUseText(.meeting) {
-            issue = "Der Schlüssel für die Analyse fehlt. Prüfe den Anbieter unter „Audio & Sprache“."
+            issue = tr("Der Schlüssel für die Analyse fehlt. Prüfe den Anbieter unter „Audio & Sprache“.")
             return
         }
         loading = true
@@ -100,7 +100,7 @@ final class MeetingAnalysis: ObservableObject {
                 }
                 switch result {
                 case .success(let report): self.report = report
-                case .failure(let error): self.issue = error.localizedDescription
+                case .failure(let error): self.issue = model.failureText(error, fallback: "WL-TEXT-01")
                 }
             }
         }
@@ -109,7 +109,7 @@ final class MeetingAnalysis: ObservableObject {
     private nonisolated static func remote(_ text: String, _ model: String) throws -> String {
         let fields: Fields = ["text": text, "textModel": model, "action": "meeting"]
         guard let response = try Core.call("transform", fields) as? String else {
-            throw AppError("Keine Analyse erhalten.")
+            throw AppError(tr("Keine Analyse erhalten."))
         }
         return response
     }

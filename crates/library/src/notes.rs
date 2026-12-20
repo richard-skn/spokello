@@ -2,28 +2,49 @@ use super::*;
 use rusqlite::params;
 use unicode_segmentation::UnicodeSegmentation;
 
-const FIELDS: &str =
-    "SELECT id,title,body,project_id,origin,source_id,created_at,updated_at FROM notes";
+fn fields(brief: bool) -> String {
+    let body = if brief { "substr(body,1,220)" } else { "body" };
+    format!(
+        "SELECT id,title,{body},project_id,origin,source_id,created_at,updated_at,
+        id IN (SELECT id FROM note_favorites) AS favorite FROM notes"
+    )
+}
 
 fn note_row(r: &Row<'_>) -> rusqlite::Result<Value> {
     Ok(
         json!({"id":r.get::<_,String>(0)?, "title":r.get::<_,String>(1)?,
         "text":r.get::<_,String>(2)?, "projectId":r.get::<_,Option<String>>(3)?,
         "origin":r.get::<_,String>(4)?, "sourceId":r.get::<_,Option<String>>(5)?,
-        "createdAt":r.get::<_,i64>(6)?, "updatedAt":r.get::<_,i64>(7)?}),
+        "createdAt":r.get::<_,i64>(6)?, "updatedAt":r.get::<_,i64>(7)?, "favorite":r.get::<_,bool>(8)?}),
     )
 }
 
 fn note(db: &Connection, id: &str) -> DbResult<Value> {
-    db.query_row(&format!("{FIELDS} WHERE id=?1"), [id], note_row)
+    db.query_row(&format!("{} WHERE id=?1", fields(false)), [id], note_row)
         .optional()?
         .ok_or(MISSING)
 }
 
-fn search(db: &Connection, v: &Value, op: &str) -> DbResult<Value> {
-    let (limit, offset) = page(v)?;
-    let project = project_filter(v)?;
-    let query = optional(v, "query", 512)?.unwrap_or("").trim();
+fn han_or_kana(c: char) -> bool {
+    matches!(c as u32,
+        0x3040..=0x30ff | 0x31f0..=0x31ff | 0xff66..=0xff9f | 0x1aff0..=0x1b16f // Kana
+        | 0x3400..=0x4dbf | 0x4e00..=0x9fff | 0xf900..=0xfaff // Han
+        | 0x20000..=0x2fa1f | 0x30000..=0x33fff
+    )
+}
+
+fn search_terms(query: &str) -> (&'static str, String) {
+    if query.is_empty() {
+        return ("?1 = ''", String::new());
+    }
+    // Unicode word boundaries split Han into characters, while FTS5 unicode61
+    // indexes a whole run. Reuse history's literal term matching across title and body.
+    if query.chars().any(han_or_kana) {
+        return (
+            "wl_history_match(?1,title,body,'') IS NOT NULL",
+            query.to_owned(),
+        );
+    }
     // Bind only quoted terms. Pasted text must never become an FTS expression.
     let terms = query
         .unicode_words()
@@ -31,18 +52,23 @@ fn search(db: &Connection, v: &Value, op: &str) -> DbResult<Value> {
         .map(|word| format!(r#""{}"*"#, word.replace('"', "\"\"")))
         .collect::<Vec<_>>()
         .join(" AND ");
-    let predicates = if query.is_empty() {
-        "?1 = ''"
-    } else if terms.is_empty() {
-        "(instr(title, ?1) > 0 OR instr(body, ?1) > 0)"
+    if terms.is_empty() {
+        (
+            "(instr(title, ?1) > 0 OR instr(body, ?1) > 0)",
+            query.to_owned(),
+        )
     } else {
-        "n IN (SELECT rowid FROM note_search WHERE note_search MATCH ?1)"
-    };
-    let term = if terms.is_empty() {
-        query
-    } else {
-        terms.as_str()
-    };
+        (
+            "n IN (SELECT rowid FROM note_search WHERE note_search MATCH ?1)",
+            terms,
+        )
+    }
+}
+
+fn search(db: &Connection, v: &Value, op: &str) -> DbResult<Value> {
+    let (limit, offset) = page(v)?;
+    let project = project_filter(v)?;
+    let (predicates, term) = search_terms(optional(v, "query", 512)?.unwrap_or("").trim());
     let direction = if flag(v, "oldest", false)? {
         "ASC"
     } else {
@@ -68,16 +94,23 @@ fn search(db: &Connection, v: &Value, op: &str) -> DbResult<Value> {
         ""
     };
     // Search the whole note, but avoid copying long transcripts into every list row.
-    let fields = if flag(v, "brief", false)? {
-        "SELECT id,title,substr(body,1,220),project_id,origin,source_id,created_at,updated_at FROM notes"
+    let fields = fields(flag(v, "brief", false)?);
+    // Preserve the date index when nothing is pinned. Meeting lists remain chronological.
+    let priority = if op == "notes"
+        && flag(v, "favoritesFirst", false)?
+        && db
+            .prepare_cached("SELECT 1 FROM note_favorites LIMIT 1")?
+            .exists([])?
+    {
+        "favorite DESC,"
     } else {
-        FIELDS
+        ""
     };
     list(
         db,
         &format!(
             "{fields} {filters} {kind} AND (?3 IS NULL OR {bucket}=?3)
-        ORDER BY updated_at {direction},n {direction} LIMIT ?4 OFFSET ?5"
+        ORDER BY {priority} updated_at {direction},n {direction} LIMIT ?4 OFFSET ?5"
         ),
         params![term, project, month, limit, offset],
         note_row,
@@ -205,6 +238,23 @@ pub(super) fn call(db: &Connection, op: &str, v: &Value, at: i64) -> DbResult<Va
         "notes" | "noteMonths" | "meetings" => search(db, v, op),
         "note" => note(db, id(v)?),
         "saveNote" => save(db, v, at),
+        "markNote" => {
+            let id = id(v)?;
+            let favorite = v["favorite"].as_bool().ok_or(INVALID)?;
+            if !db
+                .prepare_cached("SELECT 1 FROM notes WHERE id=?1")?
+                .exists([id])?
+            {
+                return Err(MISSING);
+            }
+            let sql = if favorite {
+                "INSERT INTO note_favorites(id) VALUES(?1) ON CONFLICT(id) DO NOTHING"
+            } else {
+                "DELETE FROM note_favorites WHERE id=?1"
+            };
+            db.execute(sql, [id])?;
+            Ok(ok())
+        }
         "deleteNote" | "deleteProject" => {
             let sql = if op == "deleteNote" {
                 "DELETE FROM notes WHERE id=?1"

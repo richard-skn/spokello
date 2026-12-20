@@ -2,7 +2,7 @@
 
 # Abhängigkeiten und Lizenzen
 
-Die [Whisperless-Lizenz](../LICENSE) erlaubt die kostenlose Nutzung für eigene private Zwecke. Für berufliche oder kommerzielle Zwecke und für den Einsatz durch oder für Unternehmen ist eine vorherige Erlaubnis erforderlich. Die Erlaubnis zur privaten Nutzung umfasst keine Weitergabe. Für Bibliotheken, Modelle, Symbole und Dienste gelten die jeweiligen eigenen Bedingungen.
+Die [Spokello-Lizenz](../LICENSE) erlaubt die kostenlose Nutzung für eigene private Zwecke. Für berufliche oder kommerzielle Zwecke und für den Einsatz durch oder für Unternehmen ist eine vorherige Erlaubnis erforderlich. Die Erlaubnis zur privaten Nutzung umfasst keine Weitergabe. Für Bibliotheken, Modelle, Symbole und Dienste gelten die jeweiligen eigenen Bedingungen.
 
 ## Welche Komponenten gehören zu welcher Ausgabe?
 

@@ -1,12 +1,12 @@
-// Finder layout for Whisperless. Writes only to the disposable, mounted HFS+ image.
+// Finder layout for Spokello. Writes only to the disposable, mounted HFS+ image.
 import AppKit
 
 guard CommandLine.arguments.count == 2 else { exit(2) }
 let volume = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
 guard let properties = try? volume.resourceValues(forKeys: [.isVolumeKey, .volumeNameKey]),
-    properties.isVolume == true, properties.volumeName == "Whisperless Setup"
+    properties.isVolume == true, properties.volumeName == "Spokello Setup"
 else {
-    fputs("Das eingehängte Whisperless-Image fehlt.\n", stderr)
+    fputs("Das eingehängte Spokello-Image fehlt.\n", stderr)
     exit(2)
 }
 let file = volume.appendingPathComponent(".background.tiff")
@@ -24,7 +24,7 @@ func paint() throws {
     context.cgContext.scaleBy(x: 2, y: 2)
     context.cgContext.translateBy(x: 0, y: size.height - InstallerArt.size.height)
     InstallerArt.backdrop(extendBelow: size.height - InstallerArt.size.height, light: true)
-    InstallerArt.text("Doppelklicke zum Starten auf das Symbol.", y: 256, size: 16, weight: .regular, ink: 0x514766)
+    InstallerArt.text("Double-click the icon to start.", y: 256, size: 16, weight: .regular, ink: 0x514766)
     NSGraphicsContext.current = nil
     image.size = size
     guard let bytes = image.tiffRepresentation(using: .lzw, factor: 1) else { throw CocoaError(.fileWriteUnknown) }
@@ -143,7 +143,7 @@ func layout() throws {
     store.record(".", "vSrnlong", Data([0, 0, 0, 1]))
     var position = Data()
     position.words(320, 218, .max, 0xffff_0000)
-    store.record("Whisperless installieren.app", "Ilocblob", position)
+    store.record("Spokello installieren.app", "Ilocblob", position)
     guard store.count <= leaf + 4096 else { throw CocoaError(.fileWriteOutOfSpace) }
     store.count = leaf + 8192
     try store.write(to: volume.appendingPathComponent(".DS_Store"), options: .withoutOverwriting)

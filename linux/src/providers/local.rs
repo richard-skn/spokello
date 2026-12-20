@@ -74,15 +74,15 @@ impl Device {
             _ => 3900,
         };
         if self.memory_mb == 0 {
-            "Leistung unbekannt"
+            tr!("Leistung unbekannt")
         } else if estimate * 3 > self.memory_mb || (estimate > 2000 && self.cpus < 6) {
-            "Kann langsam sein"
+            tr!("Kann langsam sein")
         } else if id == "local/small" {
-            "Empfohlen"
+            tr!("Empfohlen")
         } else if estimate > 2000 {
-            "Rechenintensiv"
+            tr!("Rechenintensiv")
         } else {
-            "Gut geeignet"
+            tr!("Gut geeignet")
         }
     }
 }
@@ -133,9 +133,9 @@ impl App {
         let runtime = catalog["runtime"] == true;
         if !runtime {
             let message = if cfg!(windows) {
-                "whisper-cli.exe fehlt im Programmordner."
+                tr!("whisper-cli.exe fehlt im Programmordner.")
             } else {
-                "Für lokale Erkennung fehlt whisper-cli."
+                tr!("Für lokale Erkennung fehlt whisper-cli.")
             };
             let l = label(message);
             l.add_css_class("callout");
@@ -143,10 +143,10 @@ impl App {
         }
         let tools = row(8);
         let search = gtk::SearchEntry::builder()
-            .placeholder_text("Modell suchen")
+            .placeholder_text(tr!("Modell suchen"))
             .hexpand(true)
             .build();
-        search.update_property(&[gtk::accessible::Property::Label("Modell suchen")]);
+        search.update_property(&[gtk::accessible::Property::Label(tr!("Modell suchen"))]);
         tools.append(&search);
         let online = gtk::Button::new();
         let content = row(7);
@@ -155,7 +155,7 @@ impl App {
         name.set_wrap(false);
         content.append(&name);
         online.set_child(Some(&content));
-        online.set_tooltip_text(Some("Den Suchbegriff an Hugging Face senden"));
+        online.set_tooltip_text(Some(tr!("Den Suchbegriff an Hugging Face senden")));
         online.set_sensitive(false);
         tools.append(&online);
         page.append(&tools);
@@ -165,17 +165,21 @@ impl App {
         page.append(&hub);
         let info = row(10);
         let memory = if device.memory_mb > 0 {
-            format!("{} GB RAM · ", device.memory_mb.div_ceil(1024))
+            tr!("{0} GB RAM · ", device.memory_mb.div_ceil(1024))
         } else {
             String::new()
         };
-        let hardware = hint(&format!("{memory}{} CPU-Threads · Schätzung", device.cpus));
+        let hardware = hint(&tr!("{0}{1} CPU-Threads · Schätzung", memory, device.cpus));
         hardware.set_hexpand(true);
         info.append(&hardware);
         let app = self.clone();
         let all = self.0.show_all_models.get();
         info.append(&button(
-            if all { "Empfehlungen" } else { "Alle Modelle" },
+            if all {
+                tr!("Empfehlungen")
+            } else {
+                tr!("Alle Modelle")
+            },
             move || {
                 app.0.show_all_models.set(!all);
                 app.refresh()
@@ -204,7 +208,7 @@ impl App {
                 count += 1;
             }
             if count == 0 {
-                area.append(&hint("Kein passendes Whisper-Modell im Katalog."))
+                area.append(&hint(tr!("Kein passendes Whisper-Modell im Katalog.")))
             } else {
                 area.append(&grid)
             }
@@ -261,7 +265,7 @@ impl App {
             let weak = button.downgrade();
             clear(&hub);
             hub.set_visible(true);
-            hub.append(&hint("Suche auf Hugging Face …"));
+            hub.append(&hint(tr!("Suche auf Hugging Face …")));
             work(
                 move || engine.call("searchHub", json!({"query":term})),
                 move |result| {
@@ -287,10 +291,10 @@ impl App {
                                 let action = row(6);
                                 let link = gtk::LinkButton::with_label(
                                     &format!("https://huggingface.co/{repo}"),
-                                    "Details",
+                                    tr!("Details"),
                                 );
                                 action.append(&link);
-                                let mut detail = "Anderes Format".to_owned();
+                                let mut detail = tr!("Anderes Format").to_owned();
                                 if let Some(id) = compatible(repo)
                                     && let Some(model) = catalog["models"]
                                         .as_array()
@@ -300,7 +304,7 @@ impl App {
                                 {
                                     let size = model["bytes"].as_u64().unwrap_or_default();
                                     if model["installed"] == true {
-                                        detail = "Installiert".into()
+                                        detail = tr!("Installiert").into()
                                     } else {
                                         detail = format!("GGML · {} MB", size / 1_000_000);
                                         let app = app.clone();
@@ -315,7 +319,7 @@ impl App {
                                 item(&list, "", repo, &detail, &action);
                             }
                             if list.first_child().is_none() {
-                                hub.append(&hint("Keine weiteren Treffer auf Hugging Face."))
+                                hub.append(&hint(tr!("Keine weiteren Treffer auf Hugging Face.")))
                             } else {
                                 hub.append(&list)
                             }
@@ -346,9 +350,9 @@ impl App {
             .into_iter()
             .any(|t| p.speech_for(t) == id);
         let advice = if installed && m["sizeOK"] != true {
-            "Datei unvollständig"
+            tr!("Datei unvollständig")
         } else if !installed && !device.fits(size) {
-            "Zu wenig Speicher"
+            tr!("Zu wenig Speicher")
         } else {
             device.advice(id)
         };
@@ -359,9 +363,9 @@ impl App {
         if installed {
             let use_model = button(
                 if active {
-                    "Aktiv · Prüfen"
+                    tr!("Aktiv · Prüfen")
                 } else {
-                    "Verwenden"
+                    tr!("Verwenden")
                 },
                 move || app.choose_speech(task, Some(&model)),
             );
@@ -369,15 +373,15 @@ impl App {
             actions.append(&use_model);
             let app = self.clone();
             let model = id.to_owned();
-            let remove = icon_button("user-trash-symbolic", "Modell entfernen", move || {
+            let remove = icon_button("user-trash-symbolic", tr!("Modell entfernen"), move || {
                 let app = app.clone();
                 let id = model.clone();
                 let epoch = app.0.epoch.get();
                 confirm(
                     &app.window(),
-                    "Lokales Modell entfernen?",
-                    "Ein erneuter Download ist jederzeit möglich.",
-                    "Entfernen",
+                    tr!("Lokales Modell entfernen?"),
+                    tr!("Ein erneuter Download ist jederzeit möglich."),
+                    tr!("Entfernen"),
                     move || {
                         if app.busy() || app.locked() || app.0.epoch.get() != epoch {
                             return;
@@ -391,11 +395,13 @@ impl App {
             });
             if assigned && m["sizeOK"] == true {
                 remove.set_sensitive(false);
-                remove.set_tooltip_text(Some("Wähle zuerst für alle Aufgaben ein anderes Modell."));
+                remove.set_tooltip_text(Some(tr!(
+                    "Wähle zuerst für alle Aufgaben ein anderes Modell."
+                )));
             }
             actions.append(&remove);
         } else if self.0.downloaded.borrow().as_str() == id {
-            let progress = hint("Lädt …");
+            let progress = hint(tr!("Lädt …"));
             progress.set_wrap(false);
             actions.append(&progress);
             let model_id = model.clone();
@@ -419,13 +425,13 @@ impl App {
                 }
                 glib::ControlFlow::Continue
             });
-            actions.append(&button("Abbrechen", move || {
+            actions.append(&button(tr!("Abbrechen"), move || {
                 let _ = app.call("cancelDownload", json!({"model":model}));
             }))
         } else {
             actions.append(&button_for_download(self, id, runtime && device.fits(size)));
             if active {
-                let selected = hint("Ausgewählt");
+                let selected = hint(tr!("Ausgewählt"));
                 selected.set_wrap(false);
                 actions.append(&selected);
             }
@@ -438,7 +444,7 @@ impl App {
 fn button_for_download(app: &App, id: &str, enabled: bool) -> gtk::Button {
     let model = id.to_owned();
     let start = app.clone();
-    let download = button("Laden", move || start.download(&model));
+    let download = button(tr!("Laden"), move || start.download(&model));
     download.set_sensitive(enabled && !app.busy() && app.0.downloaded.borrow().is_empty());
     download
 }

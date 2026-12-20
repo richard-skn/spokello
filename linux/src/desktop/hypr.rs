@@ -15,10 +15,10 @@ use std::{
 };
 use zeroize::Zeroizing;
 
-const OFFLINE: &str = "Keine Verbindung zu Hyprland. Starte Whisperless im angemeldeten Desktop.";
+const OFFLINE: &str = "Keine Verbindung zu Hyprland. Starte Spokello im angemeldeten Desktop.";
 const FAILED: &str =
     "Kürzel nicht aktiv. Prüfe die Lua-Konfiguration von Hyprland und wähle freie Tasten.";
-const TAG: &str = "Whisperless GTK · ";
+const TAG: &str = "Spokello GTK · ";
 
 fn sockets() -> Option<PathBuf> {
     let dir = PathBuf::from(env::var_os("XDG_RUNTIME_DIR")?);
@@ -97,13 +97,17 @@ struct Existing {
     description: String,
 }
 
+impl Existing {
+    // The compositor can outlive an upgrade in the same login session.
+    fn ours(&self) -> bool {
+        self.description.starts_with(TAG) || self.description.starts_with("Whisperless GTK · ")
+    }
+}
+
 fn find_conflicts(keys: &[Binding], existing: &[Existing]) -> Result<()> {
     for key in keys {
         for bind in existing {
-            if bind.modmask == key.mask
-                && bind.key.eq_ignore_ascii_case(&key.key)
-                && !bind.description.starts_with(TAG)
-            {
+            if bind.modmask == key.mask && bind.key.eq_ignore_ascii_case(&key.key) && !bind.ours() {
                 return Err(format!("{} ist in Hyprland bereits belegt.", key.trigger()));
             }
         }
@@ -121,7 +125,9 @@ if old and (type(old) ~= "table" or old.owner ~= "Whisperless GTK" or type(old.b
 end
 if old then
   for _, b in ipairs(old.binds) do
-    if type(b) ~= "userdata" or (b.enabled ~= nil and not (b.description or ""):match("^Whisperless GTK · ")) then
+    if type(b) ~= "userdata" or (b.enabled ~= nil
+        and not (b.description or ""):match("^Whisperless GTK · ")
+        and not (b.description or ""):match("^Spokello GTK · ")) then
       error("foreign binding")
     end
   end
@@ -172,17 +178,14 @@ fn bindings(dir: &Path) -> Result<Vec<Existing>> {
 fn set(dir: &Path, keys: &[Binding]) -> Result<()> {
     let before = bindings(dir)?;
     find_conflicts(keys, &before)?;
-    if keys.is_empty() && !before.iter().any(|b| b.description.starts_with(TAG)) {
+    if keys.is_empty() && !before.iter().any(Existing::ours) {
         return Ok(());
     }
     if &**query(dir, &script(keys), 8192)? != b"ok" {
         return Err(FAILED.into());
     }
     let after = bindings(dir)?;
-    let owned = after
-        .iter()
-        .filter(|b| b.description.starts_with(TAG))
-        .collect::<Vec<_>>();
+    let owned = after.iter().filter(|b| b.ours()).collect::<Vec<_>>();
     let mut count = 0;
     for key in keys {
         for pressed in [true, false] {

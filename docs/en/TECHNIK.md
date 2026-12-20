@@ -1,6 +1,6 @@
 # How the desktop apps work
 
-[Documentation](../README.md) · [Getting started](../GETTING-STARTED.md) · [Inside Whisperless](../INSIDE.md) · [Project](../../README.md) · [Deutsch](../TECHNIK.md)
+[Documentation](../README.md) · [Getting started](../GETTING-STARTED.md) · [Inside Spokello](../INSIDE.md) · [Project](../../README.md) · [Deutsch](../TECHNIK.md)
 
 A dictation, a note and a meeting can use different recognition models. They share an audio format and a speech library. The desktop app decides where to capture audio and how to deliver the result. The Rust core handles speech requests, text processing and local storage.
 
@@ -10,7 +10,7 @@ A dictation, a note and a meeting can use different recognition models. They sha
 | --- | --- | --- |
 | [macOS](MAC-SYSTEM.md) | SwiftUI and AppKit manage the window, menu bar and global shortcuts. AVFoundation captures the microphone. A meeting can include audio from one app through ScreenCaptureKit. | Accessibility identifies and rechecks the focused field. A separate menu command can handle supported apps that lack a direct editing interface. |
 | [Linux](LINUX.md) | The GTK 4 client uses PipeWire. The desktop portal or Hyprland handles global shortcuts on supported sessions. | The [desktop adapter](../../linux/src/desktop/editable.rs) checks the focused editable control through AT-SPI. Desktop environments differ in what they expose. |
-| [Windows](WINDOWS.md) | The same GTK interface uses native shortcuts and WinMM microphone input. Manual meetings can add WASAPI loopback audio. | The [Windows adapter](../../linux/src/windows.rs) accepts a focused, standard Unicode edit control. Browser and unknown fields require manual copying. |
+| [Windows](WINDOWS.md) | The same GTK interface uses native shortcuts and WinMM microphone input. Manual meetings can add WASAPI loopback audio. | The [Windows adapter](../../linux/src/windows.rs) checks Unicode and RichEdit fields and uniquely identifiable empty chat fields via UI Automation. Use [manual transfer](UEBERGABE.md) for uncertain destinations. |
 
 The GTK client can include system output in a manual meeting. That may include other programs. Check the selected source before recording. [Meeting capture and analysis](MEETINGS.md) have separate controls.
 
@@ -28,12 +28,14 @@ The [GTK client](../../linux/src/capture.rs) and [Linux command line](ARCH-LINUX
 ## Following a dictation
 
 1. **Start.** The [Mac controller](../../macOS/App/Dictation.swift) or GTK client selects the destination and model. The [engine](../../crates/core/src/engine.rs) assigns the active recording its own cancellation token. It reads the privacy settings before accepting audio. Only one dictation can own the recording slot at a time.
-2. **Record.** The engine accepts blocks for the active recording ID. If you enabled live recognition, it can transmit audio while you speak. Partial words are provisional. Standard recognition waits for the end of the recording.
+2. **Record.** The engine accepts blocks for the active recording ID. If you enabled live recognition, it can transmit audio while you speak. Partial words are provisional. Standard recognition waits for the end of the recording. When using a supported [local model](LOKAL.md), the helper can start during speech. It waits for the audio until recording ends.
 3. **Recognize.** The [speech library](../../crates/speech/src/lib.rs) routes the audio to a local helper or the selected service. A missing or damaged local model causes an error. The engine never switches to a cloud provider to compensate.
-4. **Refine.** The engine keeps the original transcript while applying [formatting rules](SPRACHE.md). The desktop apps leave legacy dictionary replacements and learning disabled. A separate text model can make an additional pass. The core checks the proposed result before accepting it. If the target changes, the engine removes its hints from subsequent requests. It cannot recall material already sent.
+4. **Refine.** The engine keeps the original transcript while applying [formatting rules](SPRACHE.md). The desktop apps apply [approved spellings](WOERTERBUCH.md) locally to the recognition result and any returned rewrite. The text model sees the recognized version without these substitutions. Automatic learning stays disabled. A separate text model can make an additional pass. The core checks the proposed result before accepting it. If the target changes, the engine removes its hints from subsequent requests. It cannot recall material already sent.
 5. **Finish.** The engine checks whether the request is still current before saving the result. A canceled request cannot overwrite a later one, even if an earlier network reply arrives late. The desktop app checks the destination again before insertion. If the app cannot confirm an insertion, inspect the field before copying to avoid duplicates.
 
-The [history view](OBERFLAECHE.md) and insertion are separate. A saved transcript can still be available when a destination rejects it. Retrying recognition requires retained audio and uses the existing entry.
+The [history view](OBERFLAECHE.md) and insertion are separate. A saved transcript can still be available when a destination rejects it. Retrying recognition uses the existing entry and needs either retained audio or an [unexpired recovery copy in memory](UEBERGABE.md).
+
+On Windows, the first check runs alongside capture setup. Field identity must be available by the first audio buffer and before release. An absent or late match leaves a draft. In the GTK note editor, shortcuts compare the key press time with the most recent change to the target and selection. A stale shortcut must never pick up a newly focused editor.
 
 ## What crosses the network
 
@@ -45,6 +47,6 @@ The [credential store](../../crates/core/src/vault.rs) uses the macOS Keychain, 
 
 ## From source to update
 
-A [Mac build](BUILD.md) combines the Swift app, Rust library, recognition helper and notices. The [update client](../../crates/core/src/update.rs) checks a publisher-signed catalog from GitHub Releases. It verifies the catalog's validity period and the selected package's version, size and digest. Each desktop handles installation separately. The [Mac updater](../../macOS/App/Updates.swift) stages the verified bundle and checks the destination again at quit. See [updates](UPDATES.md) for supported packages and recovery steps.
+A [Mac build](BUILD.md) combines the Swift app, Rust library, recognition helper, [MCP helper](WOERTERBUCH.md) and notices. The [update client](../../crates/core/src/update.rs) checks a publisher-signed catalog from GitHub Releases. It verifies the catalog's validity period and the selected package's version, size and digest. Each desktop handles installation separately. The [Mac updater](../../macOS/App/Updates.swift) stages the verified bundle and checks the destination again at quit. See [updates](UPDATES.md) for supported packages and recovery steps.
 
 [Interface design](DESIGN.md) · [Dependencies and licenses](ABHAENGIGKEITEN.md) · [Versioning](VERSIONIERUNG.md)

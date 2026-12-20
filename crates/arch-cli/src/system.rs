@@ -323,7 +323,7 @@ pub fn notify(message: &'static str) {
         command("/usr/bin/notify-send").args([
             "--transient",
             "--expire-time=2000",
-            "Whisperless",
+            "Spokello",
             message,
         ]),
         &[],

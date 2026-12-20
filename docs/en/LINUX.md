@@ -1,8 +1,8 @@
-# Whisperless for Linux
+# Spokello for Linux
 
-[Documentation](../README.md) · [Getting started](../GETTING-STARTED.md) · [Inside Whisperless](../INSIDE.md) · [Project](../../README.md) · [Deutsch](../LINUX.md)
+[Documentation](../README.md) · [Getting started](../GETTING-STARTED.md) · [Inside Spokello](../INSIDE.md) · [Project](../../README.md) · [Deutsch](../LINUX.md)
 
-[Download the Linux desktop bundle for Alpha 9](https://github.com/richard-skn/whisperless/releases/download/v0.1.0-alpha.9/Whisperless-0.1.0-alpha.9-Linux.zip) directly from GitHub. No account is required.
+[Download the Linux desktop bundle for 0.1.0](https://github.com/richard-skn/spokello/releases/download/v0.1.0/Spokello-0.1.0-Linux.zip) directly from GitHub. No account is required.
 
 Choose the `whisperless` desktop package for dictation, notes, history, meetings and background shortcuts. It includes the `whisperless-cli` command. The separate `whisperless-cli` package is for [terminal use only](#use-the-command-line). Package managers treat the two packages as alternatives.
 
@@ -10,7 +10,7 @@ For **Arch Linux or Omarchy**, use the [Pacman and Hyprland guide](ARCH-PAKET.md
 
 ## Install on Debian or Fedora
 
-Alpha 9 targets **x86_64** with glibc 2.39 or later, GTK 4.12 or later and GTK4 Layer Shell 1.0 or later. The desktop packages rely on your distribution for these libraries. Check your system in a terminal.
+0.1.0 targets **x86_64** with glibc 2.39 or later, GTK 4.12 or later and GTK4 Layer Shell 1.0 or later. The desktop packages rely on your distribution for these libraries. Check your system in a terminal.
 
 ```sh
 grep -E '^(PRETTY_NAME|ID|VERSION_ID)=' /etc/os-release
@@ -20,8 +20,8 @@ getconf GNU_LIBC_VERSION
 
 | Distribution and direct download | Key system packages |
 | --- | --- |
-| [Debian 13 Trixie, amd64, DEB](https://github.com/richard-skn/whisperless/releases/download/v0.1.0-alpha.9/whisperless_0.1.0-alpha.9-1_amd64.deb) | [libgtk-4-1](https://packages.debian.org/trixie/libgtk-4-1), [libgtk4-layer-shell0](https://packages.debian.org/trixie/libgtk4-layer-shell0), [libssl3t64](https://packages.debian.org/trixie/libssl3t64), [pipewire-bin](https://packages.debian.org/trixie/amd64/pipewire-bin/filelist), [systemd](https://packages.debian.org/trixie/amd64/systemd/filelist) |
-| [Fedora 44, x86_64, RPM](https://github.com/richard-skn/whisperless/releases/download/v0.1.0-alpha.9/whisperless-0.1.0-alpha.9-1.x86_64.rpm) | [gtk4](https://packages.fedoraproject.org/pkgs/gtk4/gtk4/fedora-44.html), [gtk4-layer-shell](https://packages.fedoraproject.org/pkgs/gtk4-layer-shell/gtk4-layer-shell/fedora-44.html), [openssl-libs](https://packages.fedoraproject.org/pkgs/openssl/openssl-libs/fedora-44.html), [pipewire-utils](https://packages.fedoraproject.org/pkgs/pipewire/pipewire-utils/fedora-44.html), [systemd](https://packages.fedoraproject.org/pkgs/systemd/systemd/fedora-44.html) |
+| [Debian 13 Trixie, amd64, DEB](https://github.com/richard-skn/spokello/releases/download/v0.1.0/spokello_0.1.0-1_amd64.deb) | [libgtk-4-1](https://packages.debian.org/trixie/libgtk-4-1), [libgtk4-layer-shell0](https://packages.debian.org/trixie/libgtk4-layer-shell0), [libssl3t64](https://packages.debian.org/trixie/libssl3t64), [pipewire-bin](https://packages.debian.org/trixie/amd64/pipewire-bin/filelist), [systemd](https://packages.debian.org/trixie/amd64/systemd/filelist) |
+| [Fedora 44, x86_64, RPM](https://github.com/richard-skn/spokello/releases/download/v0.1.0/spokello-0.1.0-1.x86_64.rpm) | [gtk4](https://packages.fedoraproject.org/pkgs/gtk4/gtk4/fedora-44.html), [gtk4-layer-shell](https://packages.fedoraproject.org/pkgs/gtk4-layer-shell/gtk4-layer-shell/fedora-44.html), [openssl-libs](https://packages.fedoraproject.org/pkgs/openssl/openssl-libs/fedora-44.html), [pipewire-utils](https://packages.fedoraproject.org/pkgs/pipewire/pipewire-utils/fedora-44.html), [systemd](https://packages.fedoraproject.org/pkgs/systemd/systemd/fedora-44.html) |
 
 **Before installing**, compare the SHA-256 digest of the download with a trusted value obtained independently. A checksum shipped alongside a file cannot establish its origin on its own. The DEB and RPM lack distribution signatures. Keep your system's signature policy in place.
 
@@ -42,9 +42,9 @@ If you downloaded just the DEB or RPM, work in the download directory. Run the f
 **Debian 13**
 
 ```sh
-sha256sum 'whisperless_0.1.0-alpha.9-1_amd64.deb'
-dpkg-deb --contents 'whisperless_0.1.0-alpha.9-1_amd64.deb'
-sudo apt install './whisperless_0.1.0-alpha.9-1_amd64.deb'
+sha256sum 'spokello_0.1.0-1_amd64.deb'
+dpkg-deb --contents 'spokello_0.1.0-1_amd64.deb'
+sudo apt install './spokello_0.1.0-1_amd64.deb'
 ```
 
 **Fedora 44**
@@ -52,32 +52,32 @@ sudo apt install './whisperless_0.1.0-alpha.9-1_amd64.deb'
 The RPM has no OpenPGP package signature. A system that [requires RPM signatures](https://rpm.org/docs/6.0.x/man/rpm-config.5) may reject it. If that happens, wait for a signed package from a trusted source. On systems that accept digest verification, use the following commands.
 
 ```sh
-sha256sum 'whisperless-0.1.0-alpha.9-1.x86_64.rpm'
-rpm -qpl 'whisperless-0.1.0-alpha.9-1.x86_64.rpm'
-sudo dnf install './whisperless-0.1.0-alpha.9-1.x86_64.rpm'
+sha256sum 'spokello-0.1.0-1.x86_64.rpm'
+rpm -qpl 'spokello-0.1.0-1.x86_64.rpm'
+sudo dnf install './spokello-0.1.0-1.x86_64.rpm'
 ```
 
 ## Set up the desktop app
 
-1. Open **Whisperless** from the application menu or run `/usr/bin/whisperless` as your regular user. If an old CLI starts, check `command -v whisperless` for a copy earlier on your path, then launch `/usr/bin/whisperless-gtk` directly.
-2. Complete setup and check your microphone under **Audio & Sprache**. Recording requires an unlocked graphical session with a user D-Bus, logind, PipeWire and a running session manager. With WirePlumber, `wpctl status` lists inputs. Choose your microphone rather than a system audio monitor.
-3. For [local recognition](LOKAL.md), open **Anbieter → Lokal & Open Source**, choose the task, download a model with **Laden** and select **Verwenden**. The desktop package already includes the CPU helper. Cloud providers need an accessible Secret Service keyring, receive your audio and may charge you.
-4. Dictate a short sentence in the window. Configure a free shortcut under **Tastenkürzel** and try it in an empty text field. Review history and audio retention under **Datenschutz**.
+1. Open **Spokello** from the application menu or run `/usr/bin/whisperless` as your regular user. If an old CLI starts, check `command -v whisperless` for a copy earlier on your path, then launch `/usr/bin/whisperless-gtk` directly.
+2. Complete setup and check your microphone under **Audio & Language**. Recording requires an unlocked graphical session with a user D-Bus, logind, PipeWire and a running session manager. With WirePlumber, `wpctl status` lists inputs. Choose your microphone rather than a system audio monitor.
+3. For [local recognition](LOKAL.md), open **Providers → Local & Open Source**, choose the task, download a model with **Download** and select **Use**. The desktop package already includes the CPU helper. Cloud providers need an accessible Secret Service keyring, receive your audio and may charge you.
+4. Dictate a short sentence in the window. Configure a free shortcut under **Shortcuts** and try it in an empty text field. Review history and audio retention under **Privacy**. See [quick copy, live recovery and diagnostic previews](UEBERGABE.md).
 
-On Hyprland, Whisperless needs `hyprctl` and the current session identifier. Other desktops need a backend for the [GlobalShortcuts portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.GlobalShortcuts.html). If the desktop does not grant a shortcut, use the window controls. The [Layer Shell library](https://github.com/wmww/gtk4-layer-shell) is required at startup. The floating recorder appears only where the compositor supports the Wayland protocol.
+On Hyprland, Spokello needs `hyprctl` and the current session identifier. Other desktops need a backend for the [GlobalShortcuts portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.GlobalShortcuts.html). If the desktop does not grant a shortcut, use the window controls. The [Layer Shell library](https://github.com/wmww/gtk4-layer-shell) is required at startup. The floating recorder appears only where the compositor supports the Wayland protocol.
 
-Direct insertion requires an editable text field that AT-SPI can identify unambiguously. Check the destination before dictating. You can also copy the result from **Übersicht**.
+Direct insertion requires an editable text field that AT-SPI can identify unambiguously. Check the destination before dictating. You can also copy the result from **Overview**.
 
 ## Work in the background
 
-Enable **Allgemein → Im Hintergrund aktiv** to keep shortcuts available after closing the window. Finish or discard an active meeting first. Launching the menu entry or `whisperless-gtk` brings the same instance back. Use `whisperless-gtk --background` to start without a window. Starting in the background does not start a recording.
+Enable **General → Run in the background** to keep shortcuts available after closing the window. Finish or discard an active meeting first. Launching the menu entry or `whisperless-gtk` brings the same instance back. Use `whisperless-gtk --background` to start without a window. Starting in the background does not start a recording.
 
 - Cancel a desktop recording with `whisperless-gtk --cancel`.
-- Quit completely with **Whisperless beenden**, Ctrl+Q or `whisperless-gtk --quit`.
+- Quit completely with **Quit Spokello**, Ctrl+Q or `whisperless-gtk --quit`.
 
-Installation leaves automatic startup off. Choose **one** of these methods if you want Whisperless to start with your graphical session.
+Installation leaves automatic startup off. Choose **one** of these methods if you want Spokello to start with your graphical session.
 
-**In the app**, turn on **Allgemein → Bei Anmeldung starten**. On desktops supporting [XDG Autostart](https://specifications.freedesktop.org/autostart/latest/), this switch manages only `app.whisperless.Background.desktop` in your personal autostart directory.
+**In the app**, turn on **General → Start at login**. On desktops supporting [XDG Autostart](https://specifications.freedesktop.org/autostart/latest/), this switch manages only `app.whisperless.Background.desktop` in your personal autostart directory.
 
 **With systemd**, first run `systemctl --user is-active graphical-session.target`. Your session must activate this target and the user manager must know its display. Quit any manually started instance, then run the following without `sudo`.
 
@@ -91,15 +91,15 @@ For a single session, use `systemctl --user start whisperless.service` after rel
 
 ## Update or uninstall
 
-In **Allgemein**, leave **Privater GitHub-Zugriff** off for public releases. With **Updates automatisch laden** enabled, the app checks GitHub at startup and roughly every six hours for a signed update matching the installed package format. Choose **Prüfen** to check now. Save your work, choose **Installieren** and authorize the installation through your session's Polkit agent. Quit and reopen Whisperless afterwards. If the agent is unavailable, install the verified DEB or RPM through your package manager. See [Updates](UPDATES.md) for verification details and limitations.
+In **General**, leave **Private GitHub access** off for public releases. With **Download updates automatically** enabled, the app checks GitHub at startup and roughly every six hours for a signed update matching the installed package format. Choose **Check** to check now. Save your work, choose **Install** and authorize the installation through your session's Polkit agent. Quit and reopen Spokello afterwards. If the agent is unavailable, install the verified DEB or RPM through your package manager. See [Updates](UPDATES.md) for verification details and limitations.
 
-To uninstall, disable automatic startup, quit Whisperless and run `sudo apt remove whisperless` on Debian or `sudo dnf remove whisperless` on Fedora. Review the transaction before confirming. Personal data and credentials are stored separately.
+To uninstall, disable automatic startup, quit Spokello and run `sudo apt remove whisperless` on Debian or `sudo dnf remove whisperless` on Fedora. Review the transaction before confirming. Personal data and credentials are stored separately.
 
 ## Use the command line
 
 The desktop package includes `/usr/bin/whisperless-cli`. Separate CLI packages install the same command and documentation under `/usr/share/doc/whisperless-cli/`. The CLI packager supports DEB and RPM on x86_64 and ARM64, and Pacman on x86_64. There is no separate in-app updater for the CLI.
 
-If you have a standalone `Whisperless-…-Linux-x86_64.tar.gz` or `…-Linux-aarch64.tar.gz` archive, verify its digest and extract it as a regular user. Substitute `./bin/whisperless` for `whisperless-cli` in the commands below.
+If you have a standalone `Spokello-…-Linux-x86_64.tar.gz` or `…-Linux-aarch64.tar.gz` archive, verify its digest and extract it as a regular user. Substitute `./bin/whisperless` for `whisperless-cli` in the commands below.
 
 Portable CLI builds require glibc 2.31 or later and OpenSSL 3. Distribution libraries can raise that minimum. For example, [Debian Bookworm's libssl3](https://packages.debian.org/bookworm/libssl3) requires glibc 2.34. The Arch archive uses glibc 2.39 or later and OpenSSL 4. There is no prebuilt client for musl distributions such as Alpine.
 
@@ -109,11 +109,11 @@ Portable CLI builds require glibc 2.31 or later and OpenSSL 3. Distribution libr
 2. Run `whisperless-cli --help` to see the available commands. Run `whisperless-cli mic test` and speak for five seconds. The level check stays local. Add `--input NODE` to select a source by PipeWire node name or serial number, both here and when dictating.
 3. Choose exactly one destination per dictation. `--note` saves the text in your local library. `--copy` replaces your clipboard and requires Wayland plus `/usr/bin/wl-copy` with [`--sensitive` support](https://github.com/bugaevc/wl-clipboard/releases/tag/v2.3.0). Other apps can still keep copies.
 
-Debian's [pipewire-bin](https://packages.debian.org/trixie/amd64/pipewire-bin/filelist) provides the recorder. Whisperless checks the available options before starting. [Debian 13's wl-clipboard 2.2.1](https://packages.debian.org/trixie/wl-clipboard) lacks `--sensitive`, so the example saves a note. For desktop notifications you also need `/usr/bin/notify-send` and a running notification service.
+Debian's [pipewire-bin](https://packages.debian.org/trixie/amd64/pipewire-bin/filelist) provides the recorder. Spokello checks the available options before starting. [Debian 13's wl-clipboard 2.2.1](https://packages.debian.org/trixie/wl-clipboard) lacks `--sensitive`, so the example saves a note. For desktop notifications you also need `/usr/bin/notify-send` and a running notification service.
 
 ### Dictate locally without an API key
 
-The desktop package includes [whisper.cpp 1.9.6](https://github.com/ggml-org/whisper.cpp/releases/tag/v1.9.6). Whisperless looks for `/usr/lib/whisperless/whisper-cli` first. For a custom or standalone build without this helper, install a trusted copy at `/usr/bin/whisper-cli` or `/usr/local/bin/whisper-cli`. The helper and its parent directories must be owned by root and protected against writes by group and others.
+The desktop package includes [whisper.cpp 1.9.6](https://github.com/ggml-org/whisper.cpp/releases/tag/v1.9.6). Spokello looks for `/usr/lib/whisperless/whisper-cli` first. For a custom or standalone build without this helper, install a trusted copy at `/usr/bin/whisper-cli` or `/usr/local/bin/whisper-cli`. The helper and its parent directories must be owned by root and protected against writes by group and others.
 
 ```sh
 whisperless-cli models
@@ -122,7 +122,7 @@ whisperless-cli dictate --model local/tiny --languages en --note
 whisperless-cli notes
 ```
 
-`models` reports helper and model availability. Tiny downloads about 32 MB from [Hugging Face](https://huggingface.co/ggerganov/whisper.cpp). Whisperless checks the file size and SHA-256 digest. Ctrl+C cancels the download. Other choices are `local/base`, `local/small`, `local/medium` and `local/turbo`. Use `whisperless-cli models remove local/tiny` to remove just that file.
+`models` reports helper and model availability. Tiny downloads about 32 MB from [Hugging Face](https://huggingface.co/ggerganov/whisper.cpp). Spokello checks the file size and SHA-256 digest. Ctrl+C cancels the download. Other choices are `local/base`, `local/small`, `local/medium` and `local/turbo`. Use `whisperless-cli models remove local/tiny` to remove just that file.
 
 **Specify `--model local/tiny` or another local model on every invocation.** Omitting the model selects OpenAI. Once downloaded, a local model can work offline. Local recognition excludes `--live` and `--text-model` and never falls back to a cloud service on failure.
 
@@ -160,7 +160,7 @@ From the repository root, run the [desktop packager](../../scripts/package-deskt
 ./scripts/package-desktop-linux.py
 ```
 
-The packager builds GTK and CLI binaries using the locked Cargo dependencies. Cargo can fetch missing archives on the first run. Use `CARGO_NET_OFFLINE=true` if the cache is complete. Alternatively, provide both prebuilt binaries with `--gtk PATH --cli PATH`. The script generates license notices for both binaries. Use `--notices FILE` only for reviewed notices from the same build.
+The packager builds GTK and CLI binaries using the locked Cargo dependencies. Own desktop builds include `/usr/bin/spokello-mcp` for [dictionary sharing](WOERTERBUCH.md). If you supply prebuilt programs, provide `--gtk` and `--cli` together and optionally add `--mcp`. The helper starts only when a client or user runs it. Cargo can fetch missing archives on the first run. Use `CARGO_NET_OFFLINE=true` if the cache is complete. Alternatively, provide both prebuilt binaries with `--gtk PATH --cli PATH`. The script generates license notices for both binaries. Use `--notices FILE` only for reviewed notices from the same build.
 
 To include the local CPU helper, prepare the verified whisper.cpp and CMake archives described in [Local recognition](LOKAL.md) and the [pinned Zig archive](../../scripts/linux-tools.py) on an Apple Silicon Mac. With a fresh output directory under `target/`, run the [cross-build script](../../scripts/build-local-whisper-desktop.sh).
 

@@ -20,7 +20,7 @@ const MISSING: &str =
     "Das gewählte Mikrofon ist nicht verbunden. Wähle unter „Audio & Sprache“ ein anderes Gerät.";
 const INPUTS: &str = "Die Mikrofone sind nicht erreichbar. Prüfe PipeWire und pw-dump.";
 const INTERRUPTED: &str = "Tonquelle unterbrochen. Prüfe die Geräte in PipeWire.";
-const RUNTIME: &str = "Whisperless braucht einen privaten XDG_RUNTIME_DIR mit Rechten 0700.";
+const RUNTIME: &str = "Spokello braucht einen privaten XDG_RUNTIME_DIR mit Rechten 0700.";
 
 // The CLI locks this directory too. A legacy compositor binding and the app
 // must not start simultaneous recordings, even in different processes.
@@ -56,7 +56,7 @@ fn lock(root: &Path) -> Result<File> {
     let directory = checked(&path)?;
     directory
         .try_lock()
-        .map_err(|_| "Eine Aufnahme oder Schlüsselaktion ist noch aktiv.")?;
+        .map_err(|_| tr!("Eine Aufnahme oder Schlüsselaktion ist noch aktiv."))?;
     Ok(directory)
 }
 
@@ -156,7 +156,7 @@ pub fn resolve_mic(input: &str) -> Result<(String, String)> {
             .flat_map(|n| n["metadata"].as_array().into_iter().flatten())
             .find(|v| v["key"] == "default.audio.source" && v["subject"] == 0)
             .and_then(|v| v["value"]["name"].as_str())
-            .ok_or("Wähle unter „Audio & Sprache“ ein festes Mikrofon.")?
+            .ok_or(tr!("Wähle unter „Audio & Sprache“ ein festes Mikrofon."))?
             .into()
     }
     devices
@@ -165,34 +165,73 @@ pub fn resolve_mic(input: &str) -> Result<(String, String)> {
         .ok_or_else(|| MISSING.into())
 }
 
-fn active_input(data: &[u8], pid: u32) -> bool {
-    let Ok(nodes) = serde_json::from_slice::<Vec<Value>>(data) else {
+fn browser_helper(root: u32, mut child: u32) -> bool {
+    let executable = |pid| std::fs::read_link(format!("/proc/{pid}/exe")).ok();
+    let Some(binary) = executable(root) else {
         return false;
     };
+    for _ in 0..3 {
+        if child <= 1 || executable(child).as_ref() != Some(&binary) {
+            return false;
+        }
+        let Ok(status) = std::fs::read_to_string(format!("/proc/{child}/status")) else {
+            return false;
+        };
+        let Some(parent) = status
+            .lines()
+            .find_map(|l| l.strip_prefix("PPid:")?.trim().parse::<u32>().ok())
+        else {
+            return false;
+        };
+        if parent == root {
+            return true;
+        }
+        child = parent;
+    }
+    false
+}
+
+fn active_input(data: &[u8], pid: u32, browser: bool) -> Result<Option<u32>> {
+    let nodes = serde_json::from_slice::<Vec<Value>>(data).map_err(|_| INPUTS)?;
     let number = |n: &Value| n.as_u64().or_else(|| n.as_str()?.parse().ok());
     // Client identity comes from PipeWire's peer credentials, never from an app name
     // or a freely set application.process.id attribute.
     let clients = nodes
         .iter()
-        .filter(|node| {
-            node["type"] == "PipeWire:Interface:Client"
-                && number(&node["info"]["props"]["pipewire.sec.pid"]) == Some(u64::from(pid))
+        .filter(|node| node["type"] == "PipeWire:Interface:Client")
+        .filter_map(|node| {
+            Some((
+                number(&node["id"])?,
+                u32::try_from(number(&node["info"]["props"]["pipewire.sec.pid"])?).ok()?,
+            ))
         })
-        .filter_map(|node| number(&node["id"]))
-        .collect::<std::collections::HashSet<_>>();
-    nodes.iter().any(|node| {
-        let props = &node["info"]["props"];
-        node["type"] == "PipeWire:Interface:Node"
-            && node["info"]["state"] == "running"
-            && props["media.class"] == "Stream/Input/Audio"
-            && props["stream.capture.sink"] != true
-            && props["stream.capture.sink"] != "true"
-            && number(&props["client.id"]).is_some_and(|id| clients.contains(&id))
-    })
+        .collect::<std::collections::HashMap<_, _>>();
+    Ok(nodes
+        .iter()
+        .filter_map(|node| {
+            let props = &node["info"]["props"];
+            if node["type"] != "PipeWire:Interface:Node"
+                || node["info"]["state"] != "running"
+                || props["media.class"] != "Stream/Input/Audio"
+                || props["stream.capture.sink"] == true
+                || props["stream.capture.sink"] == "true"
+            {
+                return None;
+            }
+            clients.get(&number(&props["client.id"])?).copied()
+        })
+        .find(|&owner| owner == pid || (browser && browser_helper(pid, owner))))
 }
 
 pub fn active_capture(pid: u32) -> bool {
-    pid > 1 && pid != std::process::id() && graph().is_ok_and(|data| active_input(&data, pid))
+    matches!(capture_pid(pid, false), Ok(Some(_)))
+}
+
+pub fn capture_pid(pid: u32, browser: bool) -> Result<Option<u32>> {
+    if pid <= 1 || pid == std::process::id() {
+        return Ok(None);
+    }
+    active_input(&graph()?, pid, browser)
 }
 
 pub(super) struct Prepared(Command);

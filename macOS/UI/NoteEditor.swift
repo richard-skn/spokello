@@ -42,12 +42,15 @@ final class NoteSession: ObservableObject {
         return NoteCaret(editorID: editorID, viewID: viewID, project: projectID, stamp: draft.stamp)
     }
 
-    func insert(_ value: String, at captured: NoteCaret) -> Bool {
-        guard !value.isEmpty, !value.utf8.contains(0), let editor, caret == captured else { return false }
+    func insert(_ input: String, at captured: NoteCaret, joinWords: Bool = false) -> Bool {
+        guard !input.isEmpty, !input.utf8.contains(0), let editor, caret == captured else { return false }
         let range = captured.stamp.range
+        let value = joinWords ? ActiveDraft(editor.string, range: range)?.joining(input) ?? input : input
         let expected = (editor.string as NSString).replacingCharacters(in: range, with: value)
         // Preserve undo, selection notifications and the usual autosave path.
+        editor.breakUndoCoalescing()
         editor.insertText(value, replacementRange: range)
+        editor.breakUndoCoalescing()
         return editor.string == expected && text == expected
     }
 
@@ -62,7 +65,7 @@ final class NoteSession: ObservableObject {
     }
 
     func setTitle(_ value: String) {
-        title = value
+        title = value.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).joined(separator: " ")
         edited()
     }
     func setText(_ value: String) {
@@ -92,7 +95,7 @@ final class NoteSession: ObservableObject {
             && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         {
             if note != nil {
-                issue = "Gib einen Titel oder Text ein. Zum Löschen nutze den Papierkorb."
+                issue = tr("Gib einen Titel oder Text ein. Zum Löschen nutze den Papierkorb.")
                 return false
             }
             dirty = false
@@ -128,6 +131,9 @@ final class NoteSession: ObservableObject {
     private func load(_ item: LocalItem?, project: String? = nil) {
         pending?.cancel()
         pending = nil
+        // SwiftUI can update the outgoing view once before replacing it.
+        // Invalidate it before publishing the next note and its selection.
+        if let editor { (editor.delegate as? NoteBodyEditor.Delegate)?.detach(editor) }
         note = item
         title = item?.title ?? ""
         text = item?.text ?? ""
@@ -140,10 +146,47 @@ final class NoteSession: ObservableObject {
 
     func revert() { load(note) }
 
-    func remove() throws {
-        if let id = note?.id { try Core.call("deleteNote", ["id": id]) }
-        load(nil)
+    // A list action must never replace a different note or its pending edit.
+    func textToCopy(_ item: LocalItem) throws -> String {
+        let current = item.id == note?.id ? nil : LocalItem(try Core.object("note", ["id": item.id]))
+        let body = current?.text ?? text
+        return body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? (current?.title ?? title) : body
+    }
+
+    func toggleFavorite(_ item: LocalItem) throws {
+        let favorite = !item.value.flag("favorite")
+        try Core.call("markNote", ["id": item.id, "favorite": favorite])
+        if var fields = note?.value, note?.id == item.id {
+            fields["favorite"] = favorite
+            note = LocalItem(fields)
+        }
         didSave?()
+    }
+
+    struct Deletion {
+        let id: String?
+        let title: String
+        fileprivate let editorID: UUID
+    }
+
+    func deletion(of row: LocalItem? = nil) -> Deletion {
+        let active = row == nil || row?.id == note?.id
+        return Deletion(
+            id: row?.id ?? note?.id, title: active ? title : (row?.title ?? ""), editorID: editorID)
+    }
+
+    // A new draft can autosave while the confirmation is open. Only follow that same editor.
+    @discardableResult
+    func remove(_ target: Deletion) throws -> Bool {
+        guard editorID == target.editorID else {
+            throw AppError(tr("Die Notiz hat sich verändert. Bitte prüfe den Entwurf."))
+        }
+        let id = target.id ?? note?.id
+        let active = id == note?.id
+        if let id { try Core.call("deleteNote", ["id": id]) }
+        if active { load(nil) }
+        didSave?()
+        return active
     }
 
     func detach(_ deletedProject: String) {
@@ -163,11 +206,11 @@ final class NoteSession: ObservableObject {
         guard !proposal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
             !dirty, note?.id == request.note.id
         else {
-            throw AppError("Die Notiz hat sich verändert. Bitte prüfe den Entwurf.")
+            throw AppError(tr("Die Notiz hat sich verändert. Bitte prüfe den Entwurf."))
         }
         let source = LocalItem(try Core.object("note", ["id": request.note.id]))
         guard source.text == request.note.text, source.projectID == request.note.projectID else {
-            throw AppError("Die ursprüngliche Notiz wurde geändert. Bitte kopiere den Entwurf.")
+            throw AppError(tr("Die ursprüngliche Notiz wurde geändert. Bitte kopiere den Entwurf."))
         }
         var fields: Fields
         if append {
@@ -184,7 +227,7 @@ final class NoteSession: ObservableObject {
 
 enum NoteAction: String {
     case summary, prompt
-    var label: String { self == .summary ? "Zusammenfassen" : "KI-Prompt" }
+    var label: String { self == .summary ? tr("Zusammenfassen") : tr("KI-Prompt") }
     var symbol: String { self == .summary ? "text.alignleft" : "text.bubble" }
 }
 
@@ -207,12 +250,41 @@ struct NoteBodyEditor: NSViewRepresentable {
     @MainActor
     final class Delegate: NSObject, NSTextViewDelegate {
         let session: NoteSession
+        private let undo = UndoManager()
         var updating = false
-        init(_ session: NoteSession) { self.session = session }
+        init(_ session: NoteSession) {
+            self.session = session
+            super.init()
+            // Undo can edit the text storage without posting textDidChange.
+            // Keep each note's undo stack local to its editor.
+            for name: Notification.Name in [.NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
+                NotificationCenter.default.addObserver(self, selector: #selector(undoDidChange), name: name, object: undo)
+            }
+        }
+
+        func undoManager(for view: NSTextView) -> UndoManager? { undo }
+
+        func detach(_ view: NSTextView) {
+            guard view.delegate === self else { return }
+            view.breakUndoCoalescing()
+            undo.removeAllActions()
+            view.delegate = nil
+            if session.editor === view { session.editor = nil }
+        }
+
+        @objc private func undoDidChange(_ notification: Notification) {
+            guard let view = session.editor, view.delegate === self else { return }
+            sync(view)
+        }
 
         func textDidChange(_ notification: Notification) {
-            guard !updating, let view = notification.object as? NSTextView, session.editor === view else { return }
-            session.setText(view.string)
+            guard let view = notification.object as? NSTextView else { return }
+            sync(view)
+        }
+
+        private func sync(_ view: NSTextView) {
+            guard !updating, session.editor === view else { return }
+            if session.text != view.string { session.setText(view.string) }
             session.selection = view.selectedRange()
         }
 
@@ -231,6 +303,14 @@ struct NoteBodyEditor: NSViewRepresentable {
         scroll.autohidesScrollers = true
         scroll.borderType = .noBorder
         guard let view = scroll.documentView as? NSTextView else { return scroll }
+        // Keep the editing width tied to the viewport, including for very long words and URLs.
+        scroll.hasHorizontalScroller = false
+        scroll.horizontalScrollElasticity = .none
+        view.isHorizontallyResizable = false
+        view.isVerticallyResizable = true
+        view.autoresizingMask = [.width]
+        view.textContainer?.widthTracksTextView = true
+        view.textContainer?.heightTracksTextView = false
         view.isRichText = false
         view.importsGraphics = false
         view.allowsUndo = true
@@ -246,7 +326,7 @@ struct NoteBodyEditor: NSViewRepresentable {
         view.defaultParagraphStyle = paragraph
         view.textContainerInset = NSSize(width: 2, height: 6)
         view.textContainer?.lineFragmentPadding = 0
-        view.setAccessibilityLabel("Notiztext")
+        view.setAccessibilityLabel(tr("Notiztext"))
         view.string = session.text
         if session.passage != nil {
             view.setSelectedRange(session.selection)
@@ -258,7 +338,7 @@ struct NoteBodyEditor: NSViewRepresentable {
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
-        guard let view = scroll.documentView as? NSTextView, view.string != session.text,
+        guard let view = scroll.documentView as? NSTextView, session.editor === view, view.string != session.text,
             !view.hasMarkedText()
         else { return }
         context.coordinator.updating = true
@@ -268,7 +348,6 @@ struct NoteBodyEditor: NSViewRepresentable {
 
     static func dismantleNSView(_ scroll: NSScrollView, coordinator: Delegate) {
         guard let view = scroll.documentView as? NSTextView else { return }
-        view.delegate = nil
-        if coordinator.session.editor === view { coordinator.session.editor = nil }
+        coordinator.detach(view)
     }
 }

@@ -2067,7 +2067,7 @@ dependencies = [
 
 [[package]]
 name = "whisperless-core"
-version = "0.1.0-alpha.9"
+version = "0.1.0"
 dependencies = [
  "base64",
  "getrandom",
@@ -2089,17 +2089,18 @@ dependencies = [
 
 [[package]]
 name = "whisperless-credentials"
-version = "0.1.0-alpha.9"
+version = "0.1.0"
 
 [[package]]
 name = "whisperless-desktop"
-version = "0.1.0-alpha.9"
+version = "0.1.0"
 dependencies = [
  "gtk4",
  "gtk4-layer-shell",
  "libc",
  "serde",
  "serde_json",
+ "tokio",
  "whisperless-core",
  "windows",
  "windows-sys",
@@ -2108,7 +2109,7 @@ dependencies = [
 
 [[package]]
 name = "whisperless-library"
-version = "0.1.0-alpha.9"
+version = "0.1.0"
 dependencies = [
  "libc",
  "rusqlite",
@@ -2122,7 +2123,7 @@ dependencies = [
 
 [[package]]
 name = "whisperless-speech"
-version = "0.1.0-alpha.9"
+version = "0.1.0"
 dependencies = [
  "base64",
  "futures-util",
