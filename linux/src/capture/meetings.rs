@@ -967,7 +967,7 @@ impl App {
                 ));
                 actions.append(&enable);
                 form.append(&actions);
-                modal.set_child(Some(&form));
+                crate::ui::window_content(&modal, &form);
                 modal.present();
             },
         )

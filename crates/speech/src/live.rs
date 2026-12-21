@@ -59,6 +59,7 @@ struct Preview {
 /// even during connection setup. A closed audio channel never commits a turn.
 pub struct Live {
     _cancel: oneshot::Sender<()>,
+    ready: sync::Receiver<()>,
     audio: mpsc::UnboundedSender<Input>,
     result: sync::Receiver<Result<String, String>>,
     preview: Arc<Mutex<Preview>>,
@@ -116,6 +117,7 @@ impl Live {
         // The frame size and eight-minute limit bound this queue to 4,800 audio frames.
         let (audio, mut rx) = mpsc::unbounded_channel();
         let (cancel, cancelled) = oneshot::channel::<()>();
+        let (confirmed, ready) = sync::channel();
         let (done, result) = sync::channel();
         std::thread::Builder::new()
             .name("speech-live".into())
@@ -124,18 +126,20 @@ impl Live {
                     tokio::select! {
                         biased;
                         _ = cancelled => Err(CANCELLED.to_owned()),
-                        result = stream(request, settings, &mut rx, &state, &job) => result,
+                        result = stream(request, settings, &mut rx, &state, &job, &confirmed) => result,
                     }
                 }));
                 // Publish the cause before the receiver closes, even if push races it.
                 if let Err(error) = &response {
                     state.lock().unwrap_or_else(|e| e.into_inner()).error = Some(error.clone());
                 }
+                drop(confirmed);
                 let _ = done.send(response);
             })
             .map_err(|_| "Live-Diktat konnte nicht gestartet werden.")?;
         Ok(Self {
             _cancel: cancel,
+            ready,
             audio,
             result,
             preview,
@@ -144,6 +148,14 @@ impl Live {
             signal: false,
             sealed: None,
         })
+    }
+
+    /// Wait on the startup worker only. The microphone keeps buffering in the core.
+    pub fn wait_ready(self) -> Result<Self, String> {
+        self.ready
+            .recv_timeout(START_TIMEOUT)
+            .map_err(|_| self.failure().unwrap_or_else(|| SETUP.to_owned()))?;
+        Ok(self)
     }
 
     /// Accepts arbitrary callback sizes. No network calls on this thread.
@@ -328,7 +340,7 @@ async fn connect(request: Request, settings: Value) -> Result<Socket, String> {
         .max_frame_size(Some(MAX_RESPONSE));
     let open = |req| {
         timeout(
-            Duration::from_secs(5),
+            START_TIMEOUT / 2,
             connect_async_with_config(req, Some(limits), true),
         )
     };
@@ -385,10 +397,12 @@ async fn stream(
     audio: &mut mpsc::UnboundedReceiver<Input>,
     preview: &Mutex<Preview>,
     job: &Cancellation,
+    confirmed: &sync::Sender<()>,
 ) -> Result<String, String> {
-    let socket = timeout(CONNECT_TIMEOUT, connect(request, settings))
+    let socket = timeout(START_TIMEOUT, connect(request, settings))
         .await
         .map_err(|_| SETUP)??;
+    let _ = confirmed.send(());
     // A provider can stop reading audio but still return a useful error.
     // Keep polling the reader while a write waits for buffer space. Pin one
     // writer for the whole turn: receiving a preview must never cancel and

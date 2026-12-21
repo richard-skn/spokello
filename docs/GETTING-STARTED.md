@@ -6,21 +6,21 @@ You can dictate into a text field, keep a quick note or take notes during a meet
 
 ## Install the desktop app
 
-[Download release](https://github.com/richard-skn/spokello/releases/tag/v0.1.0) · [SHA-256 checksums](https://github.com/richard-skn/spokello/releases/download/v0.1.0/SHA256SUMS)
+[Download release](https://github.com/richard-skn/spokello/releases/tag/v0.1.1) · [SHA-256 checksums](https://github.com/richard-skn/spokello/releases/download/v0.1.1/SHA256SUMS)
 
 Download the package for your system. GitHub offers a separate source archive for developers. You can install the app without a GitHub account.
 
 | Platform | Package and installation |
 | --- | --- |
-| macOS 14 or later, Apple silicon | Open the [disk image](https://github.com/richard-skn/spokello/releases/download/v0.1.0/Spokello-0.1.0.dmg) and run **Spokello installieren**. This build is signed locally and has yet to be notarized by Apple. |
-| Windows 10 or 11, x64 | Run the [per-user setup](https://github.com/richard-skn/spokello/releases/download/v0.1.0/Spokello-0.1.0-windows-x86_64.exe). This build has no Authenticode signature. |
-| Linux on x86_64 | Extract the [Linux ZIP](https://github.com/richard-skn/spokello/releases/download/v0.1.0/Spokello-0.1.0-Linux.zip) and run `bash install.sh` in the extracted directory. It selects the package for Arch, Omarchy, Debian 13 or Fedora 44. |
+| macOS 14 or later, Apple silicon | Open the [disk image](https://github.com/richard-skn/spokello/releases/download/v0.1.1/Spokello-0.1.1.dmg) and run **Spokello installieren**. This build is signed locally and has yet to be notarized by Apple. |
+| Windows 10 or 11, x64 | Run the [per-user setup](https://github.com/richard-skn/spokello/releases/download/v0.1.1/Spokello-0.1.1-windows-x86_64.exe). This build has no Authenticode signature. |
+| Linux on x86_64 | Extract the [Linux ZIP](https://github.com/richard-skn/spokello/releases/download/v0.1.1/Spokello-0.1.1-Linux.zip) and run `bash install.sh` in the extracted directory. It selects the package for Arch, Omarchy, Debian 13 or Fedora 44. |
 
 Before installing, compare the file with the release checksums, quit any running copy of Spokello and leave your system protections enabled. See [installation and verification](en/INSTALLATION.md) for platform-specific steps.
 
 ## Updates
 
-**Upgrading from Whisperless** · Back up important notes and quit your previous copy. Install [Spokello 0.1.0](https://github.com/richard-skn/spokello/releases/tag/v0.1.0) once by hand. The Alpha updater expects the old package names. Use the installer in the Mac disk image and confirm the replacement, run the Windows installer, upgrade the existing Linux package or install the signed Android APK in place. Keep your existing data folders.
+**Upgrading from Whisperless** · Back up important notes and quit your previous copy. Install [Spokello 0.1.1](https://github.com/richard-skn/spokello/releases/tag/v0.1.1) once by hand. The Alpha updater expects the old package names. Use the installer in the Mac disk image and confirm the replacement, run the Windows installer, upgrade the existing Linux package or install the [signed Android 0.1.0 APK](ANDROID.md) in place. Keep your existing data folders.
 
 After the switch, check [Keychain access on Mac and the path to your dictionary helper](en/UPDATES.md).
 

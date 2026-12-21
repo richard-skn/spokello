@@ -2,7 +2,7 @@
 
 # Eigene Schreibweisen und Projektwörter
 
-In Spokello 0.1.0 findest du **Wörterbuch** in der Seitenleiste auf Mac, Windows und Linux. Für diese Funktion brauchst du weder ein Konto noch ein KI-Modell.
+In Spokello 0.1.1 findest du **Wörterbuch** in der Seitenleiste auf Mac, Windows und Linux. Für diese Funktion brauchst du weder ein Konto noch ein KI-Modell.
 
 ## Die erste Schreibweise ausprobieren
 

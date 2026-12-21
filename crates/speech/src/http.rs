@@ -10,12 +10,12 @@ use tokio::runtime::Runtime;
 
 /// Only the HTTP steps of one dictation share a worker and a connection pool.
 /// No default credentials, cookies, or client shared across attempts.
-pub struct Session<'a> {
-    job: &'a Cancellation,
+pub struct Session {
+    job: Cancellation,
     connection: OnceCell<Result<(Client, Runtime), String>>,
 }
 
-impl Drop for Session<'_> {
+impl Drop for Session {
     fn drop(&mut self) {
         if let Some(Ok((_, runtime))) = self.connection.take() {
             // Do not block Escape on an outstanding DNS lookup.
@@ -26,7 +26,9 @@ impl Drop for Session<'_> {
 
 /// Check an authenticated read (model, list or key status). Never upload audio or run inference.
 pub fn check_key(key: &str, model: &str) -> Result<(), String> {
-    Cancellation::default().session().check_key(key, model)
+    Cancellation::default()
+        .session()
+        .check_key(key, model, CONNECT_TIMEOUT)
 }
 
 /// Transcribes one complete 24 kHz mono signed PCM16 recording on a worker thread.
@@ -40,9 +42,9 @@ pub fn rewrite(key: &str, config: &Config, action: &str, text: &str) -> Result<S
 }
 
 impl Cancellation {
-    pub fn session(&self) -> Session<'_> {
+    pub fn session(&self) -> Session {
         Session {
-            job: self,
+            job: self.clone(),
             connection: OnceCell::new(),
         }
     }
@@ -62,13 +64,19 @@ impl Cancellation {
     }
 }
 
-impl<'a> Session<'a> {
-    pub(super) fn check_key(&self, key: &str, model: &str) -> Result<(), String> {
+impl Session {
+    /// Read only the chosen OpenAI file model. Reuse this job's connection for the upload.
+    pub fn check_dictation(&self, key: &str, model: &str) -> Result<(), String> {
+        check_openai_choice(model, false)?;
+        self.check_key(key, model, START_TIMEOUT)
+    }
+
+    fn check_key(&self, key: &str, model: &str, timeout: Duration) -> Result<(), String> {
         let (provider, id) = Provider::resolve(model)?;
         let data = self.send(provider, key, |client, base| {
             client
                 .get(format!("{base}/{}", provider.check_path(id)))
-                .timeout(CONNECT_TIMEOUT)
+                .timeout(timeout)
         })?;
         provider.check_response(id, &data)
     }

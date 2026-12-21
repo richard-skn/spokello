@@ -4,7 +4,7 @@
 
 ## Am einfachsten installieren
 
-Das [Desktop-Paket für Arch und Omarchy](ARCH-PAKET.md) enthält GTK-App, Kommandozeile und den lokalen Whisper-Helfer. Für 0.1.0 auf x86_64 genügt der [Download mit Prüfsumme](GITHUB-INSTALLATION.md#arch-linux-oder-omarchy). Du brauchst dafür weder Rust noch die GitHub CLI.
+Das [Desktop-Paket für Arch und Omarchy](ARCH-PAKET.md) enthält GTK-App, Kommandozeile und den lokalen Whisper-Helfer. Für 0.1.1 auf x86_64 genügt der [Download mit Prüfsumme](GITHUB-INSTALLATION.md#arch-linux-oder-omarchy). Du brauchst dafür weder Rust noch die GitHub CLI.
 
 Wenn du aus dem Quellcode installieren willst, kannst du im Projektordner `./scripts/install.sh` als normaler Benutzer starten. Das Skript fragt Pacman nach fehlenden Abhängigkeiten und bittet vor der Installation um Bestätigung. Der folgende Weg trennt den Paketbau von der Installation.
 
@@ -14,7 +14,7 @@ Baue im vertrauenswürdigen Checkout als normaler Benutzer. Du brauchst einen ak
 
 ```sh
 python3 scripts/package-desktop-arch.py
-sudo pacman -U ./target/arch-desktop/spokello-0.1.0-1-x86_64.pkg.tar.zst
+sudo pacman -U ./target/arch-desktop/spokello-0.1.1-1-x86_64.pkg.tar.zst
 ```
 
 Der [Paketierer](../scripts/package-desktop-arch.py) baut die GTK-App und die CLI im Release-Profil für `x86_64-unknown-linux-gnu` mit `--locked`. Er verwendet [linux/Cargo.lock](../linux/Cargo.lock) für GTK und [Cargo.lock](../Cargo.lock) für die CLI. [desktop-notices.py](../scripts/desktop-notices.py) sammelt die Hinweise beider Bäume aus dem lokalen Cargo-Cache. Es gelten die [Spokello-Lizenz](../LICENSE) und die [Bedingungen der eingebundenen Komponenten](ABHAENGIGKEITEN.md).
@@ -38,7 +38,7 @@ python3 scripts/package-desktop-arch.py \
     --out target/arch-desktop
 ```
 
-Für die CI gehören `target/arch-desktop/spokello-0.1.0-1-x86_64.pkg.tar.zst` und die gleichnamige `.sha256`-Datei zusammen. Der Paketierer führt die vorbereiteten ELF-Dateien nicht aus. Er prüft unter anderem Architektur, Programmversion, dynamischen Lader, OpenSSL und die GTK-Bibliotheken. Die höchste importierte glibc-Symbolversion beider Programme ergibt die Paketuntergrenze. Die übrigen Laufzeitabhängigkeiten stehen in [PKGINFO.in](../linux/packaging/arch/PKGINFO.in).
+Für die CI gehören `target/arch-desktop/spokello-0.1.1-1-x86_64.pkg.tar.zst` und die gleichnamige `.sha256`-Datei zusammen. Der Paketierer führt die vorbereiteten ELF-Dateien nicht aus. Er prüft unter anderem Architektur, Programmversion, dynamischen Lader, OpenSSL und die GTK-Bibliotheken. Die höchste importierte glibc-Symbolversion beider Programme ergibt die Paketuntergrenze. Die übrigen Laufzeitabhängigkeiten stehen in [PKGINFO.in](../linux/packaging/arch/PKGINFO.in).
 
 Für wiederholbare Paketläufe dieselben Eingaben und Werkzeugversionen verwenden. `SOURCE_DATE_EPOCH` setzt die Zeitstempel. Ohne diese Angabe gilt der Zeitstempel von Git-HEAD, ohne Git der Unix-Zeitpunkt 0. Der Paketierer schreibt eine [PKGINFO](https://alpm.archlinux.page/specifications/PKGINFO.5.html), eine `.MTREE` mit SHA-256 und prüft nach dem Komprimieren die enthaltenen Dateien. Bereits abweichend belegte Ziele bleiben erhalten. Für den nächsten Arbeitsstand einen neuen `--out`-Ordner wählen. Der Befehl signiert und veröffentlicht nichts.
 
@@ -115,7 +115,7 @@ Standardmäßig arbeitet das Skript offline. Ergänze `--fetch`, wenn die festge
 ./scripts/package-arch.py
 ```
 
-Das Skript baut offline für `x86_64-unknown-linux-gnu`. Auf einem anderen Betriebssystem brauchst du außerdem einen passenden Cross-Linker, die Rust-Zielbibliotheken sowie Header und Bibliotheken für OpenSSL 4. Unter `dist/` entstehen `Spokello-0.1.0-Arch-x86_64.tar.gz` und die zugehörige Prüfsumme. Das Archiv enthält das Programm, Informationen zum Build, [Lizenzhinweise](ABHAENGIGKEITEN.md) und die [Installationsanleitung für das CLI-Archiv](ARCH-PAKET.md#arch-archiv-ohne-compiler).
+Das Skript baut offline für `x86_64-unknown-linux-gnu`. Auf einem anderen Betriebssystem brauchst du außerdem einen passenden Cross-Linker, die Rust-Zielbibliotheken sowie Header und Bibliotheken für OpenSSL 4. Unter `dist/` entstehen `Spokello-0.1.1-Arch-x86_64.tar.gz` und die zugehörige Prüfsumme. Das Archiv enthält das Programm, Informationen zum Build, [Lizenzhinweise](ABHAENGIGKEITEN.md) und die [Installationsanleitung für das CLI-Archiv](ARCH-PAKET.md#arch-archiv-ohne-compiler).
 
 ## Einrichtung und Bedienung
 

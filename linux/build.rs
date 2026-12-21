@@ -50,6 +50,17 @@ BEGIN
 END
 "#
     );
+    // Declare awareness before the single-instance message window is created.
+    fs::write(out.join("dpi.manifest"), r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>
+      <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2, PerMonitor</dpiAwareness>
+    </windowsSettings>
+  </application>
+</assembly>"#).expect("cannot write DPI manifest");
+    resource.push_str("1 24 \"dpi.manifest\"\n");
     if let Some(icon) = env::var_os("SPOKELLO_ICON").map(PathBuf::from) {
         assert!(icon.is_absolute() && icon.is_file() && !icon.is_symlink());
         println!("cargo:rerun-if-changed={}", icon.display());

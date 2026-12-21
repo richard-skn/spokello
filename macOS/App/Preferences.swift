@@ -495,6 +495,11 @@ struct Preferences: Codable {
         get { menuPasteEnabled ?? true }
         set { menuPasteEnabled = newValue }
     }
+    private var initialFieldEnabled: Bool?
+    var keepInitialField: Bool {
+        get { initialFieldEnabled ?? true }
+        set { initialFieldEnabled = newValue }
+    }
     private var automaticClipboard: Bool?
     var copyDictations: Bool {
         get { automaticClipboard ?? false }

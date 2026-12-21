@@ -20,10 +20,13 @@ use zeroize::Zeroizing;
 const RATE: usize = 24_000;
 const MAX_SAMPLES: usize = RATE * 60 * 8;
 const MAX_RESPONSE: usize = 1024 * 1024;
+// Include DNS, TLS and the provider's acknowledgement in one startup budget.
+const START_TIMEOUT: Duration = Duration::from_millis(2500);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const TIMEOUT: &str =
     "Der Anbieter hat nicht rechtzeitig geantwortet. Bitte die Verbindung prüfen.";
-const NETWORK: &str = "Die Verbindung zum Anbieter ist fehlgeschlagen. Bitte das Netzwerk prüfen.";
+pub const NETWORK: &str =
+    "Die Verbindung zum Anbieter ist fehlgeschlagen. Bitte das Netzwerk prüfen.";
 const INVALID: &str = "Der Anbieter hat keine gültige Antwort geliefert.";
 const MODEL: &str = "Das ausgewählte Modell ist nicht verfügbar oder für dieses Projekt gesperrt.";
 const WRONG_MODEL: &str =

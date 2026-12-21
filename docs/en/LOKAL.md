@@ -6,7 +6,9 @@ With a model installed, Spokello can recognize speech without an internet connec
 
 ## Choose a first model
 
-Start with **Small** for everyday dictation. If you need a quick download or have limited memory, try **Tiny** or **Base**. Compare the same sentence in your usual language before choosing a larger model. A model’s file size is different from its memory use while running.
+If **Tiny** mishears words, compare the same sentence with **Whisper Base** (about 60 MB). If you dictate exclusively in German, choose only **German** under **Audio & Language → Dictations** to skip language detection. The control is called **Languages** on Mac and **Language** on Windows. Larger models may take longer. Use automatic detection if you switch languages.
+
+For a quick download or limited memory, try **Tiny**. With more memory and processing time available, also try **Small**. A model’s file size is different from its memory use while running.
 
 1. Open **Providers** (`Anbieter`) and select **Local & Open Source**. Browsing leaves your active model unchanged.
 2. Download a model and wait for verification. Select **Use** or **Use for** and choose dictation, notes or meetings. On Mac, **Download & use** in setup combines both steps for dictation.

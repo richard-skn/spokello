@@ -48,6 +48,9 @@ pub struct Prefs {
     pub shortcuts: bool,
     pub background: bool,
     pub insert: bool,
+    #[cfg(windows)]
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub disable_initial_field: bool,
     pub overlay: bool,
     pub updates: bool,
     pub private_github: bool,
@@ -81,6 +84,8 @@ impl Default for Prefs {
             shortcuts: true,
             background: true,
             insert: true,
+            #[cfg(windows)]
+            disable_initial_field: false,
             overlay: true,
             updates: true,
             private_github: false,

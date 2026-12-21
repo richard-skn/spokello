@@ -2,7 +2,7 @@
 
 [Documentation](../README.md) · [Getting started](../GETTING-STARTED.md) · [Inside Spokello](../INSIDE.md) · [Project](../../README.md) · [Deutsch](../LINUX.md)
 
-[Download the Linux desktop bundle for 0.1.0](https://github.com/richard-skn/spokello/releases/download/v0.1.0/Spokello-0.1.0-Linux.zip) directly from GitHub. No account is required.
+[Download the Linux desktop bundle for 0.1.1](https://github.com/richard-skn/spokello/releases/download/v0.1.1/Spokello-0.1.1-Linux.zip) directly from GitHub. No account is required.
 
 Choose the `whisperless` desktop package for dictation, notes, history, meetings and background shortcuts. It includes the `whisperless-cli` command. The separate `whisperless-cli` package is for [terminal use only](#use-the-command-line). Package managers treat the two packages as alternatives.
 
@@ -10,7 +10,7 @@ For **Arch Linux or Omarchy**, use the [Pacman and Hyprland guide](ARCH-PAKET.md
 
 ## Install on Debian or Fedora
 
-0.1.0 targets **x86_64** with glibc 2.39 or later, GTK 4.12 or later and GTK4 Layer Shell 1.0 or later. The desktop packages rely on your distribution for these libraries. Check your system in a terminal.
+0.1.1 targets **x86_64** with glibc 2.39 or later, GTK 4.12 or later and GTK4 Layer Shell 1.0 or later. The desktop packages rely on your distribution for these libraries. Check your system in a terminal.
 
 ```sh
 grep -E '^(PRETTY_NAME|ID|VERSION_ID)=' /etc/os-release
@@ -20,8 +20,8 @@ getconf GNU_LIBC_VERSION
 
 | Distribution and direct download | Key system packages |
 | --- | --- |
-| [Debian 13 Trixie, amd64, DEB](https://github.com/richard-skn/spokello/releases/download/v0.1.0/spokello_0.1.0-1_amd64.deb) | [libgtk-4-1](https://packages.debian.org/trixie/libgtk-4-1), [libgtk4-layer-shell0](https://packages.debian.org/trixie/libgtk4-layer-shell0), [libssl3t64](https://packages.debian.org/trixie/libssl3t64), [pipewire-bin](https://packages.debian.org/trixie/amd64/pipewire-bin/filelist), [systemd](https://packages.debian.org/trixie/amd64/systemd/filelist) |
-| [Fedora 44, x86_64, RPM](https://github.com/richard-skn/spokello/releases/download/v0.1.0/spokello-0.1.0-1.x86_64.rpm) | [gtk4](https://packages.fedoraproject.org/pkgs/gtk4/gtk4/fedora-44.html), [gtk4-layer-shell](https://packages.fedoraproject.org/pkgs/gtk4-layer-shell/gtk4-layer-shell/fedora-44.html), [openssl-libs](https://packages.fedoraproject.org/pkgs/openssl/openssl-libs/fedora-44.html), [pipewire-utils](https://packages.fedoraproject.org/pkgs/pipewire/pipewire-utils/fedora-44.html), [systemd](https://packages.fedoraproject.org/pkgs/systemd/systemd/fedora-44.html) |
+| [Debian 13 Trixie, amd64, DEB](https://github.com/richard-skn/spokello/releases/download/v0.1.1/spokello_0.1.1-1_amd64.deb) | [libgtk-4-1](https://packages.debian.org/trixie/libgtk-4-1), [libgtk4-layer-shell0](https://packages.debian.org/trixie/libgtk4-layer-shell0), [libssl3t64](https://packages.debian.org/trixie/libssl3t64), [pipewire-bin](https://packages.debian.org/trixie/amd64/pipewire-bin/filelist), [systemd](https://packages.debian.org/trixie/amd64/systemd/filelist) |
+| [Fedora 44, x86_64, RPM](https://github.com/richard-skn/spokello/releases/download/v0.1.1/spokello-0.1.1-1.x86_64.rpm) | [gtk4](https://packages.fedoraproject.org/pkgs/gtk4/gtk4/fedora-44.html), [gtk4-layer-shell](https://packages.fedoraproject.org/pkgs/gtk4-layer-shell/gtk4-layer-shell/fedora-44.html), [openssl-libs](https://packages.fedoraproject.org/pkgs/openssl/openssl-libs/fedora-44.html), [pipewire-utils](https://packages.fedoraproject.org/pkgs/pipewire/pipewire-utils/fedora-44.html), [systemd](https://packages.fedoraproject.org/pkgs/systemd/systemd/fedora-44.html) |
 
 **Before installing**, compare the SHA-256 digest of the download with a trusted value obtained independently. A checksum shipped alongside a file cannot establish its origin on its own. The DEB and RPM lack distribution signatures. Keep your system's signature policy in place.
 
@@ -42,9 +42,9 @@ If you downloaded just the DEB or RPM, work in the download directory. Run the f
 **Debian 13**
 
 ```sh
-sha256sum 'spokello_0.1.0-1_amd64.deb'
-dpkg-deb --contents 'spokello_0.1.0-1_amd64.deb'
-sudo apt install './spokello_0.1.0-1_amd64.deb'
+sha256sum 'spokello_0.1.1-1_amd64.deb'
+dpkg-deb --contents 'spokello_0.1.1-1_amd64.deb'
+sudo apt install './spokello_0.1.1-1_amd64.deb'
 ```
 
 **Fedora 44**
@@ -52,9 +52,9 @@ sudo apt install './spokello_0.1.0-1_amd64.deb'
 The RPM has no OpenPGP package signature. A system that [requires RPM signatures](https://rpm.org/docs/6.0.x/man/rpm-config.5) may reject it. If that happens, wait for a signed package from a trusted source. On systems that accept digest verification, use the following commands.
 
 ```sh
-sha256sum 'spokello-0.1.0-1.x86_64.rpm'
-rpm -qpl 'spokello-0.1.0-1.x86_64.rpm'
-sudo dnf install './spokello-0.1.0-1.x86_64.rpm'
+sha256sum 'spokello-0.1.1-1.x86_64.rpm'
+rpm -qpl 'spokello-0.1.1-1.x86_64.rpm'
+sudo dnf install './spokello-0.1.1-1.x86_64.rpm'
 ```
 
 ## Set up the desktop app

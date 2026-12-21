@@ -510,6 +510,8 @@ impl App {
             Kind::Dictation {
                 request: data,
                 external: (purpose == Purpose::Dictation(Destination::External)).then_some(edge),
+                #[cfg(windows)]
+                keep_initial: !prefs.disable_initial_field,
                 outside: !self.window().is_active(),
             },
         );
@@ -542,6 +544,15 @@ impl App {
                 .unwrap_or(prefs.input)
         } else {
             prefs.input
+        };
+        #[cfg(windows)]
+        let pinned = match &kind {
+            Kind::Dictation {
+                external: Some(edge),
+                keep_initial: true,
+                ..
+            } => Some(edge.focus),
+            _ => None,
         };
         let (task, mut events) = match audio::start(self.engine(), input, kind) {
             Ok(h) => h,
@@ -578,7 +589,10 @@ impl App {
             auto_copy,
         }));
         if prefs.overlay && matches!(purpose, Purpose::Dictation(_)) && !self.window().is_active() {
-            self.show_hud()
+            self.show_hud(
+                #[cfg(windows)]
+                pinned,
+            )
         }
         self.capture_redraw();
         let serial = a.serial.get();
@@ -974,9 +988,14 @@ impl App {
                     .borrow_mut()
                     .as_mut()
                     .and_then(|s| s.recipient.take());
-                let Some(recipient) =
-                    recipient.filter(|_| !self.window().is_active() && self.prefs().insert)
-                else {
+                let Some(recipient) = recipient.filter(|_recipient| {
+                    let prefs = self.prefs();
+                    #[cfg(windows)]
+                    if _recipient.keeps_initial_field() {
+                        return prefs.insert && !prefs.disable_initial_field;
+                    }
+                    prefs.insert && !self.window().is_active()
+                }) else {
                     a.close();
                     self.reset_keys();
                     self.refresh_issue(Some("WL-PASTE-01"));
@@ -1332,10 +1351,15 @@ impl App {
         wave
     }
     #[cfg(windows)]
-    fn show_hud(&self) {
+    fn show_hud(&self, pinned: Option<desktop::Focus>) {
         let a = &self.0.audio;
         a.hud
             .replace(desktop::hud::Overlay::new(tr!("Spokello Diktat")));
+        if let Some(start) = pinned
+            && let Some(hud) = a.hud.borrow_mut().as_mut()
+        {
+            hud.pin(start.hwnd());
+        }
         if let Some(s) = a.session.borrow().as_ref() {
             indicator::paint(self, s, true);
         }

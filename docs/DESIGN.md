@@ -17,7 +17,7 @@ Im [Wörterbuch](WOERTERBUCH.md) stehen die erkannte Form und die gewünschte Sc
 
 ## Iris auf dem Mac
 
-Drei sichtbare Signale begleiten ein Diktat. Das App-Symbol kennzeichnet Spokello, die bewegten Streben zeigen den Pegel und das Symbol daneben nennt die aktive App. Ob diese App Text empfangen kann, entscheidet die gesonderte [Prüfung des Eingabefelds](MAC-SYSTEM.md). In der Mac-Menüleiste zeigen fünf Streben des Spokello-Logos den Mikrofonpegel an. Bei reduzierter Bewegung bleibt das Aufnahmesymbol ruhig.
+Drei sichtbare Signale begleiten ein Diktat. Das App-Symbol kennzeichnet Spokello, die bewegten Streben zeigen den Pegel und das Symbol daneben zeigt die Ziel-App. Bei festem Eingabefeld bleibt dieses Symbol auch nach einem App-Wechsel stehen. Ob diese App Text empfangen kann, entscheidet die gesonderte [Prüfung des Eingabefelds](MAC-SYSTEM.md). In der Mac-Menüleiste zeigen fünf Streben des Spokello-Logos den Mikrofonpegel an. Bei reduzierter Bewegung bleibt das Aufnahmesymbol ruhig.
 
 Die Mac-App verwendet SwiftUI, AppKit, Systemschriften und native Menüs. Die Zielsymbole stammen aus macOS. Für die Darstellung sind weder eine Webansicht noch externe Schriften oder ein Animationsdienst erforderlich. [GTK unter Linux und Windows](#gtk-unter-linux-und-windows) übernimmt die Gewichtung der Inhalte mit den Bedienelementen der jeweiligen Plattform.
 

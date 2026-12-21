@@ -45,6 +45,8 @@ pub enum Kind {
     Dictation {
         request: Value,
         external: Option<KeyEdge>,
+        #[cfg(windows)]
+        keep_initial: bool,
         outside: bool,
     },
     Meeting {
@@ -87,12 +89,17 @@ pub struct Insertion {
     state: Arc<AtomicU8>,
 }
 impl Insertion {
+    #[cfg(windows)]
+    pub fn keeps_initial_field(&self) -> bool {
+        self.editor.keep_initial
+    }
+
     pub fn assistant(&self) -> Option<&'static str> {
         self.editor.target.assistant()
     }
 
     pub fn insert(self, text: &str) -> Result<()> {
-        crate::desktop::insert(text, &self.session, &self.editor, || {
+        crate::desktop::insert(text, &self.session, &self.editor, move || {
             self.state.load(Ordering::SeqCst) != CANCEL
         })
     }
@@ -282,10 +289,18 @@ impl Session {
         #[cfg(windows)]
         let mut anchor = external.map(|edge| edge.focus);
         #[cfg(windows)]
+        let keep_initial = matches!(
+            &kind,
+            Kind::Dictation {
+                keep_initial: true,
+                ..
+            }
+        );
+        #[cfg(windows)]
         let mut editor = anchor.and_then(|focus| {
             let id = self.id.clone()?;
             let state = self.state.clone();
-            crate::desktop::editor_at_start(focus, move || {
+            crate::desktop::editor_at_start(focus, keep_initial, move || {
                 state.load(Ordering::SeqCst) == RECORDING
                     && session_id().as_ref().ok() == Some(&id)
                     && state.load(Ordering::SeqCst) == RECORDING
@@ -315,8 +330,8 @@ impl Session {
                     return Err(SHORT.into());
                 }
                 #[cfg(windows)]
-                let request = if anchor
-                    .is_some_and(|start| !start.matches(crate::desktop::Focus::capture()))
+                let request = if !keep_initial
+                    && anchor.is_some_and(|start| !start.matches(crate::desktop::Focus::capture()))
                 {
                     anchor = None;
                     let mut request = request;
@@ -326,7 +341,14 @@ impl Session {
                     request
                 };
                 self.failure = Some("WL-APP-01");
-                let job = Job::begin(self, engine.clone(), request, outside)?;
+                let job = Job::begin(
+                    self,
+                    engine.clone(),
+                    request,
+                    outside,
+                    #[cfg(windows)]
+                    anchor.filter(|_| keep_initial),
+                )?;
                 self.job = Some(job.id.clone());
                 let _ = engine.call("clearIssue", json!({}));
                 self.emit(Event::Begun)?;
@@ -379,7 +401,7 @@ impl Session {
                     return;
                 }
                 checked = Some(Instant::now());
-                if !start.matches(crate::desktop::Focus::capture()) {
+                if !keep_initial && !start.matches(crate::desktop::Focus::capture()) {
                     // Once focus is lost, returning to the original window
                     // cannot authorize a write to a different chat.
                     anchor = None;
@@ -388,7 +410,10 @@ impl Session {
                 let Some(first_sample) = first_sample else {
                     return;
                 };
-                let Some(&end) = release.get().filter(|end| start.matches(end.focus)) else {
+                let Some(&end) = release
+                    .get()
+                    .filter(|end| keep_initial || start.matches(end.focus))
+                else {
                     return;
                 };
                 let Some((id, state)) = access.take() else {
@@ -396,7 +421,7 @@ impl Session {
                 };
                 let editor = editor.take();
                 move || {
-                    crate::desktop::editor_at_stop(end, editor, first_sample, || {
+                    crate::desktop::editor_at_stop(end, editor, first_sample, move || {
                         state.load(Ordering::SeqCst) != CANCEL
                             && session_id().as_ref().ok() == Some(&id)
                             && state.load(Ordering::SeqCst) != CANCEL
@@ -493,6 +518,11 @@ impl Session {
         mut track_target: impl FnMut(Option<Instant>),
     ) -> Result<u16> {
         let mut channels = vec![Channel::new(mic.open()?)];
+        if let Take::Dictation(job) = take
+            && job.openai
+        {
+            job.connect = Some(worker(&job.engine, "connect", json!({"id":job.id}))?);
+        }
         if let Some(output) = monitor {
             channels.push(Channel::new(output.open()?));
         }
@@ -537,12 +567,11 @@ impl Session {
                 match take {
                     Take::Meter => {}
                     Take::Dictation(job) => {
-                        if started.is_none() && job.live {
-                            self.failure = Some("WL-LIVE-07");
-                            job.connect =
-                                Some(worker(&job.engine, "connect", json!({"id":job.id}))?);
-                        }
                         if job.engine.feed(&job.id, data) > 1 {
+                            if job.connect.is_some() {
+                                // Finish owns the startup error and any eligible buffered audio.
+                                return Ok(channel.peak);
+                            }
                             self.failure = Some(if job.live { "WL-LIVE-07" } else { "WL-MIC-02" });
                             return Err(tr!("Ton oder Live-Verbindung unterbrochen.").into());
                         }
@@ -566,20 +595,14 @@ impl Session {
                     }
                 }
             }
-            if let Take::Dictation(job) = take
-                && job.live
-                && started.is_some()
-            {
-                if job.connect.as_ref().is_some_and(JoinHandle::is_finished) {
-                    self.failure = Some("WL-LIVE-07");
-                    job.connect
-                        .take()
-                        .expect("completed")
-                        .join()
-                        .map_err(|_| FAILED)??;
-                    self.failure = Some("WL-MIC-02");
+            if let Take::Dictation(job) = take {
+                if job.connect.as_ref().is_some_and(JoinHandle::is_finished)
+                    && !job.await_connection(self)?
+                {
+                    // Close the microphone now, even when the first packet hasn't arrived.
+                    return Ok(channels[0].peak);
                 }
-                if Instant::now() >= preview_time {
+                if job.live && started.is_some() && Instant::now() >= preview_time {
                     let partial = job.engine.call("partial", json!({"id":job.id}))?;
                     if let Some(text) = partial.as_str().filter(|s| !s.is_empty() && *s != preview)
                     {
@@ -624,6 +647,7 @@ fn worker(
 struct Job {
     engine: Arc<Engine>,
     id: String,
+    openai: bool,
     live: bool,
     profile: Option<(Option<crate::desktop::Target>, &'static str)>,
     connect: Option<JoinHandle<Result<Value>>>,
@@ -635,6 +659,7 @@ impl Job {
         engine: Arc<Engine>,
         mut request: Value,
         outside: bool,
+        #[cfg(windows)] initial: Option<crate::desktop::Focus>,
     ) -> Result<Self> {
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -647,7 +672,15 @@ impl Job {
         // Resolve the caller once on this worker. An unidentifiable external
         // app cannot opt into transient recovery on the user's behalf.
         let inspect = adaptive || (outside && request["allowRecovery"] == true);
-        let profile = inspect.then(crate::desktop::profile);
+        let profile = inspect.then(|| {
+            #[cfg(windows)]
+            if let Some(origin) = initial {
+                return origin.profile();
+            }
+            crate::desktop::profile()
+        });
+        #[cfg(windows)]
+        let adaptive = adaptive && initial.is_none();
         if outside
             && request["allowRecovery"] == true
             && profile.as_ref().is_none_or(|(target, _)| target.is_none())
@@ -658,6 +691,9 @@ impl Job {
         request["job"] = json!(id);
         request["profile"] = json!(profile.as_ref().map_or("standard", |(_, style)| *style));
         let live = request["live"] == true;
+        let openai = request["model"]
+            .as_str()
+            .is_some_and(whisperless_core::openai_speech);
         // Focus lookup can block. A revoked or already released shortcut must
         // not start a late job and evict the next dictation's recovery.
         session.check(false)?;
@@ -668,6 +704,7 @@ impl Job {
         Ok(Self {
             engine,
             id,
+            openai,
             live,
             profile: profile.filter(|_| adaptive),
             connect: None,
@@ -689,16 +726,24 @@ impl Job {
         }
     }
 
-    fn finish(&mut self, session: &mut Session) -> Result<Value> {
-        self.update_profile();
-        if let Some(connect) = self.connect.take() {
-            session.failure = Some("WL-LIVE-07");
-            while !connect.is_finished() {
-                session.check(false)?;
-                thread::sleep(TICK);
-            }
-            connect.join().map_err(|_| FAILED)??;
+    fn await_connection(&mut self, session: &mut Session) -> Result<bool> {
+        let Some(connect) = self.connect.take() else {
+            return Ok(true);
+        };
+        while !connect.is_finished() {
+            session.check(false)?;
+            thread::sleep(TICK);
         }
+        if connect.join().map_err(|_| FAILED)?.is_err() {
+            self.profile = None;
+            return Ok(false);
+        }
+        Ok(true)
+    }
+
+    fn finish(&mut self, session: &mut Session) -> Result<Value> {
+        self.await_connection(session)?;
+        self.update_profile();
         session.check(true)?;
         session.failure = Some("WL-APP-01");
         let pending = worker(&self.engine, "finish", json!({"id": self.id}))?;

@@ -289,7 +289,6 @@ extension AppModel {
     func checkInsertion(_ read: @escaping () -> Bool, completion: @escaping (String?) -> Void) {
         let start = ContinuousClock.now
         let limit = start + .milliseconds(650)
-        let input = isolated ? nil : EditorInput()
         let (responses, sender) = AsyncStream<Void>.makeStream()
         insertionCheck = Task { @MainActor [weak self] in
             guard !Task.isCancelled, self?.isLocked == false, self?.closing == false else { return }
@@ -303,9 +302,8 @@ extension AppModel {
                         if ContinuousClock.now >= instant { continue }
                         do { try await Task.sleep(until: instant, clock: .continuous) } catch { return }
                     }
-                    guard !Task.isCancelled, ContinuousClock.now < limit, input == nil || input == EditorInput() else {
-                        return
-                    }
+                    // The target checks input itself, scoped to the original application.
+                    guard !Task.isCancelled, ContinuousClock.now < limit else { return }
                     if read() {
                         if !Task.isCancelled, ContinuousClock.now < limit { sender.yield(()) }
                         return

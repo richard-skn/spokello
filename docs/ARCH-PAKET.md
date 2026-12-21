@@ -8,10 +8,10 @@ Mit `spokello` öffnest du die Desktop-App. Die Paketkennung und der Befehl `whi
 
 ## Mit Pacman oder im Benutzerkonto
 
-Lade das [Pacman-Paket für 0.1.0](https://github.com/richard-skn/spokello/releases/download/v0.1.0/spokello-0.1.0-1-x86_64.pkg.tar.zst) herunter. Mit dem folgenden Befehl kannst du die enthaltenen Dateien auflisten. Achte auf `usr/bin/whisperless-gtk` und `whisperless.service`.
+Lade das [Pacman-Paket für 0.1.1](https://github.com/richard-skn/spokello/releases/download/v0.1.1/spokello-0.1.1-1-x86_64.pkg.tar.zst) herunter. Mit dem folgenden Befehl kannst du die enthaltenen Dateien auflisten. Achte auf `usr/bin/whisperless-gtk` und `whisperless.service`.
 
 ```sh
-pacman -Qlp ./spokello-0.1.0-1-x86_64.pkg.tar.zst
+pacman -Qlp ./spokello-0.1.1-1-x86_64.pkg.tar.zst
 ```
 
 [Prüfsumme vergleichen und mit Pacman installieren](GITHUB-INSTALLATION.md#arch-linux-oder-omarchy). Das Paket ist unsigniert. Ein Prüfsummenvergleich erkennt eine abweichende Datei. Eine gemeinsam mit der Datei bezogene Prüfsumme allein belegt deren Herkunft nicht. Behalte die [Signaturregeln von Pacman](https://man.archlinux.org/man/pacman.8.en) bei.
@@ -114,7 +114,7 @@ Erwartet werden eine Kennung, `Active=yes`, `LockedHint=no` und bei [`hyprctl lo
 
 ## Lokal und ohne Schlüssel diktieren
 
-Das öffentliche Desktop-Paket für 0.1.0 enthält den Helfer `/usr/lib/whisperless/whisper-cli`. Für eigene Builds oder die separate Kommandozeile ohne integrierten Helfer eignet sich das [Arch-Paket whisper-cpp](https://archlinux.org/packages/extra/x86_64/whisper-cpp/files/). Als weitere Pfade prüft Spokello `/usr/bin/whisper-cli` und `/usr/local/bin/whisper-cli`. Die Modelle lädst du nach Bedarf.
+Das öffentliche Desktop-Paket für 0.1.1 enthält den Helfer `/usr/lib/whisperless/whisper-cli`. Für eigene Builds oder die separate Kommandozeile ohne integrierten Helfer eignet sich das [Arch-Paket whisper-cpp](https://archlinux.org/packages/extra/x86_64/whisper-cpp/files/). Als weitere Pfade prüft Spokello `/usr/bin/whisper-cli` und `/usr/local/bin/whisper-cli`. Die Modelle lädst du nach Bedarf.
 
 ```sh
 spokello models

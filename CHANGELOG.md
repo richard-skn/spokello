@@ -1,5 +1,13 @@
 # Release notes
 
+## [Spokello 0.1.1 · 21 December 2026](https://github.com/richard-skn/spokello/releases/tag/v0.1.1)
+
+Desktop update for Apple silicon, Windows x64 and Linux x86_64. Android stays on [0.1.0](docs/en/ANDROID.md).
+
+- **Windows scaling.** The window and recording indicator now account for fractional scaling when you move between displays.
+- **Dictation on Mac and Windows.** Start in a text field and switch apps. With the new setting enabled by default, Spokello can insert into the original field without bringing its window forward. If it cannot confirm the field or selection, review the draft before copying it. Windows also needs direct insertion enabled.
+- **OpenAI connection.** Desktop dictation checks the connection at the start of each recording. Spokello buffers the first audio while checking and reports a failed connection early. Local Whisper works offline as before.
+
 ## [Spokello 0.1.0 · 20 December 2026](https://github.com/richard-skn/spokello/releases/tag/v0.1.0)
 
 This is the first stable release of Spokello, previously called Whisperless. [Install this version manually](docs/en/UPDATES.md) to switch from the Alpha. Keep your data folders. On Mac, use the installer inside the disk image to replace the previous app.

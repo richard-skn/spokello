@@ -2,17 +2,21 @@
 
 # From speech to the intended text field
 
-In Spokello 0.1.0, History shows what happened during insertion. You can recover a dictation, review an error or share a selected text with another app.
+In Spokello 0.1.1, History shows what happened during insertion. You can recover a dictation, review an error or share a selected text with another app.
 
 ## Insert or copy
 
-Place the caret in the intended field before starting and release the shortcut there. After release the recording meter changes into a repeating wave. Reduced motion keeps it still. Neither state shows a timer. Wait until the text appears or the app shows a draft or error before editing. On Mac, the processing strip stays visible during delayed read-back if enabled. A detected change of recipient prevents automatic insertion. Spokello never presses Send. Where an editor responds slowly, the app checks the result again without sending a second write. Some apps reuse every observable editor identifier across conversations, which can hide a switch.
+Place the caret in the intended field before starting. On Mac and Windows, **General → Insert in the original text field** is on by default for external dictation. You can work in a different app during recording or processing. If the original field is unchanged and supports direct editing, Spokello writes there while your other app stays in front. An uncertain destination leaves a draft. Windows also requires **Insert directly**.
+
+With the option off, the Mac follows focus until release. Switching apps on Windows can then prevent automatic insertion. Linux keeps its existing targeting behavior.
+
+After release the recording meter changes into a repeating wave. Reduced motion keeps it still. Neither state shows a timer. Leave the destination text and selection unchanged until the text appears or the app shows a draft or error. On Mac, the processing strip stays visible during delayed read-back if enabled. A detected change of recipient prevents automatic insertion. Spokello never presses Send. Where an editor responds slowly, the app checks the result again without sending a second write. Some apps reuse every observable editor identifier across conversations, which can hide a switch.
 
 History shows whether insertion was confirmed. The Mac app can finish sending live audio while validating the previously tracked field on release. The last field check has an 850 ms deadline. A late response cannot start another write.
 
 - **Overview → Copy last dictation** looks up the latest successful, unarchived text at click time, ignoring newer failures and older favorites. Up to three rows below have their own copy buttons. Each retrieves the full text of its row, including recent edits. If that row was deleted or archived, the clipboard stays unchanged. A successful copy replaces the clipboard. The action is disabled when no text is available and hidden in private mode.
-- On **Mac**, a key or mouse press after release can stop automatic insertion. An unconfirmed result remains available as a draft in the menu bar. Check the field before inserting manually. To reopen the target chooser automatically, enable **General → Show insertion window**. During recording, the waveform menu offers **Stop recording** and **Cancel dictation**. Release a standalone Option or Fn key before clicking. Until that release is registered, a click can count as a chord and discard the recording.
-- On **Windows**, the recording strip follows the target monitor's work area. Text and caret position must match at the start and end in supported [Unicode Edit and RichEdit controls](WINDOWS.md). A supported UI Automation chat composer also needs to be empty and clearly identified. New input, a selection, a changed target or missing confirmation leaves a draft for manual review. The waveform in the notification area turns violet and shows the input level while recording.
+- On **Mac**, a key or mouse press after release while the target app is in front can stop automatic insertion. An unconfirmed result remains available as a draft in the menu bar. Check the field before inserting manually. To reopen the target chooser automatically, enable **General → Show insertion window**. During recording, the waveform menu offers **Stop recording** and **Cancel dictation**. Release a standalone Option or Fn key before clicking. Until that release is registered, a click can count as a chord and discard the recording.
+- On **Windows**, the recording strip follows the target monitor's work area. Text and caret position must match at the start and end in supported [Unicode Edit and RichEdit controls](WINDOWS.md). A supported UI Automation chat composer also needs to be empty and clearly identified. A selection, a changed target or missing confirmation leaves a draft for manual review. The waveform in the notification area turns violet and shows the input level while recording.
 - On **Windows and Linux**, **Overview** keeps up to five [drafts](DATEN.md#drafts-and-clipboard) for 90 seconds each. Browse them, copy a specific result or save it as a note.
 
 ## When a live dictation fails

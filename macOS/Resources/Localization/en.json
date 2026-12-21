@@ -787,6 +787,8 @@
   "Einrichtung wiederholen": "Run setup again",
   "Einrichtung öffnen": "Open setup",
   "Berechtigungen": "Permissions",
+  "Im ursprünglichen Textfeld einfügen": "Insert in the original text field",
+  "Du kannst die App wechseln. Hat sich das Feld geändert, bleibt dein Diktat als Entwurf erhalten.": "You can switch apps. If the field changes, your dictation stays available as a draft.",
   "Automatisch kopieren": "Copy automatically",
   "Diktate automatisch kopieren": "Copy dictations automatically",
   "Ersetzt nach einem Diktat den Inhalt der Zwischenablage. Im Privatmodus aus.": "Replaces the clipboard contents after dictation. Off in private mode.",

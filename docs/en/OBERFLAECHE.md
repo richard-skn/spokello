@@ -48,7 +48,7 @@ Under **Shortcuts**, choose **Hold** to hold and release, **Toggle** to press on
 
 Switching **Advanced** on or off preserves your bindings. Without a text model, the correction and prompt modes use local formatting. For single modifier keys, see [Mac shortcuts and permissions](MAC-SYSTEM.md).
 
-The recording strip follows the active app during speech. Release pins the recipient. When Spokello can confirm the target field, it inserts the text there. If the destination changes or writing is uncertain, open the draft from the menu bar. **General → Show insertion window** opens the destination picker when needed. [Mac integration](MAC-SYSTEM.md) explains how selection, focus and application-specific limits affect insertion.
+The recording strip shows the destination app. **General → Dictations → Insert in the original text field** is on by default. The first field remains the destination when you switch apps. When Spokello can confirm the target field, it inserts the text there. If the destination changes or writing is uncertain, open the draft from the menu bar. **General → Show insertion window** opens the destination picker when needed while the target app is in front. [Mac integration](MAC-SYSTEM.md) explains how selection, focus and application-specific limits affect insertion.
 
 **General → Copy automatically** replaces your clipboard after a regular dictation. It starts off. Setup dictation, repeat transcriptions, direct notes, results held for review, detected secrets and private mode are excluded. Other apps can read clipboard contents.
 
@@ -58,7 +58,7 @@ Enable **General → Run in the background** to keep Spokello running without a 
 
 Select your microphone and per-task routes in **Audio & Language**, and manage credentials and local models in **Providers**. Enable **Shortcuts → Quick note** for **Ctrl+Alt+4**. **General → Copy automatically** controls automatic clipboard copies of regular dictations.
 
-The GTK app checks session and field for shortcut dictation. Linux checks caret and text length without reading the draft. On Windows, Spokello captures focus on press and release, compares text in supported standard controls and verifies the result. A clearly identified, empty chat composer may also support UI Automation. If verification fails, review the draft in **Overview**. [Insertion and recovery](UEBERGABE.md)
+The GTK app checks session and field for shortcut dictation. Linux checks caret and text length without reading the draft. On Windows, **Insert in the original text field** keeps the initial destination across app switches. Spokello checks it again at release, compares text in supported standard controls and verifies the result. A clearly identified, empty chat composer may also support UI Automation. If verification fails, review the draft in **Overview**. [Insertion and recovery](UEBERGABE.md)
 
 On Hyprland, complete setup in the window first. Then use `whisperless-gtk --background` to start hidden. Choose one launch mechanism. The in-app setting requires a session that honors XDG autostart. See [Arch and Hyprland](ARCH-PAKET.md), [Linux](LINUX.md) and [Windows](WINDOWS.md).
 

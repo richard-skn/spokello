@@ -202,8 +202,8 @@ fn composer(id: &str, role: &str, properties: &str) -> bool {
     ) || (role.eq_ignore_ascii_case("textbox") && multiline)
 }
 
-// At key-down only the element's identity is needed. In particular, do not
-// read the value of a draft or inspect browser siblings while recording.
+// Identify the field before inspecting its properties. A pinned, verified
+// composer must already be empty at key-down. Never inspect browser siblings.
 fn focused_field(client: &IUIAutomation2, pid: u32) -> Option<(Instant, IUIAutomationElement)> {
     // SAFETY: typed UIA methods on a worker-local MTA. Inspect only the focused
     // control. Never traverse the browser tree or read names, URLs or messages.
@@ -224,13 +224,28 @@ fn focused_field(client: &IUIAutomation2, pid: u32) -> Option<(Instant, IUIAutom
     }
 }
 
-pub(super) fn identity(target: &Target) -> Option<(Instant, Vec<i32>)> {
+pub(super) struct Source<'a> {
+    client: &'a IUIAutomation2,
+    field: &'a IUIAutomationElement,
+}
+
+pub(super) fn with_source(
+    target: &Target,
+    serve: impl FnOnce(Instant, Vec<i32>, Source<'_>) -> Option<()>,
+) -> Option<()> {
     if !supported(target) {
         return None;
     }
     with_client(|client| {
         let (observed, field) = focused_field(client, target.pid)?;
-        Some((observed, runtime_id(&field)?))
+        serve(
+            observed,
+            runtime_id(&field)?,
+            Source {
+                client,
+                field: &field,
+            },
+        )
     })
 }
 
@@ -258,13 +273,13 @@ fn metadata(client: &IUIAutomation2) -> Option<IUIAutomationCacheRequest> {
     }
 }
 
-fn eligible(field: &IUIAutomationElement, pid: u32) -> Option<()> {
+fn eligible(field: &IUIAutomationElement, pid: u32, background: bool) -> Option<()> {
     // SAFETY: inspect only the explicitly requested snapshot. Failure to
     // obtain any required property is a reason to keep a manual draft.
     unsafe {
         (field.CachedProcessId().ok()? as u32 == pid
             && field.CachedControlType().ok()? == UIA_EditControlTypeId
-            && field.CachedHasKeyboardFocus().ok()?.as_bool()
+            && (background || field.CachedHasKeyboardFocus().ok()?.as_bool())
             && field.CachedIsEnabled().ok()?.as_bool()
             && !field.CachedIsOffscreen().ok()?.as_bool()
             && !field.CachedIsPassword().ok()?.as_bool()
@@ -277,18 +292,28 @@ fn eligible(field: &IUIAutomationElement, pid: u32) -> Option<()> {
     }
 }
 
-fn focused(
-    client: &IUIAutomation2,
+fn checked_field(
+    access: &super::Access<'_>,
     request: &IUIAutomationCacheRequest,
     pid: u32,
     expected: &[i32],
     written: Option<&IUIAutomationElement>,
 ) -> Option<(IUIAutomationElement, IUIAutomationValuePattern)> {
-    // SAFETY: query only this worker's previously identified focused field.
+    let source = access.source.as_ref()?;
+    let client = source.client;
+    let background = access.background()?;
+    // SAFETY: never request the new app's focused element in background mode.
+    // Runtime IDs can be reused. Refresh and compare the retained COM object.
     unsafe {
-        let field = client.GetFocusedElementBuildCache(request).ok()?;
-        eligible(&field, pid)?;
-        if runtime_id(&field)? != expected {
+        let field = if background {
+            source.field.BuildUpdatedCache(request).ok()?
+        } else {
+            client.GetFocusedElementBuildCache(request).ok()?
+        };
+        eligible(&field, pid, background)?;
+        if runtime_id(&field)? != expected
+            || !client.CompareElements(source.field, &field).ok()?.as_bool()
+        {
             return None;
         }
         // Do the post-write comparison before the final focus and protection
@@ -301,19 +326,21 @@ fn focused(
         let pattern: IUIAutomationValuePattern =
             field.GetCurrentPatternAs(UIA_ValuePatternId).ok()?;
         if pattern.CurrentIsReadOnly().ok()?.as_bool()
-            || !client
-                .CompareElements(&field, &client.GetFocusedElement().ok()?)
-                .ok()?
-                .as_bool()
+            || (!background
+                && !client
+                    .CompareElements(&field, &client.GetFocusedElement().ok()?)
+                    .ok()?
+                    .as_bool())
         {
             return None;
         }
-        eligible(&field.BuildUpdatedCache(request).ok()?, pid)?;
-        Some((field, pattern))
+        eligible(&field.BuildUpdatedCache(request).ok()?, pid, background)?;
+        (access.background()? == background).then_some((field, pattern))
     }
 }
 
 pub(super) fn capture(
+    access: &super::Access<'_>,
     target: &Target,
     expected: &[i32],
     permitted: impl Fn() -> bool,
@@ -321,44 +348,48 @@ pub(super) fn capture(
     if !supported(target) || !permitted() {
         return None;
     }
-    with_client(|client| {
-        let request = metadata(client)?;
-        let (_, pattern) = focused(client, &request, target.pid, expected, None)?;
-        // SAFETY: the verified focused field must already be empty at release.
-        unsafe {
-            if !permitted() {
-                return None;
-            }
-            (pattern.CurrentValue().ok()?.is_empty() && permitted()).then(|| expected.to_vec())
-        }
-    })
+    let request = metadata(access.source.as_ref()?.client)?;
+    let (_, pattern) = checked_field(access, &request, target.pid, expected, None)?;
+    // SAFETY: only read a verified, writable, unprotected composer.
+    unsafe {
+        (permitted() && pattern.CurrentValue().ok()?.is_empty() && permitted())
+            .then(|| expected.to_vec())
+    }
 }
 
 pub(super) fn insert(
+    access: &super::Access<'_>,
     text: &str,
     target: &Target,
     id: &[i32],
     current_target: impl Fn() -> bool,
     permitted: impl Fn() -> bool,
 ) -> Result<()> {
-    with_client(|client| {
+    (|| {
+        let client = access.source.as_ref()?.client;
+        let background = access.background()?;
         let value = BSTR::from(text);
         let request = metadata(client)?;
         // Either the window lookup or the provider can block. A cancellation
         // or session revocation during either check invalidates the result.
-        let active = || permitted() && current_target() && permitted();
+        let active = || {
+            permitted()
+                && current_target()
+                && access.background() == Some(background)
+                && permitted()
+        };
         let checked = |written: Option<&IUIAutomationElement>| {
             if !active() {
                 return None;
             }
-            let pair = focused(client, &request, target.pid, id, written)?;
+            let pair = checked_field(access, &request, target.pid, id, written)?;
             active().then_some(pair)
         };
         let (field, pattern) = checked(None)?;
         // SAFETY: validate the same focused, still-empty composer immediately
         // before the only write. Ambiguous results only permit read-back.
         unsafe {
-            let tick = super::last_input()?;
+            let tick = access.activity()?;
             if !permitted() || !pattern.CurrentValue().ok()?.is_empty() {
                 return None;
             }
@@ -367,7 +398,7 @@ pub(super) fn insert(
             let (current, writable) = checked(None)?;
             if !client.CompareElements(&field, &current).ok()?.as_bool()
                 || !permitted()
-                || super::last_input()? != tick
+                || access.activity()? != tick
                 || !writable.CurrentValue().ok()?.is_empty()
                 || !permitted()
                 || writable.CurrentIsReadOnly().ok()?.as_bool()
@@ -375,8 +406,12 @@ pub(super) fn insert(
             {
                 return None;
             }
-            eligible(&current.BuildUpdatedCache(&request).ok()?, target.pid)?;
-            if super::last_input()? != tick || !permitted() {
+            eligible(
+                &current.BuildUpdatedCache(&request).ok()?,
+                target.pid,
+                background,
+            )?;
+            if access.activity()? != tick || !permitted() {
                 return None;
             }
             if writable.SetValue(&value).is_err() {
@@ -388,21 +423,21 @@ pub(super) fn insert(
             let began = Instant::now();
             for at in [0, 35, 110, 300] {
                 if at != 0 {
-                    if !permitted() || super::last_input() != Some(tick) {
+                    if !permitted() || access.activity() != Some(tick) {
                         break;
                     }
                     let Some(wait) = Duration::from_millis(at).checked_sub(began.elapsed()) else {
                         continue;
                     };
                     std::thread::sleep(wait);
-                    if super::last_input() != Some(tick) {
+                    if access.activity() != Some(tick) {
                         break;
                     }
                 }
                 let Some((current, readable)) = checked(Some(&field)) else {
                     break;
                 };
-                let Some(before_read) = super::last_input() else {
+                let Some(before_read) = access.activity() else {
                     break;
                 };
                 if (at != 0 && before_read != tick) || !permitted() {
@@ -420,9 +455,9 @@ pub(super) fn insert(
                         .is_ok_and(|flag| !flag.as_bool())
                         && current
                             .BuildUpdatedCache(&request)
-                            .is_ok_and(|field| eligible(&field, target.pid).is_some())
+                            .is_ok_and(|field| eligible(&field, target.pid, background).is_some())
                         && active()
-                        && super::last_input() == Some(before_read)
+                        && access.activity() == Some(before_read)
                         && permitted()
                     {
                         return Some(Ok(()));
@@ -435,7 +470,7 @@ pub(super) fn insert(
             }
         }
         Some(Err(UNCERTAIN.into()))
-    })
+    })()
     .unwrap_or_else(|| Err(MANUAL.into()))
 }
 

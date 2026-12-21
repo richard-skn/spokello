@@ -176,7 +176,14 @@ impl Recording {
                     checked_model = true;
                 }
                 check_privacy(engine)?;
-                let mut job = Job::begin(session, engine.clone(), self.request.clone(), false)?;
+                let mut job = Job::begin(
+                    session,
+                    engine.clone(),
+                    self.request.clone(),
+                    false,
+                    #[cfg(windows)]
+                    None,
+                )?;
                 if engine.feed(&job.id, part) != 0 {
                     return Err(tr!("Ein Tonabschnitt war unvollständig.").into());
                 }

@@ -84,6 +84,10 @@ struct Request {
 }
 
 impl Request {
+    fn checks_openai(&self) -> bool {
+        !self.retry && !self.meeting && crate::openai_speech(&self.model)
+    }
+
     fn parse(input: Value) -> Result<(Self, Option<&'static str>), String> {
         let mut q: Self = from_value(input).map_err(|_| INVALID)?;
         if q.id.is_empty()
@@ -167,6 +171,7 @@ struct Recording {
     prepared: Option<mpsc::Receiver<speech::PreparedLocal>>,
     keeps_failed_audio: bool,
     connect_requested: bool,
+    http: Option<Session>,
     stream: Option<Live>,
     live_failure: Option<String>,
     fault: Option<String>,
@@ -574,6 +579,7 @@ impl Engine {
             prepared: None,
             keeps_failed_audio,
             connect_requested: false,
+            http: None,
             stream: None,
             live_failure: None,
             fault: None,
@@ -582,38 +588,51 @@ impl Engine {
     }
 
     fn connect(&self, id: &str) -> Reply {
-        let (mut config, cancel) = {
+        let (mut config, live, cancel) = {
             let mut s = lock(&self.slot)?;
             let cancel = s.check(id)?.clone();
             let rec = s.audio.as_mut().ok_or(STOPPED)?;
-            if !rec.request.live || rec.connect_requested {
+            if !rec.request.checks_openai() || rec.connect_requested {
                 return Err(INVALID.into());
             }
             if let Some(reason) = &rec.fault {
                 return Err(reason.clone());
             }
-            // Reserve the only stream before releasing the lock for the keychain.
-            // A second caller must never replay this recording's buffered prefix.
+            // Reserve one check per recording before leaving the lock for the keychain.
             rec.connect_requested = true;
-            (rec.config.clone(), cancel)
+            (rec.config.clone(), rec.request.live, cancel)
         };
-        let stream = with_dictation_key("gpt-live-transcribe", |key| {
-            lock(&self.slot)?.dispatch(&cancel, &mut config)?;
-            Live::start_with_cancel(key, &config, &cancel)
-        });
+        // Keep DNS, authentication and the session acknowledgement off the audio lock.
+        let session = cancel.session();
+        let connection = if live {
+            with_dictation_key("gpt-live-transcribe", |key| {
+                lock(&self.slot)?.dispatch(&cancel, &mut config)?;
+                Live::start_with_cancel(key, &config, &cancel)
+            })
+            .and_then(Live::wait_ready)
+            .map(Some)
+        } else {
+            with_dictation_key(&config.model, |key| {
+                session.check_dictation(key, &config.model)
+            })
+            .map(|()| None)
+        };
         let mut s = lock(&self.slot)?;
         s.current(&cancel)?;
         let rec = s.audio.as_mut().ok_or(STOPPED)?;
-        let stream = match stream {
+        if let Some(reason) = &rec.fault {
+            return Err(reason.clone());
+        }
+        rec.stream = match connection {
             Ok(stream) => stream,
             Err(error) => {
                 // An in-flight key prompt can time out mid-utterance. If local
                 // recovery is allowed, keep accepting the remaining speech until
                 // release, just like a dropped socket. Never initiate a late send.
-                if error == speech::KEY_WAIT
+                if live
+                    && error == speech::KEY_WAIT
                     && (rec.request.allow_recovery || rec.keeps_failed_audio)
                     && !rec.pcm.is_empty()
-                    && rec.fault.is_none()
                 {
                     rec.live_failure = Some(error);
                     return Ok(json!(false));
@@ -621,15 +640,19 @@ impl Engine {
                 rec.fault = Some(error.clone());
                 if !rec.request.private_mode {
                     let _ = self.issues.set_for(
-                        speech::failure_code(&error).unwrap_or("WL-LIVE-07"),
+                        speech::failure_code(&error).unwrap_or(if live {
+                            "WL-LIVE-07"
+                        } else {
+                            "WL-STT-02"
+                        }),
                         Some(id),
                     );
                 }
                 return Err(error);
             }
         };
-        rec.stream = Some(stream);
-        if !rec.pcm.is_empty() {
+        rec.http = Some(session);
+        if live && !rec.pcm.is_empty() {
             rec.forward_live(0);
         }
         Ok(json!(true))
@@ -644,12 +667,7 @@ impl Engine {
         self.process(&mut rec, &cancel)
     }
 
-    fn recognize(
-        &self,
-        rec: &mut Recording,
-        cancel: &Cancellation,
-        session: &Session<'_>,
-    ) -> Result<String, String> {
+    fn recognize(&self, rec: &mut Recording, cancel: &Cancellation) -> Result<String, String> {
         let q = &rec.request;
         if let Some(reason) = rec.fault.take().or_else(|| rec.live_failure.take()) {
             Err(reason)
@@ -674,10 +692,17 @@ impl Engine {
                 .take()
                 .ok_or_else(|| "Die Live-Verbindung war nicht bereit.".to_string())
                 .and_then(Live::finish)
+        } else if q.checks_openai() && rec.http.is_none() {
+            // An early release must never bypass the model check.
+            Err(speech::NETWORK.into())
         } else {
             with_dictation_key(&q.model, |key| {
                 lock(&self.slot)?.dispatch(cancel, &mut rec.config)?;
-                session.transcribe(key, &rec.config, &rec.pcm)
+                rec.http.get_or_insert_with(|| cancel.session()).transcribe(
+                    key,
+                    &rec.config,
+                    &rec.pcm,
+                )
             })
         }
     }
@@ -763,8 +788,7 @@ impl Engine {
             return Err(failure.unwrap_or(sound));
         }
         lock(&self.slot)?.current(cancel)?;
-        let session = cancel.session();
-        let raw = match self.recognize(rec, cancel, &session) {
+        let raw = match self.recognize(rec, cancel) {
             Ok(text) => text,
             Err(reason) => {
                 let mut slot = settle()?;
@@ -815,7 +839,8 @@ impl Engine {
                         rec.aliases.clear();
                     }
                 }
-                session
+                rec.http
+                    .get_or_insert_with(|| cancel.session())
                     .rewrite(key, &rec.config, profile.unwrap_or(&q.mode), &raw)
                     .map(Some)
             }) {
@@ -995,13 +1020,9 @@ impl Engine {
                 let exe = std::env::current_exe().map_err(|_| INVALID)?;
                 let folder = exe.parent().ok_or(INVALID)?;
                 #[cfg(target_os = "macos")]
-                let helper = folder
-                    .parent()
-                    .ok_or(INVALID)?
-                    .join("Helpers/spokello-mcp");
+                let helper = folder.parent().ok_or(INVALID)?.join("Helpers/spokello-mcp");
                 #[cfg(not(target_os = "macos"))]
-                let helper =
-                    folder.join(format!("spokello-mcp{}", std::env::consts::EXE_SUFFIX));
+                let helper = folder.join(format!("spokello-mcp{}", std::env::consts::EXE_SUFFIX));
                 if !helper.symlink_metadata().is_ok_and(|meta| meta.is_file()) {
                     return Err("Der lokale MCP-Server fehlt neben der App.".into());
                 }

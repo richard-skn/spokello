@@ -787,6 +787,8 @@
   "Einrichtung wiederholen": "重新设置",
   "Einrichtung öffnen": "打开设置向导",
   "Berechtigungen": "权限",
+  "Im ursprünglichen Textfeld einfügen": "插入到原来的文本框",
+  "Du kannst die App wechseln. Hat sich das Feld geändert, bleibt dein Diktat als Entwurf erhalten.": "你可以切换应用。如果原来的文本框发生变化，听写内容会保留为草稿。",
   "Automatisch kopieren": "自动拷贝",
   "Diktate automatisch kopieren": "自动拷贝听写",
   "Ersetzt nach einem Diktat den Inhalt der Zwischenablage. Im Privatmodus aus.": "听写后替换剪贴板内容。隐私模式下关闭。",

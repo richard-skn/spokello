@@ -318,9 +318,7 @@ fn run(action: Action) -> Result<()> {
         return Ok(());
     }
     if !cfg!(target_os = "linux") {
-        return Err(
-            "Dieser Client ist für Linux. Auf dem Mac bitte Spokello.app öffnen.".into(),
-        );
+        return Err("Dieser Client ist für Linux. Auf dem Mac bitte Spokello.app öffnen.".into());
     }
     match action {
         Action::Models => {

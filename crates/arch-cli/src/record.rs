@@ -185,14 +185,14 @@ fn capture(
     engine: &Arc<impl Backend>,
     job: &str,
     recorder: std::process::Command,
-    live_mode: bool,
+    check_openai: bool,
     session: &mut Session,
 ) -> Result<Option<Value>> {
     if session.event(false)? != Event::Continue {
         return Ok(None);
     }
     let mut child = system::recorder(recorder)?;
-    let mut live = None;
+    let mut connection = check_openai.then(|| worker(engine, "connect", json!({"id":job})));
     let start = Instant::now();
     let mut last = start;
     let mut stopping: Option<Instant> = None;
@@ -229,8 +229,12 @@ fn capture(
         {
             return Err(MIC.into());
         }
-        if live.as_ref().is_some_and(JoinHandle::is_finished) {
-            live.take().expect("finished").join().map_err(|_| MIC)??;
+        if connection.as_ref().is_some_and(JoinHandle::is_finished) {
+            connection
+                .take()
+                .expect("finished")
+                .join()
+                .map_err(|_| MIC)??;
         }
         let pipe = child.0.stdout.as_mut().expect("piped");
         let n = match pipe.read(&mut pcm[carry..]) {
@@ -268,9 +272,6 @@ fn capture(
             } else if io::stderr().is_terminal() {
                 terminal::status("Aufnahme läuft.");
             }
-            if live_mode {
-                live = Some(worker(engine, "connect", json!({"id":job})));
-            }
             thread::spawn(|| system::notify("Aufnahme läuft."));
         }
         let even = n & !1;
@@ -295,7 +296,15 @@ fn capture(
                     carry = 0;
                     continue;
                 }
-                _ => return Err("Ton oder Live-Verbindung unterbrochen.".into()),
+                _ => {
+                    drop(child);
+                    if let Some(task) = connection
+                        && wait(task, session, false)?.is_none()
+                    {
+                        return Ok(None);
+                    }
+                    return Err("Ton oder Live-Verbindung unterbrochen.".into());
+                }
             }
         }
         carry = n - even;
@@ -313,7 +322,7 @@ fn capture(
     if !has_signal {
         return Err("Kein Signal. Prüfe die Stummschaltung oder die Eingabequelle.".into());
     }
-    if let Some(task) = live
+    if let Some(task) = connection
         && wait(task, session, false)?.is_none()
     {
         return Ok(None);
@@ -422,14 +431,20 @@ pub fn dictate(
             "languages":request.languages, "privateMode":request.private
         }),
     )?;
-    let result =
-        capture(&engine, &job, recorder, request.live(), &mut session).and_then(|result| {
-            if result.is_some() && session.event(true)? == Event::Cancel {
-                Ok(None)
-            } else {
-                Ok(result)
-            }
-        });
+    let result = capture(
+        &engine,
+        &job,
+        recorder,
+        whisperless_core::openai_speech(request.model),
+        &mut session,
+    )
+    .and_then(|result| {
+        if result.is_some() && session.event(true)? == Event::Cancel {
+            Ok(None)
+        } else {
+            Ok(result)
+        }
+    });
     // From now on the note or clipboard operation is committed. Late clients
     // must never receive an acknowledgement for an impossible cancellation.
     let interactive = session.tty.is_some();

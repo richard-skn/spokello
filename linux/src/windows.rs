@@ -8,6 +8,8 @@ mod composer;
 mod hotkeys;
 #[path = "windows/hud.rs"]
 pub(crate) mod hud;
+#[path = "windows/scale.rs"]
+pub(crate) mod scale;
 #[path = "desktop/shared.rs"]
 mod shared;
 
@@ -21,7 +23,7 @@ pub fn validate(shortcuts: &[Shortcut]) -> crate::Result<()> {
 }
 
 use crate::{Result, audio};
-use std::{path::Path, time::Instant};
+use std::{path::Path, sync::mpsc, time::Instant};
 use windows_sys::Win32::{
     Foundation::{CloseHandle, HWND},
     System::Threading::{
@@ -37,77 +39,23 @@ use zeroize::Zeroizing;
 
 const MANUAL: &str = "Kein eindeutiges Windows-Textfeld. Du kannst das Diktat kopieren.";
 
-// GDK measures the work area in logical pixels, excluding the taskbar.
-fn monitor_area(monitor: &gtk::gdk::Monitor) -> gtk::gdk::Rectangle {
-    use gtk::{gdk::ffi, glib::translate::ToGlibPtrMut, prelude::*};
-    unsafe extern "C" {
-        fn gdk_win32_monitor_get_workarea(
-            monitor: *mut ffi::GdkMonitor,
-            area: *mut ffi::GdkRectangle,
-        );
-    }
-    let mut area = monitor.geometry();
-    // SAFETY: GDK Win32 owns the live monitor. The rectangle is local writable storage.
-    unsafe {
-        gdk_win32_monitor_get_workarea(monitor.as_ptr(), area.to_glib_none_mut().0);
-    }
-    area
-}
-
-pub(crate) fn fit_start_window(window: &gtk::ApplicationWindow) {
-    use gtk::prelude::*;
-    let Some(surface) = window.surface() else {
-        return;
-    };
-    // A move to 200% scaling can leave fewer than 520 logical pixels.
-    // Relax only the minimum. Preserve the user's current size and position.
-    let weak = window.downgrade();
-    let fit = move |monitor: &gtk::gdk::Monitor| {
-        let Some(window) = weak.upgrade() else { return };
-        let area = monitor_area(monitor);
-        let (w, h) = window.size_request();
-        if area.width() > 0 && area.height() > 0 && (area.width() < w || area.height() < h) {
-            window.set_size_request(w.min(area.width()), h.min(area.height()));
-        }
-    };
-    let enter = fit.clone();
-    surface.connect_enter_monitor(move |_, monitor| enter(monitor));
-    surface.connect_scale_factor_notify(move |surface| {
-        if let Some(monitor) = surface.display().monitor_at_surface(surface) {
-            fit(&monitor);
-        }
-    });
-
-    let Some(monitor) = surface.display().monitor_at_surface(&surface) else {
-        return;
-    };
-    let area = monitor_area(&monitor);
-    if area.width() <= 0 || area.height() <= 0 {
-        return;
-    }
-    let (w, h) = window.default_size();
-    let (min_w, min_h) = window.size_request();
-    // Allow 24 logical pixels on each edge for the resize frame and shadow.
-    let (available_w, available_h) = (area.width() - 48, area.height() - 48);
-    if available_w < min_w || available_h < min_h {
-        // A maximized GTK window still honors its minimum. At 200% scaling
-        // the taskbar can leave fewer than 520 logical pixels of height.
-        window.set_size_request(min_w.min(area.width()), min_h.min(area.height()));
-        window.maximize();
-    } else if w > available_w || h > available_h {
-        window.set_default_size(w.min(available_w), h.min(available_h));
-    }
-}
-
 pub const fn hyprland() -> bool {
     false
 }
 
 fn foreground() -> Option<(Target, HWND, u32)> {
+    // SAFETY: compare borrowed handles, never take ownership of a foreign window.
+    unsafe {
+        let window = GetForegroundWindow();
+        let found = window_target(window)?;
+        (window == GetForegroundWindow()).then_some(found)
+    }
+}
+
+fn window_target(window: HWND) -> Option<(Target, HWND, u32)> {
     // SAFETY: the window handles remain owned by Windows. The process handle grants
     // only the right to query its file name. The output count is in UTF-16 units.
     unsafe {
-        let window = GetForegroundWindow();
         if window.is_null() {
             return None;
         }
@@ -124,7 +72,7 @@ fn foreground() -> Option<(Target, HWND, u32)> {
         let mut n = path.len() as u32;
         let ok = QueryFullProcessImageNameW(process, 0, path.as_mut_ptr(), &mut n);
         CloseHandle(process);
-        if ok == 0 || window != GetForegroundWindow() {
+        if ok == 0 {
             return None;
         }
         let path = String::from_utf16(path.get(..n as usize)?).ok()?;
@@ -269,7 +217,7 @@ fn caret(hwnd: HWND) -> Option<usize> {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub struct Editor {
+struct Snapshot {
     pub(crate) target: Target,
     // Numeric identity only. Use the handle returned by a fresh lookup to write.
     control: usize,
@@ -307,7 +255,7 @@ impl Focus {
             (hwnd, GetWindowThreadProcessId(hwnd, &mut pid))
         };
         let control = if thread != 0 && pid > 1 && pid != std::process::id() {
-            focused_control(window, thread, pid).unwrap_or_default()
+            focused_control(window, thread, pid, None).unwrap_or_default()
         } else {
             std::ptr::null_mut()
         };
@@ -317,6 +265,14 @@ impl Focus {
             pid,
             thread,
         }
+    }
+
+    pub(crate) fn profile(self) -> (Option<Target>, &'static str) {
+        let target = window_target(self.hwnd())
+            .filter(|(target, _, thread)| target.pid == self.pid && *thread == self.thread)
+            .map(|(target, _, _)| target);
+        let style = target.as_ref().map_or("standard", Target::profile);
+        (target, style)
     }
 
     pub(crate) fn hwnd(self) -> HWND {
@@ -331,7 +287,102 @@ impl Focus {
     }
 }
 
-type EditorProbe = std::thread::JoinHandle<Option<(Instant, Editor)>>;
+// A window/control pair is useful only together with its original GUI thread,
+// process, current ownership and unchanged document. Never persist a caption.
+#[derive(Clone, Copy)]
+struct Pin {
+    start: Focus,
+    caption: Option<u64>,
+}
+
+fn caption(window: HWND, after_edit: bool) -> Option<u64> {
+    let mut buffer = Zeroizing::new([0u16; 1024]);
+    // SAFETY: read the top-level caption only, into a bounded local buffer.
+    let len = unsafe { GetWindowTextW(window, buffer.as_mut_ptr(), buffer.len() as i32) } as usize;
+    if len == 0 || len >= buffer.len() - 1 {
+        return None;
+    }
+    let title = &buffer[..len];
+    // After a native edit, Notepad can prefix the unchanged caption with '*'.
+    let name = if after_edit {
+        title.strip_prefix(&[u16::from(b'*')]).unwrap_or(title)
+    } else {
+        title
+    };
+    Some(fingerprint(name))
+}
+
+impl Pin {
+    fn background(self) -> Option<bool> {
+        // A different field/window of the same app is not a background app.
+        // SAFETY: only the foreground window's owner ID is queried.
+        unsafe {
+            let front = GetForegroundWindow();
+            if front == self.start.hwnd() {
+                return Some(false);
+            }
+            let mut pid = 0;
+            (self.caption.is_some()
+                && GetWindowThreadProcessId(front, &mut pid) != 0
+                && pid > 1
+                && pid != self.start.pid)
+                .then_some(true)
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Activity {
+    Foreground(u32),
+    Background,
+}
+
+struct Access<'a> {
+    pin: Option<Pin>,
+    source: Option<composer::Source<'a>>,
+}
+
+impl Access<'_> {
+    fn background(&self) -> Option<bool> {
+        self.pin.map_or(Some(false), Pin::background)
+    }
+
+    fn activity(&self) -> Option<Activity> {
+        if self.background()? {
+            Some(Activity::Background)
+        } else {
+            last_input().map(Activity::Foreground)
+        }
+    }
+}
+
+// Release validation and the single write run on the original worker. This
+// keeps the actual UI Automation object in its COM apartment for the entire
+// dictation. Dropping the last sender (cancel, timeout, draft) ends the worker.
+type Operation = Box<dyn FnOnce(&Snapshot, &Access<'_>) + Send>;
+type EditorProbe = mpsc::Receiver<(Instant, Editor)>;
+
+#[derive(Debug)]
+pub struct Editor {
+    pub(crate) target: Target,
+    pub(crate) keep_initial: bool,
+    worker: mpsc::Sender<Operation>,
+}
+
+impl Editor {
+    fn run<T: Send + 'static>(
+        &self,
+        request: impl FnOnce(&Snapshot, &Access<'_>) -> T + Send + 'static,
+    ) -> Option<T> {
+        let (reply, result) = mpsc::channel();
+        self.worker
+            .send(Box::new(move |snapshot, access| {
+                let _ = reply.send(request(snapshot, access));
+            }))
+            .ok()?;
+        result.recv().ok()
+    }
+}
 
 fn native(class: &str) -> bool {
     matches!(
@@ -342,74 +393,109 @@ fn native(class: &str) -> bool {
 
 pub(crate) fn editor_at_start(
     start: Focus,
+    keep_initial: bool,
     permitted: impl Fn() -> bool + Send + 'static,
 ) -> Option<EditorProbe> {
     if !start.matches(Focus::capture()) {
         return None;
     }
+    let (ready, probe) = mpsc::channel();
     std::thread::Builder::new()
-        .name("editor-identity".into())
+        .name("dictation-editor".into())
         .spawn(move || {
             let current = || permitted() && start.matches(Focus::capture());
             if !current() {
                 return None;
             }
-            let (target, control, class) = focus()?;
+            let (target, control, class) = focus(None, false)?;
             if control as usize != start.control || target.pid != start.pid {
                 return None;
             }
-            // The audio thread may observe Stop after a subsequent click in
-            // the same HWND. Bind to the original field before speech starts.
-            let probe = if native(&class) {
-                let field = editor(false, None, current)?.0;
-                (Instant::now(), field)
+            let pin = keep_initial.then(|| Pin {
+                start,
+                caption: caption(start.hwnd(), false),
+            });
+            let serve = |observed, snapshot: Snapshot, access: Access<'_>| {
+                if !current() || focus(access.pin, false)?.1 != control {
+                    return None;
+                }
+                let (worker, requests) = mpsc::channel();
+                let editor = Editor {
+                    target: snapshot.target.clone(),
+                    keep_initial,
+                    worker,
+                };
+                ready.send((observed, editor)).ok()?;
+                for request in requests {
+                    request(&snapshot, &access);
+                }
+                Some(())
+            };
+            if native(&class) {
+                let access = Access { pin, source: None };
+                let (field, _) = editor(&access, false, None, current)?;
+                serve(Instant::now(), field, access)
             } else {
-                let (observed, id) = composer::identity(&target)?;
-                (
-                    observed,
-                    Editor {
-                        target,
+                composer::with_source(&target, |observed, id, source| {
+                    let access = Access {
+                        pin,
+                        source: Some(source),
+                    };
+                    if keep_initial {
+                        // SetValue replaces everything. A cleared or submitted
+                        // pre-existing draft must not become eligible on release.
+                        composer::capture(&access, &target, &id, current)?;
+                    }
+                    let snapshot = Snapshot {
+                        target: target.clone(),
                         control: start.control,
                         field: Field::Composer(id),
-                    },
-                )
-            };
-            current().then_some(probe)
+                    };
+                    serve(observed, snapshot, access)
+                })
+            }
         })
-        .ok()
+        .ok()?;
+    Some(probe)
 }
 
 pub(crate) fn editor_at_stop(
     release: KeyEdge,
     probe: Option<EditorProbe>,
     first_sample: Instant,
-    permitted: impl Fn() -> bool,
+    permitted: impl Fn() -> bool + Send + 'static,
 ) -> Option<Editor> {
-    let expected = release.focus;
-    if !expected.matches(Focus::capture()) {
+    let (observed, recipient) = probe?.try_recv().ok()?;
+    if observed > first_sample || observed > release.at || !permitted() {
         return None;
     }
-    let probe = probe.filter(|probe| probe.is_finished())?;
-    let (observed, initial) = probe.join().ok()??;
-    if observed > first_sample || observed > release.at {
-        return None;
-    }
-    let id = match &initial.field {
-        Field::Native { .. } => None,
-        Field::Composer(id) => Some(id.as_slice()),
-    };
-    let field = editor(false, id, || {
-        permitted() && expected.matches(Focus::capture())
-    })?
-    .0;
-    (field == initial
-        && field.control == expected.control
-        && field.target.pid == expected.pid
-        && expected.matches(Focus::capture()))
-    .then_some(field)
+    let valid = recipient.run(move |initial, access| {
+        let expected = release.focus;
+        let current =
+            || permitted() && (access.pin.is_some() || expected.matches(Focus::capture()));
+        if !current() {
+            return false;
+        }
+        let id = match &initial.field {
+            Field::Native { .. } => None,
+            Field::Composer(id) => Some(id.as_slice()),
+        };
+        editor(access, false, id, current).is_some_and(|(field, _)| {
+            field == *initial
+                && current()
+                && (access.pin.is_some()
+                    || (field.control == expected.control && field.target.pid == expected.pid))
+        })
+    })?;
+    valid.then_some(recipient)
 }
 
-fn focused_control(window: HWND, thread: u32, owner: u32) -> Option<HWND> {
+fn focused_control(
+    window: HWND,
+    thread: u32,
+    owner: u32,
+    background: Option<Focus>,
+) -> Option<HWND> {
     let mut info = GUITHREADINFO {
         cbSize: size_of::<GUITHREADINFO>() as u32,
         ..Default::default()
@@ -418,18 +504,21 @@ fn focused_control(window: HWND, thread: u32, owner: u32) -> Option<HWND> {
     // memory or control contents are inspected. Focus is rechecked before writing.
     unsafe {
         if GetGUIThreadInfo(thread, &mut info) == 0
-            || info.hwndActive != window
-            || info.hwndFocus.is_null()
+            || (info.hwndActive != window && !(background.is_some() && info.hwndActive.is_null()))
             || info.flags & !GUI_CARETBLINKING != 0
         {
             return None;
         }
-        let control = info.hwndFocus;
+        let control = if info.hwndFocus.is_null() {
+            background?.control as HWND
+        } else {
+            info.hwndFocus
+        };
         let mut pid = 0;
         if GetWindowThreadProcessId(control, &mut pid) != thread
             || pid != owner
             || GetAncestor(control, GA_ROOT) != window
-            || GetForegroundWindow() != window
+            || (background.is_none() && GetForegroundWindow() != window)
         {
             return None;
         }
@@ -437,12 +526,38 @@ fn focused_control(window: HWND, thread: u32, owner: u32) -> Option<HWND> {
     }
 }
 
-fn focus() -> Option<(Target, HWND, String)> {
-    let (target, window, thread) = foreground()?;
+fn focus(pin: Option<Pin>, after_edit: bool) -> Option<(Target, HWND, String)> {
+    let (target, window, thread, background) = if let Some(pin) = pin {
+        let start = pin.start;
+        let (target, window, thread) = window_target(start.hwnd())?;
+        let background = pin.background()?;
+        // SAFETY: the handles are borrowed. Reject hidden, disabled or minimized owners.
+        if target.pid != start.pid
+            || thread != start.thread
+            || unsafe {
+                IsWindowVisible(window) == 0
+                    || IsWindowEnabled(window) == 0
+                    || IsIconic(window) != 0
+            }
+            || (pin.caption != caption(window, false)
+                && (!after_edit || pin.caption != caption(window, true)))
+        {
+            return None;
+        }
+        (target, window, thread, background.then_some(start))
+    } else {
+        let (target, window, thread) = foreground()?;
+        (target, window, thread, None)
+    };
     if target.profile() == "terminal" {
         return None;
     }
-    let control = focused_control(window, thread, target.pid)?;
+    let control = focused_control(window, thread, target.pid, background)?;
+    if pin.is_some_and(|p| {
+        p.start.control != control as usize || p.background() != Some(background.is_some())
+    }) {
+        return None;
+    }
     // SAFETY: inspect only the current control and use a bounded class buffer.
     unsafe {
         if IsWindowUnicode(control) == 0
@@ -470,11 +585,12 @@ fn editable(control: HWND, multiline: bool) -> bool {
 }
 
 fn editor(
+    access: &Access<'_>,
     multiline: bool,
     composer_id: Option<&[i32]>,
     permitted: impl Fn() -> bool,
-) -> Option<(Editor, HWND)> {
-    let (target, control, class) = focus()?;
+) -> Option<(Snapshot, HWND)> {
+    let (target, control, class) = focus(access.pin, false)?;
     let field = if native(&class) {
         if composer_id.is_some() || !editable(control, multiline) {
             return None;
@@ -499,14 +615,14 @@ fn editor(
             stamp: fingerprint(&original),
         }
     } else {
-        Field::Composer(composer::capture(&target, composer_id?, permitted)?)
+        Field::Composer(composer::capture(access, &target, composer_id?, permitted)?)
     };
-    let (now, handle, kind) = focus()?;
+    let (now, handle, kind) = focus(access.pin, false)?;
     if now != target || control != handle || class != kind {
         return None;
     }
     Some((
-        Editor {
+        Snapshot {
             target,
             control: control as usize,
             field,
@@ -616,7 +732,21 @@ fn last_input() -> Option<u32> {
 pub fn insert(
     text: &str,
     session: &str,
-    expected: &Editor,
+    recipient: &Editor,
+    permitted: impl Fn() -> bool + Send + 'static,
+) -> Result<()> {
+    let text = Zeroizing::new(text.to_owned());
+    let session = session.to_owned();
+    recipient
+        .run(move |snapshot, access| write(access, &text, &session, snapshot, permitted))
+        .unwrap_or_else(|| Err(UNCERTAIN.into()))
+}
+
+fn write(
+    access: &Access<'_>,
+    text: &str,
+    session: &str,
+    expected: &Snapshot,
     permitted: impl Fn() -> bool,
 ) -> Result<()> {
     let revision = audio::session_revision();
@@ -631,7 +761,7 @@ pub fn insert(
     }
     if let Field::Composer(id) = &expected.field {
         let same_focus = || {
-            focus().is_some_and(|(target, hwnd, _)| {
+            focus(access.pin, false).is_some_and(|(target, hwnd, _)| {
                 target == expected.target && expected.control == hwnd as usize
             })
         };
@@ -639,6 +769,7 @@ pub fn insert(
             return Err(MANUAL.into());
         }
         return composer::insert(
+            access,
             text,
             &expected.target,
             id,
@@ -646,22 +777,22 @@ pub fn insert(
             permitted,
         );
     }
-    let focused = || {
-        focus().is_some_and(|(target, control, class)| {
+    let focused = |after_edit| {
+        focus(access.pin, after_edit).is_some_and(|(target, control, class)| {
             target == expected.target && control as usize == expected.control && native(&class)
         })
     };
-    if !focused() {
+    if !focused(false) {
         return Err(MANUAL.into());
     }
     let multiline = text.contains(['\r', '\n']);
     let granted = || {
         permitted()
             && audio::session_id().as_deref().ok() == Some(session)
-            && focused()
+            && focused(false)
             && permitted()
     };
-    let (active, control) = editor(multiline, None, granted).ok_or(MANUAL)?;
+    let (active, control) = editor(access, multiline, None, granted).ok_or(MANUAL)?;
     if &active != expected {
         return Err(MANUAL.into());
     }
@@ -681,13 +812,13 @@ pub fn insert(
         .checked_add(units)
         .filter(|&n| n <= 65_535)
         .ok_or(MANUAL)?;
-    let last = last_input().ok_or(MANUAL)?;
-    if editor(multiline, None, granted).is_none_or(|(field, _)| field != active)
+    let last = access.activity().ok_or(MANUAL)?;
+    if editor(access, multiline, None, granted).is_none_or(|(field, _)| field != active)
         || !granted()
         || !editable(control, multiline)
         || caret(control) != Some(position)
-        || !focused()
-        || last_input() != Some(last)
+        || !focused(false)
+        || access.activity() != Some(last)
         || !permitted()
     {
         return Err(MANUAL.into());
@@ -697,7 +828,14 @@ pub fn insert(
     }
     // Only multiline RichEdit can expand the submitted line breaks. In all
     // other cases snapshot's extra code unit also detects unexpected growth.
-    let readable = || granted() && editable(control, multiline) && focused() && permitted();
+    let readable = || {
+        permitted()
+            && audio::session_id().as_deref().ok() == Some(session)
+            && focused(true)
+            && editable(control, multiline)
+            && focused(true)
+            && permitted()
+    };
     if (crlf_offset.is_some() || (rich && multiline)) && !readable() {
         return Err(UNCERTAIN.into());
     }
@@ -714,12 +852,12 @@ pub fn insert(
     if !readable() {
         return Err(UNCERTAIN.into());
     }
-    let tick = last_input().ok_or(UNCERTAIN)?;
+    let tick = access.activity().ok_or(UNCERTAIN)?;
     let actual = snapshot(control, length).ok_or(UNCERTAIN)?;
     if !permitted()
         || !confirmed_edit(&active.field, &actual, &value[..units], after)
         || !readable()
-        || last_input() != Some(tick)
+        || access.activity() != Some(tick)
         || !permitted()
     {
         return Err(UNCERTAIN.into());

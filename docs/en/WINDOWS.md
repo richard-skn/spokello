@@ -2,13 +2,13 @@
 
 [Documentation](../README.md) · [Getting started](../GETTING-STARTED.md) · [Inside Spokello](../INSIDE.md) · [Project](../../README.md) · [Deutsch](../WINDOWS.md)
 
-[Download the 0.1.0 installer](https://github.com/richard-skn/spokello/releases/download/v0.1.0/Spokello-0.1.0-windows-x86_64.exe) · [Download the Windows ZIP](https://github.com/richard-skn/spokello/releases/download/v0.1.0/Spokello-0.1.0-Windows.zip)
+[Download the 0.1.1 installer](https://github.com/richard-skn/spokello/releases/download/v0.1.1/Spokello-0.1.1-windows-x86_64.exe) · [Download the Windows ZIP](https://github.com/richard-skn/spokello/releases/download/v0.1.1/Spokello-0.1.1-Windows.zip)
 
 Both downloads are public. You need **Windows 10 or 11 on x64**. Setup includes the GTK runtime and installs Spokello for the current user in `%LOCALAPPDATA%\Programs\Whisperless`. It adds a Start menu shortcut and requires no administrator rights. The installer follows your system language. Change the app language in General.
 
 ## Install and start
 
-**0.1.0 has no Windows Authenticode signature.** Get your first installer from a source you trust. Compare the SHA-256 digest of your download with an independently trusted value. A checksum bundled with the file cannot establish the publisher's identity.
+**0.1.1 has no Windows Authenticode signature.** Get your first installer from a source you trust. Compare the SHA-256 digest of your download with an independently trusted value. A checksum bundled with the file cannot establish the publisher's identity.
 
 Save your work and choose **Quit Spokello** if an earlier copy is running, including in the background. Use one of the following methods.
 
@@ -17,14 +17,14 @@ Save your work and choose **Quit Spokello** if an earlier copy is running, inclu
 Open PowerShell in the download directory to calculate the file digest.
 
 ```powershell
-Get-FileHash .\Spokello-0.1.0-windows-x86_64.exe -Algorithm SHA256
+Get-FileHash .\Spokello-0.1.1-windows-x86_64.exe -Algorithm SHA256
 ```
 
 After verifying the file, double-click the EXE. Follow the wizard and select **Open Spokello** to launch the app. You can also open **Spokello** from the Start menu.
 
 ### Install from the ZIP
 
-Check the ZIP digest with `Get-FileHash .\Spokello-0.1.0-Windows.zip -Algorithm SHA256`. Use **Extract All** and open PowerShell in the extracted folder containing both `install.cmd` and the EXE.
+Check the ZIP digest with `Get-FileHash .\Spokello-0.1.1-Windows.zip -Algorithm SHA256`. Use **Extract All** and open PowerShell in the extracted folder containing both `install.cmd` and the EXE.
 
 ```powershell
 .\install.cmd
@@ -36,13 +36,20 @@ The script checks the EXE with [Get-FileHash](https://learn.microsoft.com/en-us/
 
 1. Allow desktop apps to use the microphone in Windows settings. Choose the input and check its level under **Audio & Language** in Spokello.
 2. For [local recognition](LOKAL.md), open **Providers → Local & Open Source**. Select **Dictations** for dictation, then choose a model. **Tiny** needs about 32 MB. Click **Download** to download it and **Use** to select it. The installer includes the `whisper-cli.exe` CPU helper. Models download separately. If you have already selected a local dictation model, the app starts verifying its file in the background without opening the microphone. It checks that the file still matches the verified version when you dictate.
-3. Place the caret in your destination before starting and leave it there until insertion. In supported Unicode Edit and RichEdit controls, Spokello checks text and caret position at the start, at the end and just before writing. Existing text is fine. A selection, a protected field or a late initial check prevents direct entry. Unambiguous empty chat composers may also work through UI Automation. During the last check Spokello also compares the [last input tick](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getlastinputinfo). A changed tick or a reported session interruption blocks direct entry. No key values or coordinates are needed. UI Automation [batches](https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-cachingforclients) metadata about the focused element without caching text or conversation history. The final check and the write are separate calls. Silent changes between them can go undetected. Direct entry leaves the clipboard alone.
+3. Place the caret before recording. Under **General**, **Insert directly** and **Insert in the original text field** are on by default. You can work in a different app while recording or processing. Spokello rechecks the first window and field and leaves your current app in front. With the second option off, keep the target in front.
 
-After insertion, Spokello checks the entire dictation and the surrounding text in the same focused field. If the insertion point is unambiguous, moving the caret or selecting text afterwards is fine. Some multiline RichEdit controls can count line breaks in two different ways. In that case, the final caret position also needs to match the result.
+- In supported Unicode Edit and RichEdit controls, Spokello checks text and caret at the start, stop and just before [insertion](https://learn.microsoft.com/en-us/windows/win32/controls/em-replacesel). Existing text is fine. A selection, a protected field or a late initial check prevents direct entry.
+- Recognized UI Automation chat composers must be empty because [SetValue](https://learn.microsoft.com/en-us/windows/win32/api/uiautomationclient/nf-uiautomationclient-iuiautomationvaluepattern-setvalue) replaces the entire value. When retaining the original field, Spokello checks this at the start as well. It keeps the original object and also checks its [runtime ID](https://learn.microsoft.com/en-us/windows/win32/api/uiautomationclient/nf-uiautomationclient-iuiautomationelement-getruntimeid). Switching windows within the same app or a changed window caption can prevent delivery.
+
+For a foreground destination, the final check also compares the [last input tick](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getlastinputinfo). For a background destination, changes to the target matter. A reported session interruption blocks direct entry. No key values or coordinates are needed. UI Automation [batches](https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-cachingforclients) metadata without caching text or history. Changes between the final check and the write may go undetected. Direct entry leaves the clipboard alone.
+
+After insertion, Spokello checks the entire dictation and the surrounding text in the same field. If the insertion point is unambiguous, moving the caret or selecting text afterwards is fine. Some multiline RichEdit controls can count line breaks in two different ways. In that case, the final caret position also needs to match the result.
 
 If a chat composer takes time to show the text, Spokello checks the empty field up to four times. The last check is scheduled for about 300 milliseconds after writing. Slow responses can take longer. Spokello never repeats the insertion or sends the message. You may also see **Couldn’t confirm insertion** if you have already typed more text or changed fields. Check the destination first and [copy the draft only if needed](UEBERGABE.md).
 
-The initial window size takes the available work area into account. If the minimum window including borders would not fit, Spokello opens maximized. You can resize it afterwards. The app can lower its minimum size when the window [enters a smaller display](https://docs.gtk.org/gdk4/signal.Surface.enter-monitor.html) or the scale factor changes. The recording strip sits centered near the bottom of the target monitor’s work area. At 100% scaling it measures 164 × 58 pixels, 24 pixels above the edge. Both measurements follow Windows display scaling. A repeating wave replaces the meter after release, without a timer. The app checks the work area of the window identified at release about once per second, including after undocking. It does not follow a different foreground window.
+Spokello reads the [DPI for each window](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getdpiforwindow). The bundled [GTK 4.24.2](https://github.com/GNOME/gtk/blob/4.24.2/gdk/win32/gdkdisplay-win32.c#L1258-L1301) uses integer surface scales on Windows. The app supplies the missing fraction for content and pointer targets at settings such as 125%, 150% and 175%. It checks again when changing monitors.
+
+The initial window size takes the available work area into account. If the minimum window including borders would not fit, Spokello opens maximized. You can resize it afterwards. The app can lower its minimum size when the window [enters a smaller display](https://docs.gtk.org/gdk4/signal.Surface.enter-monitor.html) or the scale factor changes. The recording strip sits centered near the bottom of the target monitor’s work area. At 100% scaling it measures 164 × 58 pixels, 24 pixels above the edge. Both measurements follow Windows display scaling. A repeating wave replaces the meter after release, without a timer. The app checks the work area of the target window about once per second, including after undocking. It does not follow a different foreground window.
 
 The miniature waveform in the notification area turns violet while recording. Its five bars follow the input level at up to eight frames per second. With animations disabled, the violet icon remains still. Selecting it during recording or handoff leaves focus in the editor. If the notification area is unavailable at startup, registration is retried after five seconds. The app restores the icon when the [taskbar restarts](https://learn.microsoft.com/en-us/windows/win32/shell/taskbar). The recording strip works independently of the notification area.
 
@@ -62,6 +69,8 @@ Under **General**, two switches control separate behaviors.
 - **Start at login** starts the installed executable with `--background` at sign-in. It registers the current user's entry under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
 
 ## Update the app
+
+Before returning to a version without **Insert in the original text field**, turn this option back on under **General**. Its default state omits the extra entry in `desktop.json`. Older versions cannot load settings containing the new entry.
 
 Open **General** and leave **Private GitHub access** off. Public updates require no GitHub account or CLI. Select **Check** for a manual check. With **Download updates automatically** enabled, Spokello checks at startup and every six hours.
 
@@ -89,11 +98,11 @@ The uninstaller removes the registered installation, its Start menu shortcut and
 
 ## Build the installer
 
-Build the [GTK app](../../linux/Cargo.toml) in release mode for `x86_64-pc-windows-gnu`. Use [GTK for Windows](https://www.gtk.org/docs/installations/windows/) and a matching [MSYS2 UCRT64 runtime](https://packages.msys2.org/packages/mingw-w64-ucrt-x86_64-gtk4). The 0.1.0 configuration uses GTK 4.24.2, GLib 2.90.2, Adwaita and hicolor icons, Fontconfig, libthai and the MSYS2 message catalogs. Include the runtime license files under `share/licenses`.
+Build the [GTK app](../../linux/Cargo.toml) in release mode for `x86_64-pc-windows-gnu`. Use [GTK for Windows](https://www.gtk.org/docs/installations/windows/) and a matching [MSYS2 UCRT64 runtime](https://packages.msys2.org/packages/mingw-w64-ucrt-x86_64-gtk4). The 0.1.1 configuration uses GTK 4.24.2, GLib 2.90.3, Adwaita and hicolor icons, Fontconfig, libthai and the MSYS2 message catalogs. Include the runtime license files under `share/licenses`.
 
 Install Python 3, Cargo for the local license report, `objdump` with PE support, `glib-compile-schemas`, `7zz` or `7z` and `rsvg-convert`. On macOS the packager uses `sips` for the icons.
 
-**Match the NSIS compiler and x64 modules.** Use the same [MSYS2 NSIS package](https://packages.msys2.org/packages/mingw-w64-ucrt-x86_64-nsis) for both. 0.1.0 uses NSIS 3.13-2 with `amd64-unicode`, `NSIS_MAX_STRLEN=8192` and `NSIS_CONFIG_LOG=yes`. A mismatch in buffer sizes can produce an installer that builds successfully but crashes on launch. When cross-compiling, build the host compiler with the same settings and point `NSISDIR` to the matching NSIS resources.
+**Match the NSIS compiler and x64 modules.** Use the same [MSYS2 NSIS package](https://packages.msys2.org/packages/mingw-w64-ucrt-x86_64-nsis) for both. 0.1.1 uses NSIS 3.13-2 with `amd64-unicode`, `NSIS_MAX_STRLEN=8192` and `NSIS_CONFIG_LOG=yes`. A mismatch in buffer sizes can produce an installer that builds successfully but crashes on launch. When cross-compiling, build the host compiler with the same settings and point `NSISDIR` to the matching NSIS resources.
 
 Before compiling, point `WINDRES` at the MinGW resource compiler and `SPOKELLO_ICON` at the absolute path of a regular `Spokello.ico`. The resource script in [build.rs](../../linux/build.rs) embeds the file description and build number. The packager checks them before it builds the installer. Generate the same seven icon sizes as the installer with [the icon exporter](../../scripts/package-desktop-windows.py).
 

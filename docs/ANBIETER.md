@@ -33,9 +33,18 @@ Bei OpenAI ist `gpt-transcribe` die Voreinstellung. Für `gpt-4o-mini-transcribe
 
 In der [GTK-App](../linux/src/views/processing.rs) wählst du **Audio & Sprache → Diktate** oder **Notizen**. Die Live-Vorschau ist bei den unterstützten OpenAI-Modellen einstellbar. Für Meetings und die erneute Erkennung bleibt ein Dateimodell verfügbar.
 
+## Verbindung zu Beginn eines Diktats
+
+Bei jedem neuen OpenAI-Diktat auf dem Desktop prüft Spokello die Verbindung, auch bei diktierten Notizen und Testaufnahmen. Du kannst sofort sprechen. Die App puffert den Anfang im Arbeitsspeicher, während sie auf die Antwort wartet. Nach dem Abruf des Schlüssels hat OpenAI dafür bis zu **2,5 Sekunden** Zeit. Bei einer Ablehnung oder einem Verbindungsfehler stoppt die Aufnahme, sobald der Fehler feststeht.
+
+- **Live** wartet auf die Bestätigung der gewählten Sitzung. Erst danach sendet die App den gepufferten Anfang und den laufenden Ton. Eine zusätzliche Modellabfrage entfällt.
+- **Nach dem Diktat** ruft Spokello beim Start die [gewählte Modell-ID](https://developers.openai.com/api/reference/resources/models/methods/retrieve) ab. Die Anfrage enthält weder Ton noch Diktattext und benötigt Leserechte für das Modell. Die Antwort belegt die Erreichbarkeit zu diesem Zeitpunkt. Der spätere Upload kann weiterhin scheitern.
+
+Lokales Whisper, andere Sprachanbieter, Meetings und die erneute Erkennung vorhandener Aufnahmen lösen diese Startprüfung nicht aus.
+
 ## Wartezeit nach dem Diktat
 
-Bei **Nach dem Diktat** startet die Übertragung erst nach der Aufnahme. Bei **Live** kannst du schon vorher Wörter sehen. Nach dem Loslassen wartet die App noch auf das bestätigte Transkript. Eine frühe Vorschau sagt wenig darüber aus, wann der endgültige Text bereitsteht.
+Bei **Nach dem Diktat** überträgt die App den Ton erst nach der Aufnahme. Bei **Live** kannst du schon vorher Wörter sehen. Nach dem Loslassen wartet die App noch auf das bestätigte Transkript. Eine frühe Vorschau sagt wenig darüber aus, wann der endgültige Text bereitsteht.
 
 Auf dem Mac spart **Textkorrektur → Schnell** die zweite Anfrage. Die App kann Absätze und Listen lokal gliedern. **Originalgetreu** bleibt beim erkannten Wortlaut. Für die Umformulierung mit **KI-Prompt** brauchst du ein Textmodell. Die Einrichtung zeigt die Zeiten für Erkennung und Textbearbeitung getrennt.
 
@@ -85,4 +94,4 @@ Für die Anthropic-Textverarbeitung verwendet die App `api.anthropic.com/v1/mess
 
 Die [HTTP-Schicht](../crates/speech/src/http.rs) folgt keinen Weiterleitungen und wiederholt Anfragen nicht automatisch. Sie überträgt Schlüssel ausschließlich im jeweiligen HTTP-Header. Fehlermeldungen enthalten keine vom Anbieter gelieferten Freitexte. Abbrechen beendet das Warten, bereits übertragene Daten kann die App nicht zurückholen.
 
-Ein Diktat darf höchstens acht Minuten dauern. Die Sprachbibliothek akzeptiert bis zu 64 verschiedene Sprachkürzel und maximal 1 MiB pro Antwort. Bei einer Dateianfrage liegt die Aufnahme als 24-kHz-Mono-WAV mit 16 Bit im Arbeitsspeicher. Für den Verbindungsaufbau und die Schlüsselprüfung gelten jeweils 15 Sekunden, für eine vollständige Datei- oder Textanfrage 120 Sekunden. Bei Groq muss die Aufnahme mindestens 10 ms lang sein, bei ElevenLabs mindestens 100 ms. Die App prüft zusätzlich die Hörbarkeit.
+Ein Diktat darf höchstens acht Minuten dauern. Die Sprachbibliothek akzeptiert bis zu 64 verschiedene Sprachkürzel und maximal 1 MiB pro Antwort. Bei einer Dateianfrage liegt die Aufnahme als 24-kHz-Mono-WAV mit 16 Bit im Arbeitsspeicher. Außerhalb der Startprüfung gelten für den HTTP-Verbindungsaufbau und die manuelle Schlüsselprüfung jeweils 15 Sekunden, für eine vollständige Datei- oder Textanfrage 120 Sekunden. Bei Groq muss die Aufnahme mindestens 10 ms lang sein, bei ElevenLabs mindestens 100 ms. Die App prüft zusätzlich die Hörbarkeit.

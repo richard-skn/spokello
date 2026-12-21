@@ -787,6 +787,8 @@
   "Einrichtung wiederholen": "Ripeti configurazione",
   "Einrichtung öffnen": "Apri configurazione",
   "Berechtigungen": "Autorizzazioni",
+  "Im ursprünglichen Textfeld einfügen": "Inserisci nel campo di testo iniziale",
+  "Du kannst die App wechseln. Hat sich das Feld geändert, bleibt dein Diktat als Entwurf erhalten.": "Puoi cambiare app. Se il campo cambia, la dettatura resta disponibile come bozza.",
   "Automatisch kopieren": "Copia automaticamente",
   "Diktate automatisch kopieren": "Copia automaticamente le dettature",
   "Ersetzt nach einem Diktat den Inhalt der Zwischenablage. Im Privatmodus aus.": "Sostituisce il contenuto degli appunti dopo ogni dettatura. Non attivo in modalità privata.",

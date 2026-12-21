@@ -2,7 +2,7 @@
 
 [Documentation](../README.md) · [Getting started](../GETTING-STARTED.md) · [Inside Spokello](../INSIDE.md) · [Project](../../README.md) · [Deutsch](../ARCH-PAKET.md)
 
-[Download the 0.1.0 Pacman package for x86_64](https://github.com/richard-skn/spokello/releases/download/v0.1.0/spokello-0.1.0-1-x86_64.pkg.tar.zst) · [Download and verify the package](GITHUB-INSTALLATION.md)
+[Download the 0.1.1 Pacman package for x86_64](https://github.com/richard-skn/spokello/releases/download/v0.1.1/spokello-0.1.1-1-x86_64.pkg.tar.zst) · [Download and verify the package](GITHUB-INSTALLATION.md)
 
 The public desktop package includes the GTK app, a background service for your graphical session and the command line. No GitHub account or compiler is required. For a source build or a standalone CLI package, see [Building and running on Arch](ARCH-LINUX.md).
 
@@ -15,14 +15,14 @@ Use the **GTK desktop package** if you want a window. The older CLI packages and
 Open a terminal in the download directory. Check the digest against a trusted value obtained independently. A `.sha256` file from the same download cannot establish its origin by itself.
 
 ```sh
-sha256sum ./spokello-0.1.0-1-x86_64.pkg.tar.zst
-pacman -Qlp ./spokello-0.1.0-1-x86_64.pkg.tar.zst
+sha256sum ./spokello-0.1.1-1-x86_64.pkg.tar.zst
+pacman -Qlp ./spokello-0.1.1-1-x86_64.pkg.tar.zst
 ```
 
 Look for both `usr/bin/whisperless-gtk` and `whisperless.service` in the file list. If either is missing, stop and check which edition you downloaded. The local package has no distribution signature. Keep your system's signature policies in place.
 
 ```sh
-sudo pacman -U ./spokello-0.1.0-1-x86_64.pkg.tar.zst
+sudo pacman -U ./spokello-0.1.1-1-x86_64.pkg.tar.zst
 ```
 
 [Pacman](https://man.archlinux.org/man/pacman.8.en) installs or updates `whisperless`. Automatic startup is off by default. Open **Spokello** from the application menu or run `/usr/bin/whisperless` as your regular user. If you see a terminal command instead of a window, run `command -v whisperless`. An earlier copy in `~/.local/bin` can take precedence. The menu launches `/usr/bin/whisperless-gtk` directly.

@@ -196,8 +196,11 @@ impl Overlay {
     // Freeze the indicator with the recipient at key-up. A subsequent
     // Alt+Tab while waiting for the transcript must not change its icon.
     pub(crate) fn pin(&mut self, target: HWND) {
-        self.target = target;
-        self.pinned = true;
+        // A release in another application cannot move a pinned indicator.
+        if !self.pinned {
+            self.target = target;
+            self.pinned = true;
+        }
     }
 
     fn retarget(&mut self) {

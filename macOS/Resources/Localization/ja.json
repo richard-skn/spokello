@@ -787,6 +787,8 @@
   "Einrichtung wiederholen": "初期設定をやり直す",
   "Einrichtung öffnen": "初期設定を開く",
   "Berechtigungen": "アクセス権",
+  "Im ursprünglichen Textfeld einfügen": "元の入力欄に挿入",
+  "Du kannst die App wechseln. Hat sich das Feld geändert, bleibt dein Diktat als Entwurf erhalten.": "ほかのアプリに切り替えても、元の入力欄に挿入します。入力欄に変更があった場合、音声入力の結果は下書きとして残ります。",
   "Automatisch kopieren": "自動コピー",
   "Diktate automatisch kopieren": "音声入力を自動コピー",
   "Ersetzt nach einem Diktat den Inhalt der Zwischenablage. Im Privatmodus aus.": "音声入力後にクリップボードの内容を置き換えます。プライベートモードではオフです。",

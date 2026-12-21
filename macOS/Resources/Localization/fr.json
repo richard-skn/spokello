@@ -787,6 +787,8 @@
   "Einrichtung wiederholen": "Refaire la configuration",
   "Einrichtung öffnen": "Ouvrir la configuration",
   "Berechtigungen": "Autorisations",
+  "Im ursprünglichen Textfeld einfügen": "Insérer dans le champ de texte initial",
+  "Du kannst die App wechseln. Hat sich das Feld geändert, bleibt dein Diktat als Entwurf erhalten.": "Vous pouvez changer d’application. Si le champ est modifié, la dictée reste disponible en brouillon.",
   "Automatisch kopieren": "Copier automatiquement",
   "Diktate automatisch kopieren": "Copier les dictées automatiquement",
   "Ersetzt nach einem Diktat den Inhalt der Zwischenablage. Im Privatmodus aus.": "Remplace le contenu du presse-papiers après chaque dictée. Désactivé en mode privé.",

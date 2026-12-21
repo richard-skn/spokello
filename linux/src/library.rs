@@ -250,7 +250,7 @@ pub(super) fn sheet(
     window.add_css_class("wl-library-dialog");
     let inner = column(15);
     pad(&inner, 20, 20);
-    window.set_child(Some(&inner));
+    crate::ui::window_content(&window, &inner);
     let keys = gtk::EventControllerKey::new();
     keys.connect_key_pressed(glib::clone!(
         #[weak]

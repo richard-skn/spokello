@@ -1,6 +1,13 @@
 //! Shared sizing and appearance. Values follow the shipping macOS InterfaceTone.
 use gtk::{Align, Orientation, prelude::*};
 
+pub fn window_content(window: &impl IsA<gtk::Window>, child: &impl IsA<gtk::Widget>) {
+    #[cfg(windows)]
+    crate::desktop::scale::attach(window.as_ref(), child.as_ref());
+    #[cfg(not(windows))]
+    window.set_child(Some(child));
+}
+
 pub fn column(gap: i32) -> gtk::Box {
     gtk::Box::new(Orientation::Vertical, gap)
 }

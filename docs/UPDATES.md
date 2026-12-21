@@ -2,7 +2,7 @@
 
 # Updates über GitHub
 
-**Umstieg von Whisperless** · Sichere wichtige Notizen und beende die bisherige App. Installiere [Spokello 0.1.0](https://github.com/richard-skn/spokello/releases/tag/v0.1.0) einmal von Hand über die vorhandene Installation. Die Alpha-Versionen kennen noch die alten Paketnamen. Auf dem Mac übernimmt der Installer im DMG den Wechsel nach deiner Bestätigung. Unter Windows und Linux nimmst du das Paket für dein bisheriges System, unter Android die signierte APK. Lass die bisherigen Datenordner bestehen.
+**Umstieg von Whisperless** · Sichere wichtige Notizen und beende die bisherige App. Installiere [Spokello 0.1.1](https://github.com/richard-skn/spokello/releases/tag/v0.1.1) einmal von Hand über die vorhandene Installation. Die Alpha-Versionen kennen noch die alten Paketnamen. Auf dem Mac übernimmt der Installer im DMG den Wechsel nach deiner Bestätigung. Unter Windows und Linux nimmst du das Paket für dein bisheriges System, unter Android die [signierte APK 0.1.0](ANDROID.md). Lass die bisherigen Datenordner bestehen.
 
 **Erster Start auf dem Mac** · Zeigt Spokello „Schlüssel fehlt“, prüfe zuerst, ob [macOS erneut um Zugriff auf den Schlüsselbund bittet](https://support.apple.com/de-de/guide/keychain-access/kyca1331/mac). Vergleiche den App-Namen und den angeforderten Eintrag, bevor du entscheidest. Ein Eintrag mit dem bisherigen Namen kann zu deiner Installation gehören. Öffne anschließend **Anbieter**, um den Status zu prüfen.
 
@@ -14,8 +14,8 @@ Sichere wichtige Notizen und öffne **Allgemein**. Falls ein zusätzlicher GitHu
 
 | System | Schalter ausschalten | Suche starten |
 | --- | --- | --- |
-| macOS, 0.1.0 | **Updates → … → Privater Zugriff über GitHub CLI** | **Jetzt prüfen** |
-| Linux und Windows, 0.1.0 | **Privater GitHub-Zugriff** | **Prüfen** |
+| macOS, 0.1.1 | **Updates → … → Privater Zugriff über GitHub CLI** | **Jetzt prüfen** |
+| Linux und Windows, 0.1.1 | **Privater GitHub-Zugriff** | **Prüfen** |
 
 Bei aktivierter Automatik prüft die Desktop-App beim Start und etwa alle sechs Stunden die [Releases von Spokello](https://github.com/richard-skn/spokello/releases). GitHub erlaubt öffentliche Abrufe der [Release-Liste](https://docs.github.com/en/rest/releases/releases#list-releases) und der [Paketdateien](https://docs.github.com/en/rest/releases/assets#get-a-release-asset) ohne Anmeldung. Ein Commit oder ein Tag allein startet kein Update.
 
@@ -59,37 +59,36 @@ Der [Paketierer](../scripts/prepare-macos-release.sh) prüft DMG, Installer und 
 | `Spokello-<Version>-macos-arm64.zip` und `.zip.sha256` | Direkter Austausch der App und Prüfsumme |
 | `Spokello-Update-v1.json` und `Spokello-Update-v1.sig` | Signierter Katalog mit dem Eintrag `macos-arm64` |
 
-Der Herausgeberschlüssel signiert den Katalog des Updaters. Apples [Developer-ID-Signatur und Notarisierung](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) sind eigene Schritte. Spokello 0.1.0 verwendet eine lokale Ad-hoc-Signatur. Ein fremder Mac kann den Start einer heruntergeladenen App blockieren.
+Der Herausgeberschlüssel signiert den Katalog des Updaters. Apples [Developer-ID-Signatur und Notarisierung](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) sind eigene Schritte. Spokello 0.1.1 verwendet eine lokale Ad-hoc-Signatur. Ein fremder Mac kann den Start einer heruntergeladenen App blockieren.
 
 Der Paketierer vergleicht die Quellprüfsumme und schützt vorhandene Ausgaben vor dem Überschreiben. Stelle die sechs Dateien gemeinsam unter dem zugehörigen Tag `v<Version>` bereit. Wähle die Dateien einzeln aus. Der übrige Buildordner kann lokale Arbeitsstände enthalten.
 
 ## Pakete zusammenstellen und offline signieren
 
-Der Katalog von **0.1.0** umfasst die fünf Desktop-Pakete und die Android-APK. Die Skripte erzeugen und prüfen Dateien lokal. Die [Veröffentlichung](VERSIONIERUNG.md#vor-einer-öffentlichen-freigabe) erfolgt getrennt.
+Der Katalog von **0.1.1** umfasst fünf Desktop-Pakete. Die aktuelle [Android-APK](ANDROID.md) gehört weiterhin zu **0.1.0**. Die Skripte erzeugen und prüfen Dateien lokal. Die [Veröffentlichung](VERSIONIERUNG.md#vor-einer-öffentlichen-freigabe) erfolgt getrennt.
 
-| Plattform im Katalog | Dateiname für Build 10 |
+| Plattform im Katalog | Dateiname für Build 11 |
 | --- | --- |
-| `macos-arm64` | `Spokello-0.1.0-macos-arm64.zip` |
-| `arch-x86_64` | `spokello-0.1.0-1-x86_64.pkg.tar.zst` |
-| `debian-x86_64` | `spokello_0.1.0-1_amd64.deb` |
-| `fedora-x86_64` | `spokello-0.1.0-1.x86_64.rpm` |
-| `windows-x86_64` | `Spokello-0.1.0-windows-x86_64.exe` |
-| `android` | `Spokello-0.1.0.apk` |
+| `macos-arm64` | `Spokello-0.1.1-macos-arm64.zip` |
+| `arch-x86_64` | `spokello-0.1.1-1-x86_64.pkg.tar.zst` |
+| `debian-x86_64` | `spokello_0.1.1-1_amd64.deb` |
+| `fedora-x86_64` | `spokello-0.1.1-1.x86_64.rpm` |
+| `windows-x86_64` | `Spokello-0.1.1-windows-x86_64.exe` |
 
-1. Baue die Pakete nach den Anleitungen für [macOS](BUILD.md), [Arch](ARCH-LINUX.md#desktop-paket-selbst-bauen), [Debian und Fedora](LINUX.md) sowie [Windows](WINDOWS.md). Erzeuge auch die [signierte Android-APK](ANDROID.md). Nur das direkte Mac-ZIP enthält `Spokello.app` im Stammverzeichnis. DEB und RPM verwenden intern `~` für die Vorabversion. Die [Dateinamen bei GitHub](https://docs.github.com/en/rest/releases/assets#upload-a-release-asset) enthalten dafür einen Bindestrich.
-2. Kopiere die sechs Dateien mit den zugehörigen `.sha256`-Dateien in einen eigenen Ordner. Bei Übernahme aus dem Mac-Verzeichnis den reinen Mac-Katalog und dessen Signatur dort belassen. Prüfe Versionsangaben, Inhalte, Berechtigungen und Installation.
+1. Baue die Pakete nach den Anleitungen für [macOS](BUILD.md), [Arch](ARCH-LINUX.md#desktop-paket-selbst-bauen), [Debian und Fedora](LINUX.md) sowie [Windows](WINDOWS.md). Nur das direkte Mac-ZIP enthält `Spokello.app` im Stammverzeichnis. DEB und RPM verwenden intern `~` für die Vorabversion. Die [Dateinamen bei GitHub](https://docs.github.com/en/rest/releases/assets#upload-a-release-asset) enthalten dafür einen Bindestrich.
+2. Kopiere die fünf Dateien mit den zugehörigen `.sha256`-Dateien in einen eigenen Ordner. Bei Übernahme aus dem Mac-Verzeichnis den reinen Mac-Katalog und dessen Signatur dort belassen. Prüfe Versionsangaben, Inhalte, Berechtigungen und Installation.
 3. Den privaten Schlüssel außerhalb des Repositorys und des Ausgabeordners aufbewahren, nur für den Besitzer lesbar. Sichere ihn verschlüsselt und getrennt von der Android-Signaturidentität. Ein Schlüsselwechsel braucht einen vorbereiteten Übergang oder eine neue Vertrauensprüfung bei der manuellen Installation.
-4. Zum Signieren dienen Python 3.9 oder neuer, OpenSSL und bsdtar. Die Variablen enthalten absolute Pfade. Der zweite Befehl prüft Katalog, Ablaufdatum und die sechs Paketdateien ohne privaten Schlüssel.
+4. Zum Signieren dienen Python 3.9 oder neuer, OpenSSL und bsdtar. Die Variablen enthalten absolute Pfade. Der zweite Befehl prüft Katalog, Ablaufdatum und die fünf Paketdateien ohne privaten Schlüssel.
 
 ```sh
-python3 -I -B scripts/sign-updates.py "$PAKETORDNER" --key "$SIGNIERSCHLUESSEL"
-python3 -I -B scripts/sign-updates.py "$PAKETORDNER" --verify
+python3 -I -B scripts/sign-updates.py "$PAKETORDNER" --desktop-only --key "$SIGNIERSCHLUESSEL"
+python3 -I -B scripts/sign-updates.py "$PAKETORDNER" --desktop-only --verify
 ```
 
 5. Für die drei System-ZIPs lege auch DMG und Installer-ZIP mit ihren Prüfsummen in den Paketordner. Der Ausgabeordner muss neu sein.
 
 ```sh
-python3 -I -B scripts/package-installers.py "$PAKETORDNER" "$AUSGABEORDNER"
+python3 -I -B scripts/package-installers.py "$PAKETORDNER" "$AUSGABEORDNER" --desktop-only
 ```
 
 6. Vergleiche vor der Freigabe Dateinamen, Größen und Prüfsummen. Gib nur die vorgesehenen Dateien frei. Schlüssel und Anmeldedaten gehören nicht ins Release. Kontrolliere die öffentlichen Downloads anschließend ohne Anmeldung. Falls ein Paket korrigiert werden muss, erhält es eine neue Version und Buildnummer.

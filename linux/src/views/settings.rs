@@ -387,6 +387,9 @@ impl App {
             }),
         );
         let app = self.clone();
+        let direct = switch(tr!("Direkt einfügen"), p.insert, move |v| {
+            app.save(|p| p.insert = v);
+        });
         item(
             &card,
             "edit-paste-symbolic",
@@ -396,10 +399,29 @@ impl App {
             } else {
                 tr!("Über die Bedienungshilfen (AT-SPI).")
             },
-            &switch(tr!("Direkt einfügen"), p.insert, move |v| {
-                app.save(|p| p.insert = v);
-            }),
+            &direct,
         );
+        #[cfg(windows)]
+        {
+            let app = self.clone();
+            let label = tr!("Im ursprünglichen Textfeld einfügen");
+            let keep = switch(label, !p.disable_initial_field, move |v| {
+                app.save(|p| p.disable_initial_field = !v);
+            });
+            direct
+                .bind_property("active", &keep, "sensitive")
+                .sync_create()
+                .build();
+            item(
+                &card,
+                "document-edit-symbolic",
+                label,
+                tr!(
+                    "Du kannst die App wechseln. Hat sich das Feld geändert, bleibt dein Diktat als Entwurf erhalten."
+                ),
+                &keep,
+            );
+        }
         let app = self.clone();
         item(
             &card,

@@ -787,6 +787,8 @@
   "Einrichtung wiederholen": "Refazer configuração",
   "Einrichtung öffnen": "Abrir configuração",
   "Berechtigungen": "Permissões",
+  "Im ursprünglichen Textfeld einfügen": "Inserir no campo de texto original",
+  "Du kannst die App wechseln. Hat sich das Feld geändert, bleibt dein Diktat als Entwurf erhalten.": "Pode mudar de aplicação. Se o campo mudar, o ditado fica disponível como rascunho.",
   "Automatisch kopieren": "Copiar automaticamente",
   "Diktate automatisch kopieren": "Copiar ditados automaticamente",
   "Ersetzt nach einem Diktat den Inhalt der Zwischenablage. Im Privatmodus aus.": "Substitui o conteúdo da área de transferência após cada ditado. Desativado no modo privado.",

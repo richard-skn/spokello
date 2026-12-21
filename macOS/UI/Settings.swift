@@ -82,6 +82,15 @@ struct GeneralPage: View {
             }
             PermissionControls(title: tr("Berechtigungen"))
             PanelGroup(tr("Diktate")) {
+                PreferenceRow(tr("Im ursprünglichen Textfeld einfügen"), icon: "pin") {
+                    Toggle(tr("Im ursprünglichen Textfeld einfügen"), isOn: $model.prefs.keepInitialField)
+                        .disabled(model.busy)
+                        .help(
+                            tr(
+                                "Du kannst die App wechseln. Hat sich das Feld geändert, bleibt dein Diktat als Entwurf erhalten."
+                            ))
+                }
+                FineLine()
                 PreferenceRow(tr("Automatisch kopieren"), icon: "doc.on.doc") {
                     Toggle(
                         tr("Diktate automatisch kopieren"),

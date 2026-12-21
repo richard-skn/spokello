@@ -2,13 +2,13 @@
 
 # Spokello für Windows
 
-**[Windows-Setup für 0.1.0 herunterladen](https://github.com/richard-skn/spokello/releases/download/v0.1.0/Spokello-0.1.0-windows-x86_64.exe)** · [Windows-ZIP](https://github.com/richard-skn/spokello/releases/download/v0.1.0/Spokello-0.1.0-Windows.zip) · [Prüfsummen](https://github.com/richard-skn/spokello/releases/download/v0.1.0/SHA256SUMS)
+**[Windows-Setup für 0.1.1 herunterladen](https://github.com/richard-skn/spokello/releases/download/v0.1.1/Spokello-0.1.1-windows-x86_64.exe)** · [Windows-ZIP](https://github.com/richard-skn/spokello/releases/download/v0.1.1/Spokello-0.1.1-Windows.zip) · [Prüfsummen](https://github.com/richard-skn/spokello/releases/download/v0.1.1/SHA256SUMS)
 
 Beide Downloads sind ohne GitHub-Anmeldung verfügbar. Für **Windows 10 oder 11 auf x64** enthält das Setup die GTK-App, die Laufzeit und den CPU-Helfer für lokale Diktate. Es installiert für dein Benutzerkonto unter `%LOCALAPPDATA%\Programs\Whisperless` und legt einen Eintrag im Startmenü an. Du brauchst keine Administratorrechte.
 
 ## Installieren und starten
 
-**0.1.0 hat keine Authenticode-Signatur.** Lade die Datei nur aus einer vertrauenswürdigen Quelle. Vergleiche vor dem Öffnen ihre SHA-256-Summe mit einem unabhängig erhaltenen Wert. Die mitgelieferte Prüfsumme allein belegt die Herkunft nicht. Belasse die Schutzfunktionen von Windows aktiviert.
+**0.1.1 hat keine Authenticode-Signatur.** Lade die Datei nur aus einer vertrauenswürdigen Quelle. Vergleiche vor dem Öffnen ihre SHA-256-Summe mit einem unabhängig erhaltenen Wert. Die mitgelieferte Prüfsumme allein belegt die Herkunft nicht. Belasse die Schutzfunktionen von Windows aktiviert.
 
 Läuft Spokello bereits, sichere offene Arbeit und wähle **Spokello beenden**. Das gilt auch für den Hintergrundbetrieb. Wähle dann einen der beiden Wege.
 
@@ -17,14 +17,14 @@ Läuft Spokello bereits, sichere offene Arbeit und wähle **Spokello beenden**. 
 Öffne PowerShell im Downloadordner und zeige die Prüfsumme an.
 
 ```powershell
-Get-FileHash .\Spokello-0.1.0-windows-x86_64.exe -Algorithm SHA256
+Get-FileHash .\Spokello-0.1.1-windows-x86_64.exe -Algorithm SHA256
 ```
 
 Öffne die geprüfte EXE per Doppelklick und folge dem Assistenten. Wähle am Ende **Spokello öffnen** oder öffne die App im Startmenü.
 
 ### Über das Windows-ZIP
 
-Prüfe die ZIP-Datei mit `Get-FileHash .\Spokello-0.1.0-Windows.zip -Algorithm SHA256`. Wähle **Alle extrahieren** und öffne PowerShell im entpackten Ordner mit `install.cmd` und der EXE.
+Prüfe die ZIP-Datei mit `Get-FileHash .\Spokello-0.1.1-Windows.zip -Algorithm SHA256`. Wähle **Alle extrahieren** und öffne PowerShell im entpackten Ordner mit `install.cmd` und der EXE.
 
 ```powershell
 .\install.cmd
@@ -38,13 +38,20 @@ Erlaube in Windows den Mikrofonzugriff für Desktop-Apps. Wähle in Spokello unt
 
 Für [lokales Diktieren](LOKAL.md#in-der-gtk-app) ist `whisper-cli.exe` enthalten. Wähle unter **Anbieter → Lokal & Open Source** die Aufgabe, etwa **Diktate**, und dann ein Modell. Klicke auf **Laden** und anschließend auf **Verwenden**. Das kleinste Modell **Tiny** benötigt rund 32 MB Speicherplatz. Die Modelle lädst du einzeln. Bei eingerichtetem lokalem Diktatmodell beginnt die App bereits im Hintergrund mit der Prüfung der Datei. Das Mikrofon bleibt dabei aus. Beim Start des Diktats prüft die App erneut, ob die Datei noch zur geprüften Version passt.
 
-Setze den Cursor vor dem Start in das gewünschte Textfeld. Lass ihn bis zum Einfügen dort. In geeigneten Unicode- und RichEdit-Feldern vergleicht Spokello Text und Cursor zu Beginn, am Ende und unmittelbar vor dem Schreiben. Ein bereits begonnener Text ist erlaubt. Eine Auswahl, ein geschütztes Feld oder eine zu späte erste Prüfung verhindert die direkte Eingabe. Über UI Automation kommen eindeutig erkannte, leere Chatfelder infrage. Für die letzte Prüfung vergleicht Spokello auch den [Zeitpunkt der letzten Eingabe](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getlastinputinfo). Ein geänderter Zeitwert während der Prüfung oder eine gemeldete Sitzungsunterbrechung stoppt den direkten Weg. Die App liest dafür weder Tasten noch Koordinaten. UI Automation [bündelt](https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-cachingforclients) die Feldmerkmale des aktuellen Elements ohne Inhalt und ohne Verlauf. Die letzte Prüfung und der Schreibbefehl sind getrennte Aufrufe. Stille Änderungen unmittelbar dazwischen können unbemerkt bleiben. Der direkte Weg verwendet keine Zwischenablage.
+Setze den Cursor vor dem Start in das gewünschte Textfeld. Unter **Allgemein** sind **Direkt einfügen** und **Im ursprünglichen Textfeld einfügen** standardmäßig an. Damit kannst du während der Aufnahme und Verarbeitung in eine andere App wechseln. Spokello prüft das zuerst erfasste Fenster und Feld erneut und lässt die aktuelle App im Vordergrund. Ist die zweite Option aus, muss das ursprüngliche Ziel im Vordergrund bleiben.
 
-Nach dem Einfügen prüft Spokello im selben aktiven Feld das ganze Diktat und den Text davor und danach. Bei eindeutiger Einfügestelle darfst du den Cursor danach bewegen oder Text markieren. Bei manchen mehrzeiligen RichEdit-Feldern lassen sich Zeilenumbrüche auf zwei Arten zählen. Dann muss auch die Cursorposition zum Ergebnis passen.
+- Bei unterstützten Unicode- und RichEdit-Feldern vergleicht Spokello Text und Cursor zu Beginn, am Ende und direkt vor dem [Einfügen](https://learn.microsoft.com/en-us/windows/win32/controls/em-replacesel). Bereits eingegebener Text ist erlaubt. Eine Auswahl, ein geschütztes Feld oder eine zu späte erste Prüfung verhindert die direkte Eingabe.
+- Eindeutige Chatfelder über UI Automation müssen leer sein, weil [SetValue](https://learn.microsoft.com/en-us/windows/win32/api/uiautomationclient/nf-uiautomationclient-iuiautomationvaluepattern-setvalue) den ganzen Wert ersetzt. Beim Festhalten des Felds prüft Spokello das auch zu Beginn. Es behält das ursprüngliche Objekt und vergleicht zusätzlich die [Feldkennung](https://learn.microsoft.com/en-us/windows/win32/api/uiautomationclient/nf-uiautomationclient-iuiautomationelement-getruntimeid). Ein Fensterwechsel innerhalb derselben App oder ein veränderter Fenstertitel kann die Übergabe verhindern.
+
+Solange das Ziel im Vordergrund ist, vergleicht Spokello bei der letzten Prüfung auch den [Zeitpunkt der letzten Eingabe](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getlastinputinfo). Im Hintergrund zählen Änderungen am Ziel. Eine Sitzungsunterbrechung stoppt die Übergabe. Die App liest dafür weder Tasten noch Koordinaten. UI Automation [bündelt](https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-cachingforclients) die Feldmerkmale ohne Text und Verlauf. Zwischen der letzten Prüfung und dem Schreibbefehl können stille Änderungen unbemerkt bleiben. Der direkte Weg verwendet keine Zwischenablage.
+
+Nach dem Einfügen prüft Spokello im selben Feld das ganze Diktat und den Text davor und danach. Bei eindeutiger Einfügestelle darfst du den Cursor danach bewegen oder Text markieren. Bei manchen mehrzeiligen RichEdit-Feldern lassen sich Zeilenumbrüche auf zwei Arten zählen. Dann muss auch die Cursorposition zum Ergebnis passen.
 
 Zeigt ein Chatfeld den Text verzögert an, prüft Spokello das noch leere Feld bis zu viermal. Die letzte Prüfung ist für etwa 300 Millisekunden nach dem Schreibvorgang vorgesehen. Langsame Antworten können länger dauern. Spokello unternimmt nur einen Einfügeversuch. Du sendest die Nachricht selbst ab. **Einfügen nicht bestätigt** kann auch bedeuten, dass du bereits weitergetippt oder das Feld gewechselt hast. Prüfe zuerst das Ziel und [kopiere den Entwurf nur bei Bedarf](UEBERGABE.md).
 
-Beim ersten Öffnen richtet sich das Fenster nach der verfügbaren Arbeitsfläche. Wenn für das normale Fenster einschließlich Rand zu wenig Platz bleibt, öffnet es maximiert. Danach kannst du die Größe selbst ändern. Beim [Wechsel auf einen kleineren Bildschirm](https://docs.gtk.org/gdk4/signal.Surface.enter-monitor.html) oder bei einem Skalierungswechsel kann die App ihre Mindestgröße weiter absenken. Der Aufnahmebalken sitzt mittig über dem unteren Rand der Arbeitsfläche des Zielmonitors. Er ist bei 100 % Skalierung 164 × 58 Pixel groß und hält 24 Pixel Abstand zur Unterkante der Arbeitsfläche. Beide Maße folgen der Windows-Skalierung. Nach dem Loslassen läuft die Welle ohne Zeitanzeige weiter. Etwa einmal je Sekunde prüft die App die Arbeitsfläche des dann festgelegten Fensters erneut, etwa beim Abdocken. Dabei wechselt er nicht zum neuen Vordergrundfenster.
+Für Fenster und Dialoge ermittelt Spokello den [DPI-Wert des jeweiligen Fensters](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getdpiforwindow). Das mitgelieferte [GTK 4.24.2](https://github.com/GNOME/gtk/blob/4.24.2/gdk/win32/gdkdisplay-win32.c#L1258-L1301) verwendet unter Windows ganze Skalierungsstufen. Spokello ergänzt den fehlenden Anteil für Inhalt und Klickflächen, etwa bei 125 %, 150 % und 175 %. Bei einem Monitorwechsel prüft es die Skalierung erneut.
+
+Beim ersten Öffnen richtet sich das Fenster nach der verfügbaren Arbeitsfläche. Wenn für das normale Fenster einschließlich Rand zu wenig Platz bleibt, öffnet es maximiert. Danach kannst du die Größe selbst ändern. Beim [Wechsel auf einen kleineren Bildschirm](https://docs.gtk.org/gdk4/signal.Surface.enter-monitor.html) oder bei einem Skalierungswechsel kann die App ihre Mindestgröße weiter absenken. Der Aufnahmebalken sitzt mittig über dem unteren Rand der Arbeitsfläche des Zielmonitors. Er ist bei 100 % Skalierung 164 × 58 Pixel groß und hält 24 Pixel Abstand zur Unterkante der Arbeitsfläche. Beide Maße folgen der Windows-Skalierung. Nach dem Loslassen läuft die Welle ohne Zeitanzeige weiter. Etwa einmal je Sekunde prüft die App die Arbeitsfläche des Zielfensters erneut, etwa beim Abdocken. Dabei wechselt er nicht zum neuen Vordergrundfenster.
 
 Die Miniatur im Infobereich ist während der Aufnahme violett. Ihre fünf Balken folgen dem Pegel mit höchstens acht Bildern pro Sekunde. Bei deaktivierten Animationen bleibt die violette Welle ruhig. Ein Klick während der Aufnahme oder Übergabe zieht den Fokus nicht zum Hauptfenster. Wenn der Infobereich beim Start noch fehlt, versucht die App die Anmeldung nach fünf Sekunden erneut. Bei einem [Neustart der Taskleiste](https://learn.microsoft.com/en-us/windows/win32/shell/taskbar) stellt sie die Miniatur wieder her. Der Aufnahmebalken arbeitet unabhängig davon.
 
@@ -68,6 +75,8 @@ Unter **Allgemein** steuerst du zwei Funktionen getrennt.
 Das [Setup](../linux/packaging/windows/languages.nsh) übernimmt die Windows-Sprache. In der App kannst du die Sprache anschließend unter **Allgemein → App-Sprache** wählen. Windows- und GTK-Standarddialoge können weiterhin der Systemsprache folgen. Wähle vor einer [Rückkehr zu Alpha 9](DATEN.md#sprache-und-rückkehr-zu-alpha-9) ausdrücklich Deutsch.
 
 ## Aktualisieren und entfernen
+
+Wenn du zu einer Version ohne **Im ursprünglichen Textfeld einfügen** zurückkehrst, schalte die Option vorher unter **Allgemein** wieder ein. In der Standardeinstellung entfällt der zusätzliche Eintrag in `desktop.json`. Ältere Versionen können die Einstellungen sonst nicht laden.
 
 Öffne **Allgemein** und lass **Privater GitHub-Zugriff** ausgeschaltet. [Öffentliche Updates](UPDATES.md#ohne-anmeldung-aktualisieren) funktionieren ohne GitHub-Konto und ohne GitHub CLI. Mit **Prüfen** startest du die Suche sofort. Bei aktivierter Option **Updates automatisch laden** prüft die App beim Start und danach etwa alle sechs Stunden.
 
@@ -93,9 +102,9 @@ Die Deinstallation entfernt die registrierte Installation, den zugehörigen Star
 
 ## Paket bauen
 
-Baue die [GTK-App](../linux/Cargo.toml) im Release-Profil für `x86_64-pc-windows-gnu`. [GTK für Windows](https://www.gtk.org/docs/installations/windows/) und [MSYS2 UCRT64](https://packages.msys2.org/packages/mingw-w64-ucrt-x86_64-gtk4) liefern die Laufzeit. 0.1.0 nutzt GTK 4.24.2, GLib 2.90.2, Adwaita und hicolor, Fontconfig, libthai und die Übersetzungskataloge aus MSYS2. Die App-Texte sind im Programm enthalten. Zusätzlich übernimmt der [Paketierer](../scripts/package-desktop-windows.py) aus der Laufzeit die deutschen Kataloge und verfügbare Übersetzungen für GTK, GLib und GdkPixbuf. Ein lokaler Pfad im erkannten Übersetzer-Metadatenfeld `X-Poedit-Basepath` wird nur in der Paketkopie neutralisiert. Für die Datei gilt anschließend dieselbe Prüfung wie für die übrige Laufzeit. Die Laufzeit muss auch die Lizenztexte unter `share/licenses` enthalten.
+Baue die [GTK-App](../linux/Cargo.toml) im Release-Profil für `x86_64-pc-windows-gnu`. [GTK für Windows](https://www.gtk.org/docs/installations/windows/) und [MSYS2 UCRT64](https://packages.msys2.org/packages/mingw-w64-ucrt-x86_64-gtk4) liefern die Laufzeit. 0.1.1 nutzt GTK 4.24.2, GLib 2.90.3, Adwaita und hicolor, Fontconfig, libthai und die Übersetzungskataloge aus MSYS2. Die App-Texte sind im Programm enthalten. Zusätzlich übernimmt der [Paketierer](../scripts/package-desktop-windows.py) aus der Laufzeit die deutschen Kataloge und verfügbare Übersetzungen für GTK, GLib und GdkPixbuf. Ein lokaler Pfad im erkannten Übersetzer-Metadatenfeld `X-Poedit-Basepath` wird nur in der Paketkopie neutralisiert. Für die Datei gilt anschließend dieselbe Prüfung wie für die übrige Laufzeit. Die Laufzeit muss auch die Lizenztexte unter `share/licenses` enthalten.
 
-Der Paketbau benötigt Python 3, Cargo für den lokalen Lizenzbericht, `objdump` mit PE-Unterstützung, `glib-compile-schemas`, `7zz` oder `7z` und `rsvg-convert` beziehungsweise auf macOS `sips`. Für das Setup den Compiler und die x64-Module aus demselben [MSYS2-NSIS-Paket](https://packages.msys2.org/packages/mingw-w64-ucrt-x86_64-nsis) verwenden. Für 0.1.0 kam NSIS 3.13-2 mit `amd64-unicode`, `NSIS_MAX_STRLEN=8192` und `NSIS_CONFIG_LOG=yes` zum Einsatz. Unterschiedliche Puffergrößen von Compiler und Modulen können einen Installer erzeugen, der erst beim Start abstürzt. Beim Cross-Build muss der Host-Compiler dieselben Einstellungen haben und `NSISDIR` auf die passenden NSIS-Ressourcen zeigen.
+Der Paketbau benötigt Python 3, Cargo für den lokalen Lizenzbericht, `objdump` mit PE-Unterstützung, `glib-compile-schemas`, `7zz` oder `7z` und `rsvg-convert` beziehungsweise auf macOS `sips`. Für das Setup den Compiler und die x64-Module aus demselben [MSYS2-NSIS-Paket](https://packages.msys2.org/packages/mingw-w64-ucrt-x86_64-nsis) verwenden. Für 0.1.1 kam NSIS 3.13-2 mit `amd64-unicode`, `NSIS_MAX_STRLEN=8192` und `NSIS_CONFIG_LOG=yes` zum Einsatz. Unterschiedliche Puffergrößen von Compiler und Modulen können einen Installer erzeugen, der erst beim Start abstürzt. Beim Cross-Build muss der Host-Compiler dieselben Einstellungen haben und `NSISDIR` auf die passenden NSIS-Ressourcen zeigen.
 
 Setze vor dem Kompilieren `WINDRES` auf den MinGW-Ressourcencompiler und `SPOKELLO_ICON` auf den absoluten Pfad einer regulären `Spokello.ico`. Das [Buildskript](../linux/build.rs) bettet Dateibeschreibung und Buildnummer ein. Die Paketprüfung kontrolliert beide Angaben. Erzeuge die sieben Symbolgrößen wie im [Paketierer](../scripts/package-desktop-windows.py).
 

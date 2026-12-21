@@ -36,6 +36,11 @@ pub use vault::{
 pub use whisperless_speech::{BATCH_MODELS, CHAT_MODELS, TEXT_MODELS, text_credential_model};
 use zeroize::Zeroize;
 
+/// Decide from the speech route alone, never from an optional text provider.
+pub fn openai_speech(model: &str) -> bool {
+    whisperless_speech::provider_for_model(model).as_deref() == Ok("openai")
+}
+
 /// Local test artifacts keep the public package version and update counter.
 /// Only an explicit numeric build suffix can enter the UI or a support report.
 pub fn display_version() -> String {

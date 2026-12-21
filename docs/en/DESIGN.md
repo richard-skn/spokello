@@ -2,7 +2,7 @@
 
 [Documentation](../README.md) · [Getting started](../GETTING-STARTED.md) · [Inside Spokello](../INSIDE.md) · [Project](../../README.md) · [Deutsch](../DESIGN.md)
 
-The 0.1.0 desktop interface uses **Iris**, a violet accent on neutral surfaces. Three different signals matter during a dictation. The app mark identifies Spokello, the moving bars show audio activity and the destination icon identifies the foreground app. Only the separate [field check](MAC-SYSTEM.md) determines whether the app may insert text.
+The 0.1.1 desktop interface uses **Iris**, a violet accent on neutral surfaces. Three different signals matter during a dictation. The app mark identifies Spokello, the moving bars show audio activity and the destination icon identifies the recipient app. It stays with the original field when that option is enabled. Only the separate [field check](MAC-SYSTEM.md) determines whether the app may insert text.
 
 The Mac app uses AppKit and SwiftUI with system fonts and native menus. macOS supplies the destination icons. The display needs no web view, remote fonts or animation service. The GTK app uses the same visual priorities with platform-specific controls and shortcuts. The five bars of the Spokello menu bar logo respond to the microphone level on Mac. Reduce Motion keeps the recording indicator still.
 

@@ -7,6 +7,7 @@ final class Taking {
     let queue = DispatchQueue(label: "app.whisperless.take", qos: .userInitiated)
     let shortcut: Shortcut
     let initialTarget: MacTextTarget?
+    let keepInitialField: Bool
     private(set) var target: MacTextTarget?
     private var lastField: MacTextTarget?
     let noteCaret: NoteCaret?
@@ -28,7 +29,7 @@ final class Taking {
     var focusTimer: Timer?
     var focusRead: Task<Void, Never>?
 
-    var followsFocus: Bool { !probe && !retry && destination != .note && noteCaret == nil }
+    var targetsField: Bool { !probe && !retry && destination != .note && noteCaret == nil }
     var needsConfirmation: Bool {
         guard let target, !target.requiresConfirmation else { return true }
         // A newly focused field may have auto-selected its entire contents.
@@ -50,7 +51,7 @@ final class Taking {
     }
 
     func follow(_ current: MacTextTarget?) {
-        guard followsFocus, target !== current else { return }
+        guard targetsField, target !== current, !keepInitialField || current == nil else { return }
         if initialTarget.map({ current?.sameRecipient(as: $0) == true }) != true {
             changedDestination()
         }
@@ -73,10 +74,11 @@ final class Taking {
     init(
         key: Shortcut, target: MacTextTarget?, project: String?, probe: Bool,
         live: Bool, retry: Bool, copyRequested: Bool = false, noteCaret: NoteCaret? = nil,
-        stillMissing: (() -> Bool)? = nil
+        stillMissing: (() -> Bool)? = nil, keepInitialField: Bool = false
     ) {
         shortcut = key
         initialTarget = target
+        self.keepInitialField = keepInitialField
         self.target = target
         self.noteCaret = noteCaret
         self.stillMissing = stillMissing
@@ -110,15 +112,22 @@ extension AppModel {
             take.changedDestination()
             take.indication = .undetermined
             overlay.retarget(take.indication)
-        } else {
+        } else if !take.keepInitialField {
             readFocus(take)
         }
     }
 
     func trackDestination(_ take: Taking, originPID: pid_t? = nil, expectedPID: pid_t? = nil) {
-        guard take.followsFocus, !isolated || expectedPID != nil, active === take else { return }
+        guard take.targetsField, !isolated || expectedPID != nil, active === take else { return }
         take.pinnedPID = expectedPID
         let foreground = NSWorkspace.shared.frontmostApplication
+        if take.keepInitialField {
+            // Never read a second app's editor, context or writing profile.
+            let origin =
+                take.initialTarget?.application ?? (foreground?.processIdentifier == originPID ? foreground : nil)
+            showDestination(take, app: origin)
+            return
+        }
         // Opening a recording can take long enough for a second app to become active.
         // Invalidate its predecessor's context before the live connection can be queued.
         if !isolated && originPID != foreground?.processIdentifier {
@@ -147,7 +156,7 @@ extension AppModel {
         take.displayedPID = app?.processIdentifier
         if take.destinationChanged { lastContext = nil }
         guard prefs.showLevels else { return }
-        let target = take.target?.frontmostApp == nil ? nil : take.target
+        let target = take.keepInitialField || take.target?.frontmostApp != nil ? take.target : nil
         overlay.followWindow(target)
         if let app, app.processIdentifier != getpid(), let icon = app.icon {
             let name = app.localizedName ?? app.bundleIdentifier ?? tr("App")
@@ -209,7 +218,10 @@ extension AppModel {
         }
         let foreground = NSWorkspace.shared.frontmostApplication
         let pid = foreground?.processIdentifier
-        guard let pid, pid == take.displayedPID, take.pinnedPID == nil || take.pinnedPID == pid else {
+        guard let pid,
+            (take.keepInitialField && take.target != nil)
+                || (pid == take.displayedPID && (take.pinnedPID == nil || take.pinnedPID == pid))
+        else {
             forgetRecipient(take)
             finishTranscription(take, released: released)
             return
@@ -220,12 +232,13 @@ extension AppModel {
             finishTranscription(take, released: released)
             return
         }
-        target.pinInput(input)
+        let keep = take.keepInitialField
+        target.pinInput(input, keepInitialField: keep)
         let job = take.job
         // AX calls into a slow application must not stall the waveform, menu or
         // Escape. The last field can only be confirmed, never replaced.
         take.focusRead = Task.detached(priority: .userInitiated) { [weak self] in
-            let valid = target.matchesAtRelease()
+            let valid = target.matchesAtRelease(keepInitialField: keep)
             guard !Task.isCancelled else { return }
             await self?.checkedRecipient(job: job, valid: valid, input: input, released: released)
         }
@@ -241,7 +254,8 @@ extension AppModel {
             !isLocked, !closing else { return }
         take.stopTracking()
         let foreground = NSWorkspace.shared.frontmostApplication
-        if !valid || take.displayedPID != foreground?.processIdentifier || input != EditorInput() {
+        let background = take.keepInitialField && take.target?.isInBackground == true
+        if !valid || (!background && (take.displayedPID != foreground?.processIdentifier || input != EditorInput())) {
             forgetRecipient(take)
         }
         finishTranscription(take, released: released)
@@ -368,7 +382,8 @@ extension AppModel {
             }
             let take = Taking(
                 key: key, target: target, project: projectID, probe: test, live: live, retry: retry != nil,
-                copyRequested: prefs.copyDictations && !privateMode, noteCaret: caret, stillMissing: stillMissing)
+                copyRequested: prefs.copyDictations && !privateMode, noteCaret: caret, stillMissing: stillMissing,
+                keepInitialField: external && prefs.keepInitialField)
             // A fallback note needs a second focus check after transcription, on the main thread.
             let note = !test && retry == nil && key.destination == .note
             var data: Fields = [
@@ -412,7 +427,7 @@ extension AppModel {
                 return
             }
 
-            if live {
+            if route.provider == "openai" {
                 let job = take.job
                 take.queue.async { [weak self] in
                     do { try Core.call("connect", ["id": job]) } catch {
@@ -424,7 +439,7 @@ extension AppModel {
                         }
                     }
                 }
-                if test { followLivePreview(job) }
+                if live && test { followLivePreview(job) }
             }
             let limit = DispatchWorkItem { [weak self, weak take] in
                 if let self, let take, self.active === take { self.finishTaking() }
@@ -483,7 +498,7 @@ extension AppModel {
             return
         }
         let released = DispatchTime.now().uptimeNanoseconds
-        let presses = take.followsFocus ? EditorInput() : nil
+        let presses = take.targetsField ? EditorInput() : nil
         take.released = .now
         take.ending = true
         timeLimit?.cancel()
@@ -499,7 +514,14 @@ extension AppModel {
         levels.value = 0
         phase = .processing
         let job = take.job
-        if take.live && take.followsFocus {
+        if startFailure != nil {
+            // No text can be delivered. Report the failure without waiting for the editor.
+            take.stopTracking()
+            finishTranscription(take, released: released)
+            refreshMenu()
+            return
+        }
+        if take.live && take.targetsField {
             // The final packet is in Rust. Let speech recognition and target
             // checks overlap. Only finish may use the validated text context.
             take.queue.async { _ = try? Core.call("sealLive", ["id": job]) }
@@ -635,7 +657,7 @@ extension AppModel {
     }
 
     func shouldCopy(_ reply: Fields, take: Taking) -> Bool {
-        take.copyRequested && prefs.copyDictations && !privateMode && !isLocked && !closing && take.followsFocus
+        take.copyRequested && prefs.copyDictations && !privateMode && !isLocked && !closing && take.targetsField
             && reply["sensitive"] as? Bool == false && reply["needsReview"] as? Bool == false
             && reply.string("warning").isEmpty && reply.string("rewriteWarning").isEmpty
             && !reply.string("text").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -735,19 +757,23 @@ extension AppModel {
         if shouldCopy(reply, take: take) { copy(text, silently: true) }
         func offer(_ hint: String?) {
             let details = [storageError, hint].compactMap { $0 }.joined(separator: " ")
-            let menuOnly = take.followsFocus && !(review.isEmpty ? prefs.showInsertionPanel : prefs.reviewCorrections)
+            let switched =
+                take.keepInitialField
+                && take.displayedPID != NSWorkspace.shared.frontmostApplication?.processIdentifier
+            let showPanel = review.isEmpty ? prefs.showInsertionPanel : prefs.reviewCorrections
+            let menuOnly = switched || (take.targetsField && !showPanel)
             queueDraft(
                 text, raw: reply.string("rawText"), message: review, allowsNote: take.destination != .field,
                 sourceID: reply.string("id"), project: take.destinationChanged ? nil : take.project,
                 destinationHint: details.isEmpty ? nil : details, unconfirmed: take.target?.attempted == true,
                 menuOnly: menuOnly, standard: take.shortcut.mode == "standard",
                 allowClipboard: reply["sensitive"] as? Bool == false, joinWords: joinWords)
-            let draft = take.followsFocus && review.isEmpty ? "draft" : "prepared"
+            let draft = take.targetsField && review.isEmpty ? "draft" : "prepared"
             recordDelivery(recordID, take.target?.attempted == true ? "uncertain" : draft)
         }
         // insert() checks window, editor identity, contents and selection immediately
         // before writing. Avoid another round of cross-process reads here.
-        guard take.followsFocus, review.isEmpty, let target = take.target, !take.needsConfirmation
+        guard take.targetsField, review.isEmpty, let target = take.target, !take.needsConfirmation
         else {
             offer(hint)
             return

@@ -44,7 +44,7 @@ use ui::*;
 use whisperless_core::Engine;
 type Result<T> = std::result::Result<T, String>;
 const ID: &str = "app.whisperless.Desktop";
-const BUILD: u32 = 10;
+const BUILD: u32 = 11;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Page {
     Home,
@@ -177,8 +177,6 @@ impl App {
             .build();
         window.add_css_class("whisperless");
         window.set_size_request(790, 520);
-        #[cfg(windows)]
-        window.connect_realize(desktop::fit_start_window);
         let header = gtk::HeaderBar::new();
         header.set_title_widget(Some(&gtk::Box::new(gtk::Orientation::Horizontal, 0)));
         window.set_titlebar(Some(&header));
@@ -204,7 +202,7 @@ impl App {
         message.set_accessible_role(gtk::AccessibleRole::Status);
         overlay.set_child(Some(&root));
         overlay.add_overlay(&message);
-        window.set_child(Some(&overlay));
+        crate::ui::window_content(&window, &overlay);
         let page = if prefs.setup {
             Page::Setup(0)
         } else {
@@ -987,7 +985,7 @@ fn main() -> glib::ExitCode {
                             w.close()
                         }
                     }));
-                    window.set_child(Some(&box_));
+                    crate::ui::window_content(&window, &box_);
                     window.present();
                     return glib::ExitCode::FAILURE;
                 }

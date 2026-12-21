@@ -7,7 +7,7 @@ stop() { printf 'Spokello: %s\n' "$1" >&2; exit 1; }
 
 [[ $# == 0 || ( $# == 1 && $1 == --github ) ]] || stop 'Aufruf: bash install.sh [--github]'
 [[ $EUID != 0 && $HOME == /* && $HOME != / ]] || stop 'Bitte ohne sudo im eigenen Benutzerkonto ausführen.'
-version=0.1.0
+version=0.1.1
 system=$(uname -sm)
 case "$system" in
     'Linux x86_64')
@@ -18,15 +18,15 @@ case "$system" in
         case "$id:$release" in
             arch:*|omarchy:*)
                 file="spokello-${version/-/}-1-x86_64.pkg.tar.zst"
-                sha=ab5c824b5970b71b4d7294343e26f9df828e2c21be34b704469318afbda65952
+                sha=5e31a363272f6e41cb180bba0c61823a9d7c836cbda23f8f23e4ac0df1fdbf6a
                 manager=(pacman -U --needed) ;;
             debian:13)
                 file="spokello_${version}-1_amd64.deb"
-                sha=f8dfe8cbdaf393d52f7031e8c20e6c6ecaa7a7d8580565eaf6d0c84776ce0b0f
+                sha=0c7638a98600a70fe1dad598a0e7deb904c71cc07363988abba888bd8f7e3cf2
                 manager=(apt install) ;;
             fedora:44)
                 file="spokello-$version-1.x86_64.rpm"
-                sha=230a58fcd3a6be6ed6725d67a547bb367615df4ab97c55cd6af47103b13fb679
+                sha=1ccd88ca607251c0182659c963cd7b0600ee0de68b86174aa5dc1f2dc96b4763
                 manager=(dnf install) ;;
             *) stop 'Unterstützt werden Arch/Omarchy, Debian 13 und Fedora 44 auf x86_64.' ;;
         esac
@@ -37,7 +37,7 @@ case "$system" in
     'Darwin arm64')
         [[ $(sw_vers -productVersion | cut -d. -f1) -ge 14 ]] || stop 'macOS 14 oder neuer erforderlich.'
         file="Spokello-$version-macos-arm64.zip"
-        sha=d6c65f8e106dd6c2fa0e74d0723cd66ef98aa1b5f66ed843f8c3750ebd24febc
+        sha=f0a431243ed4e60097215c1404b7119d80299c9ef5f49b4637585b73a705f8df
         hash=(shasum -a 256)
         base="$HOME/Applications"
         [[ ! -L $base ]] || stop 'Der persönliche Programme-Ordner ist ein Link.'
