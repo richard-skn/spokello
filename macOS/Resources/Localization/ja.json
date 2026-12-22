@@ -1174,5 +1174,13 @@
   "Die Schreibweise bleibt {0} ausgeschaltet, bis du sie aktivierst. Frühere Ersetzungen und Erklärungen bleiben gelöscht.": "この表記は有効にするまで{0}オフのままです。以前の置換と説明は復元されません。",
   "Löscht alle allgemeinen und projektspezifischen Wörter, Ersetzungen, Sperren und früheren Lernbelege. Notizen, Projekte und Verlauf bleiben erhalten.": "共通と各プロジェクトのすべての単語、置換、ブロック、過去の学習データを削除します。メモ、プロジェクト、履歴は残ります。",
   "Wörterbuch leeren": "辞書を空にする",
-  "{0} wird mit der Ersetzung, der Erklärung und einer möglichen Sperre gelöscht. Gespeicherte Texte bleiben unverändert.": "{0}と、その置換、説明、ブロックを削除します。保存済みのテキストは変更されません。"
+  "{0} wird mit der Ersetzung, der Erklärung und einer möglichen Sperre gelöscht. Gespeicherte Texte bleiben unverändert.": "{0}と、その置換、説明、ブロックを削除します。保存済みのテキストは変更されません。",
+  "Update {0} bereit": "更新 {0} の準備完了",
+  "Jetzt neu starten": "今すぐ再起動",
+  "Neu in Spokello {0}": "Spokello {0} の新機能",
+  "Spokello {0} ist installiert": "Spokello {0} をインストールしました",
+  "Bitte schließe die laufende Arbeit zuerst ab.": "実行中の作業を先に完了してください。",
+  "Update installiert. Öffne Spokello erneut.": "更新をインストールしました。Spokello を開き直してください。",
+  "Das Update konnte nicht installiert werden. Prüfe erneut.": "更新をインストールできませんでした。もう一度確認してください。",
+  "Update installieren und Spokello neu starten": "更新をインストールして Spokello を再起動"
 }

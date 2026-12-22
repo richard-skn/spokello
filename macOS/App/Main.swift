@@ -299,6 +299,7 @@ final class MacDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         model.mainVisible = true
         if model.selected == .meetings { model.overlay.dismissMeetingHint() }
         guard model.startupError.isEmpty, !model.isLocked else { return }
+        MacUpdates.shared.openedWindow(configured: model.prefs.complete)
         model.updateSystem()
         model.refreshForKeyWindow()
         updateStatus()
@@ -355,6 +356,17 @@ final class MacDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard flush() else { return .terminateCancel }
+        if MacUpdates.shared.restartRequested {
+            guard !paused, model.canRestartForUpdate else {
+                model.report(tr("Bitte schließe die laufende Arbeit zuerst ab."), error: true)
+                return .terminateCancel
+            }
+            guard MacUpdates.shared.installForRestart() else {
+                model.report(tr("Das Update konnte nicht installiert werden. Prüfe erneut."), error: true)
+                return .terminateCancel
+            }
+            return .terminateNow
+        }
         guard model.meeting.hasUnsavedContent && !model.isLocked else { return .terminateNow }
         let alert = NSAlert()
         alert.messageText = tr("Meeting vor dem Beenden sichern?")

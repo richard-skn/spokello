@@ -432,6 +432,7 @@ impl App {
         if let Some(panel) = self.live_panel() {
             page.append(&panel)
         }
+        self.release_details(&page, true);
         let p = self.prefs();
         if !self.0.key_error.borrow().is_empty() {
             let card = panel();

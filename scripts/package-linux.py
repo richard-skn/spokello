@@ -127,24 +127,27 @@ def pack_nfpm(folder, nfpm, kind, filename, config, contents, epoch):
 
 
 def package(folder, flavor, cpu, kind, files, version, epoch):
-    name = "whisperless-cli"
+    name = "spokello-cli"
     config = dict(name=name, arch="amd64" if cpu == "x86_64" else "arm64", platform="linux",
                   version_schema="none", version=version.replace("-", "~"), release="1",
                   maintainer="Spokello", license="LicenseRef-Spokello-Private-1.0", section="sound",
                   homepage="https://github.com/richard-skn/spokello",
-                  description="Spokello – Kommandozeile für Linux", conflicts=["whisperless"])
+                  description="Spokello – Kommandozeile für Linux", provides=["whisperless-cli"],
+                  conflicts=["whisperless", "spokello"])
     if kind == "archlinux":
-        config.update(version=version.replace("-", ""), archlinux={"packager": "Spokello"},
+        config["conflicts"].append("whisperless-cli")
+        config.update(replaces=["whisperless-cli<=0.1.1-1"], version=version.replace("-", ""), archlinux={"packager": "Spokello"},
                       depends=["glibc>=2.39", "openssl>=4", "pipewire-audio", "systemd", "ca-certificates"],
                       recommends=["whisper-cpp", "libsecret", "wl-clipboard>=2.3", "libnotify"])
         filename = f"spokello-cli-{config['version']}-1-{cpu}.pkg.tar.zst"
     elif kind == "deb":
-        config.update(depends=["libc6 (>= 2.31)", "libssl3 | libssl3t64", "pipewire-bin",
+        config["conflicts"].append("whisperless-cli")
+        config.update(replaces=["whisperless-cli (<= 0.1.1-1)"], depends=["libc6 (>= 2.31)", "libssl3 | libssl3t64", "pipewire-bin",
                                "systemd", "ca-certificates"],
                       suggests=["libsecret-tools", "wl-clipboard (>= 2.3)", "libnotify-bin"])
         filename = f"spokello-cli_{config['version']}-1_{flavor}.deb"
     else:
-        config.update(depends=["glibc >= 2.31", "libssl.so.3()(64bit)", "libcrypto.so.3()(64bit)",
+        config.update(replaces=["whisperless-cli <= 0.1.1-1"], depends=["glibc >= 2.31", "libssl.so.3()(64bit)", "libcrypto.so.3()(64bit)",
                                "/usr/bin/pw-record", "/usr/bin/loginctl", "ca-certificates"])
         filename = f"spokello-cli-{config['version']}-1.{cpu}.rpm"
     contents = {"usr/bin/whisperless-cli": files["bin/whisperless"],

@@ -2,7 +2,7 @@
 
 [Documentation](../README.md) · [Getting started](../GETTING-STARTED.md) · [Inside Spokello](../INSIDE.md) · [Project](../../README.md) · [Deutsch](../BUILD.md)
 
-Spokello 0.1.1 targets **Apple silicon running macOS 14 or later**. To install an existing package, follow the [installation guide](INSTALLATION.md). To build from source, run the commands below from the repository root.
+Spokello 0.1.2 targets **Apple silicon running macOS 14 or later**. To install an existing package, follow the [installation guide](INSTALLATION.md). To build from source, run the commands below from the repository root.
 
 ## Build the app
 
@@ -42,18 +42,18 @@ Use a clean working tree for the regular package verification. Eject an older im
 ```sh
 ./scripts/package.sh release
 ./scripts/verify-package.sh
-(cd dist && shasum -a 256 -c Spokello-0.1.1.dmg.sha256)
+(cd dist && shasum -a 256 -c Spokello-0.1.2.dmg.sha256)
 ```
 
-Packaging rebuilds the release app. The normal outputs for 0.1.1 are relative to `dist/`.
+Packaging rebuilds the release app. The normal outputs for 0.1.2 are relative to `dist/`.
 
 | File | Purpose |
 | --- | --- |
-| `Spokello-0.1.1.dmg` | Compressed image with **Install Spokello** |
-| `Spokello-0.1.1.dmg.sha256` | Checksum for that exact image |
-| `Spokello-0.1.1.dmg.build.txt` | Copy of the app's build record |
-| `installer/Spokello-0.1.1-Installer.zip` | The same animated installer as the DMG |
-| `installer/Spokello-0.1.1-macos-arm64.zip` | Direct package for the [updater](UPDATES.md), with only `Spokello.app` at the root |
+| `Spokello-0.1.2.dmg` | Compressed image with **Install Spokello** |
+| `Spokello-0.1.2.dmg.sha256` | Checksum for that exact image |
+| `Spokello-0.1.2.dmg.build.txt` | Copy of the app's build record |
+| `installer/Spokello-0.1.2-Installer.zip` | The same animated installer as the DMG |
+| `installer/Spokello-0.1.2-macos-arm64.zip` | Direct package for the [updater](UPDATES.md), with only `Spokello.app` at the root |
 
 Each ZIP also has a matching `.sha256` file. The [packaging script](../../scripts/package-installer.sh) embeds the app at `Contents/Helpers/Spokello.app` inside the installer. The installer has its own identifier, requests no recording access and does not start the app. [dmg-art.swift](../../scripts/dmg-art.swift) draws the artwork in AppKit and writes the Finder layout while the working image is mounted without a Finder window. Finder versions and view preferences can affect the presentation.
 
@@ -76,9 +76,9 @@ For use in the shared Applications folder, the installer ZIP and direct update Z
 
 [Package verification](../../scripts/verify-package.sh) checks the build record and checksums, mounts the DMG read-only, compares the embedded app with the release bundle and ejects the image. It verifies identifiers, signatures, architecture, dependency notices and Finder metadata, including window dimensions, artwork and icon placement. It also unpacks both ZIPs, checks their structure and signatures, and compares their apps with the local release. It neither installs nor launches the app. Publishing an update also requires a [signed update catalog](UPDATES.md).
 
-To verify the signed 0.1.1 [catalog](UPDATES.md), provide all five desktop packages, their checksum files and both catalog files. Run `python3 -IB scripts/sign-updates.py "$PACKAGE_DIR" --desktop-only --verify`.
+To verify the signed 0.1.2 [catalog](UPDATES.md), provide all five desktop packages, the Android APK, their checksum files and both catalog files. Run `python3 -IB scripts/sign-updates.py "$PACKAGE_DIR" --desktop-only --verify`.
 
-A checksum beside a download detects damaged bytes. Someone who can replace both files can also supply a new checksum. Compare against a trusted, independently obtained value before distributing a package. The scripts sign locally and never upload files or grant permissions. 0.1.1 has an ad hoc signature and no Apple notarization. Developer ID signing and notarization are separate distribution steps. A rebuild may prompt macOS to request permissions again.
+A checksum beside a download detects damaged bytes. Someone who can replace both files can also supply a new checksum. Compare against a trusted, independently obtained value before distributing a package. The scripts sign locally and never upload files or grant permissions. 0.1.2 has an ad hoc signature and no Apple notarization. Developer ID signing and notarization are separate distribution steps. A rebuild may prompt macOS to request permissions again.
 
 ## Install your build
 
@@ -91,7 +91,7 @@ The installer checks the signature, build and directory identity again before sw
 **In Terminal**, run `./scripts/install.sh` from a trusted checkout to build and install under `~/Applications/Spokello.app`. Add `--system` for a writable `/Applications`. If a copy already exists in the other location, select that location explicitly. To update the system-wide copy from your own DMG after quitting the app, run
 
 ```sh
-./scripts/install.sh --system --update --from-dmg dist/Spokello-0.1.1.dmg
+./scripts/install.sh --system --update --from-dmg dist/Spokello-0.1.2.dmg
 ```
 
 For a local repack, use the image in `dist/installer/local/`. Keep the matching checksum alongside it. The script accepts the current installer image and the older two-icon layout. Only `--update` authorizes replacement. The script verifies identity, version, signature, architecture and staged contents on the destination volume. If the final move fails, it attempts to restore the previous app. It leaves personal data, login items and permissions alone and does not launch the app.

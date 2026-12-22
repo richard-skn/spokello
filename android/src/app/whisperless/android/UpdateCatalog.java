@@ -91,6 +91,8 @@ final class UpdateCatalog {
                 String version = entry.tag.substring(1);
                 if (stable && (entry.prerelease || version.contains("-"))) continue;
                 if (!UpdateRelease.newer(version, installed)) continue;
+                // A desktop-only release has no Android asset. An APK still requires a signed manifest.
+                if (!entry.ids.containsKey(entry.apk())) continue;
                 if (!entry.hasAsset(entry.apk(), UpdateRelease.MAX_APK)
                         || !entry.hasAsset(UpdateRelease.MANIFEST, UpdateRelease.MAX_MANIFEST)
                         || !entry.hasAsset(UpdateRelease.SIGNATURE, UpdateRelease.MAX_SIGNATURE)) {

@@ -764,5 +764,11 @@
   "„{0}“ anwenden": "Usar “{0}”",
   "„{0}“ bearbeiten": "Editar “{0}”",
   "„{0}“ löschen?": "Excluir “{0}”?",
-  "TXT, TSV oder JSON · bis 500 Zeilen und 256 KiB. Pro Projekt sind mit den allgemeinen Begriffen bis zu 256 Ersetzungen möglich.": "TXT, TSV ou JSON · até 500 linhas e 256 KiB. Até 256 substituições por projeto, incluindo as gerais."
+  "TXT, TSV oder JSON · bis 500 Zeilen und 256 KiB. Pro Projekt sind mit den allgemeinen Begriffen bis zu 256 Ersetzungen möglich.": "TXT, TSV ou JSON · até 500 linhas e 256 KiB. Até 256 substituições por projeto, incluindo as gerais.",
+  "Update {0} bereit": "Atualização {0} pronta",
+  "Jetzt neu starten": "Reiniciar agora",
+  "Neu in Spokello {0}": "Novidades do Spokello {0}",
+  "Spokello {0} ist installiert": "Spokello {0} instalado",
+  "Update installiert. Öffne Spokello erneut.": "Atualização instalada. Abra o Spokello novamente.",
+  "Spokello {0} ist bereit zum Neustart.": "Spokello {0} está pronto para reiniciar."
 }

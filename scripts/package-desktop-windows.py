@@ -268,33 +268,37 @@ def payload(tmp, files):
                  if (name.startswith("share/locale/") and not name.startswith("share/locale/de/"))
                  or (name.startswith("share/icons/Adwaita/symbolic/")
                      and Path(name).name in new_icons))
-    folders = {""}
-    alpha_folders = {""}
+    # Only clean a path in a backup if that build already shipped it.
+    first_build = {name: 10 for name in added}
+    first_build["share/icons/Adwaita/symbolic/ui/window-close-symbolic.svg"] = 12
+    folders = {"": 0}
     for name, data in files.items():
         if not re.fullmatch(r"[A-Za-z0-9_+.-]+(?:/[A-Za-z0-9_+.-]+)*", name) or ".." in name:
             raise SystemExit("Ungültiger Paketpfad.")
         path = tmp / "payload" / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
-        parents = {str(p).replace("/", "\\") for p in Path(name).parents if p != Path(".")}
-        folders.update(parents)
-        if name not in added:
-            alpha_folders.update(parents)
+        since = first_build.get(name, 0)
+        for parent in Path(name).parents:
+            if parent != Path("."):
+                folder = str(parent).replace("/", "\\")
+                folders[folder] = min(since, folders.get(folder, since))
     lines = ["!macro CheckFolders ROOT ERROR"]
     for folder in sorted(folders):
         suffix = "\\" + folder if folder else ""
         lines.append('  !insertmacro CheckFolder "${ROOT}' + suffix + '" ${ERROR}')
     lines.extend(["!macroend", "!macro RemoveFiles ROOT"])
-    for name in sorted(files.keys() - added):
-        lines.append('  Delete "${ROOT}\\' + name.replace("/", "\\") + '"')
-    lines.extend(['  ${If} "${ROOT}" != "$Backup"', '  ${OrIf} $OldBuild >= 10'])
-    for name in sorted(files.keys() & added):
-        lines.append('    Delete "${ROOT}\\' + name.replace("/", "\\") + '"')
-    for folder in sorted(folders - alpha_folders, reverse=True):
-        lines.append('    RMDir "${ROOT}\\' + folder + '"')
-    lines.append("  ${EndIf}")
-    for folder in sorted(alpha_folders - {""}, reverse=True):
-        lines.append('  RMDir "${ROOT}\\' + folder + '"')
+    for since in sorted({0, *first_build.values()}, reverse=True):
+        if since:
+            lines.extend(['  ${If} "${ROOT}" != "$Backup"', f'  ${{OrIf}} $OldBuild >= {since}'])
+        for name in sorted(files):
+            if first_build.get(name, 0) == since:
+                lines.append('    Delete "${ROOT}\\' + name.replace("/", "\\") + '"')
+        for folder in sorted(folders, reverse=True):
+            if folder and folders[folder] == since:
+                lines.append('    RMDir "${ROOT}\\' + folder + '"')
+        if since:
+            lines.append("  ${EndIf}")
     lines.append("!macroend")
     (tmp / "payload.nsh").write_text("\n".join(lines) + "\n", encoding="utf-8")
 

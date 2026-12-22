@@ -55,3 +55,9 @@ END;
 CREATE TRIGGER IF NOT EXISTS expire_delivery_wait AFTER DELETE ON counted BEGIN
   UPDATE dictation_delivery SET wait_ms=NULL WHERE id=OLD.id AND wait_ms IS NOT NULL;
 END;
+
+-- One high-water mark for the visible desktop app. Background jobs and the CLI never advance it.
+CREATE TABLE IF NOT EXISTS desktop_release (
+  singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+  build INTEGER NOT NULL CHECK(build>0)
+) STRICT;

@@ -2,11 +2,11 @@
 
 [Documentation](../README.md) · [Getting started](../GETTING-STARTED.md) · [Inside Spokello](../INSIDE.md) · [Project](../../README.md) · [Deutsch](../ARCH-PAKET.md)
 
-[Download the 0.1.1 Pacman package for x86_64](https://github.com/richard-skn/spokello/releases/download/v0.1.1/spokello-0.1.1-1-x86_64.pkg.tar.zst) · [Download and verify the package](GITHUB-INSTALLATION.md)
+[Download the 0.1.2 Pacman package for x86_64](https://github.com/richard-skn/spokello/releases/download/v0.1.2/spokello-desktop-0.1.2-1-x86_64.pkg.tar.zst) · [Download and verify the package](GITHUB-INSTALLATION.md)
 
 The public desktop package includes the GTK app, a background service for your graphical session and the command line. No GitHub account or compiler is required. For a source build or a standalone CLI package, see [Building and running on Arch](ARCH-LINUX.md).
 
-Use `spokello` to open the desktop app. The existing `whisperless` package identifier and command remain available so pacman upgrades your current installation and scripts keep working. The standalone CLI installer also creates `spokello` if the name is free.
+Use `spokello` to open the desktop app. The Pacman package is called `whisperless` through 0.1.1 and [`spokello` after that](LINUX.md#package-names-in-012). The `whisperless` command stays available for scripts. The standalone CLI installer also creates `spokello` if the name is free.
 
 ## Install the desktop package
 
@@ -15,17 +15,17 @@ Use the **GTK desktop package** if you want a window. The older CLI packages and
 Open a terminal in the download directory. Check the digest against a trusted value obtained independently. A `.sha256` file from the same download cannot establish its origin by itself.
 
 ```sh
-sha256sum ./spokello-0.1.1-1-x86_64.pkg.tar.zst
-pacman -Qlp ./spokello-0.1.1-1-x86_64.pkg.tar.zst
+sha256sum ./spokello-desktop-0.1.2-1-x86_64.pkg.tar.zst
+pacman -Qlp ./spokello-desktop-0.1.2-1-x86_64.pkg.tar.zst
 ```
 
 Look for both `usr/bin/whisperless-gtk` and `whisperless.service` in the file list. If either is missing, stop and check which edition you downloaded. The local package has no distribution signature. Keep your system's signature policies in place.
 
 ```sh
-sudo pacman -U ./spokello-0.1.1-1-x86_64.pkg.tar.zst
+sudo pacman -U ./spokello-desktop-0.1.2-1-x86_64.pkg.tar.zst
 ```
 
-[Pacman](https://man.archlinux.org/man/pacman.8.en) installs or updates `whisperless`. Automatic startup is off by default. Open **Spokello** from the application menu or run `/usr/bin/whisperless` as your regular user. If you see a terminal command instead of a window, run `command -v whisperless`. An earlier copy in `~/.local/bin` can take precedence. The menu launches `/usr/bin/whisperless-gtk` directly.
+[Pacman](https://man.archlinux.org/man/pacman.8.en) installs 0.1.2 as `whisperless`. Automatic startup is off by default. Open **Spokello** from the application menu or run `/usr/bin/whisperless` as your regular user. If you see a terminal command instead of a window, run `command -v whisperless`. An earlier copy in `~/.local/bin` can take precedence. The menu launches `/usr/bin/whisperless-gtk` directly.
 
 To install **from the full source tree**, run `./scripts/install.sh` as your regular user from the repository root. The script checks for missing packages and asks you to confirm installation through Pacman. If you installed Rustup through Pacman, it can [fetch the project's Rust toolchain](https://rust-lang.github.io/rustup/environment-variables.html). This source build needs a separate helper for local recognition. The published desktop package already includes it.
 
@@ -85,17 +85,17 @@ Only for an older Hyprlang `.conf` configuration, use `exec-once = /usr/bin/whis
 
 With automatic updates enabled, Spokello checks GitHub at startup and roughly every six hours. Public downloads require no sign-in. If you previously enabled private access, turn off **Private GitHub access** under **General**. In Alpha 8 the switch is called **Privates GitHub-Repository**. Click **Check**. If a newer signed release is available, the app downloads the matching package.
 
-Finish recordings and save open notes and meetings. Click **Install** and confirm the system prompt. This requires Polkit and a graphical authentication agent. Quit and reopen Spokello after installation. See [Updates](UPDATES.md) for details.
+Finish recordings and save open notes and meetings. Click **Install** and confirm the system prompt. This requires Polkit and a graphical authentication agent. Choose **Restart now** at the bottom left after installation. In earlier releases, quit and reopen Spokello. See [Updates](UPDATES.md) for details.
 
-To update manually, quit the app, install the next verified desktop package with `sudo pacman -U ./FILE.pkg.tar.zst` and start the app as before. An old terminal-only package named `whisperless` would replace the desktop. The current separate CLI package is named `whisperless-cli`.
+To update manually, quit the app, install the next verified desktop package with `sudo pacman -U ./FILE.pkg.tar.zst` and start the app as before. On the [first upgrade](LINUX.md#package-names-in-012), check that Pacman replaces `whisperless` with `spokello`.
 
-To uninstall, disable your chosen startup method, quit the app and run `sudo pacman -R whisperless`. Your files and keyring entries remain separate.
+To uninstall, disable your chosen startup method, quit the app and run `sudo pacman -R spokello` (use `sudo pacman -R whisperless` through 0.1.1). Your files and keyring entries remain separate.
 
 ## Use the CLI or a standalone archive
 
 The desktop package ships both programs. Its `whisperless` launcher accepts existing CLI commands such as `spokello mic test`. **`spokello cancel` cancels CLI dictation. `whisperless-gtk --cancel` cancels desktop recording.** Add separate CLI shortcuts only if you need them and they do not conflict with desktop bindings.
 
-The examples below use `whisperless`. If you installed only the separate `whisperless-cli` Pacman package, use `whisperless-cli` in its place.
+The examples below use `whisperless`. If you installed only the separate `spokello-cli` Pacman package, use `whisperless-cli` in its place.
 
 ### Install the CLI archive without a compiler
 

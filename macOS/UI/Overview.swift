@@ -2,6 +2,7 @@ import SwiftUI
 
 struct Overview: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject private var updates = MacUpdates.shared
 
     private var missing: [(String, SectionID)] {
         var result: [(String, SectionID)] = []
@@ -28,7 +29,24 @@ struct Overview: View {
             let shortcuts = model.prefs.visibleShortcuts.filter(\.enabled)
             let paused = model.privateMode || !model.settings.flag("stats")
             let showStatus = !missing.isEmpty || paused
-            VStack(alignment: .leading, spacing: compact ? 13 : 20) {
+            let content = VStack(alignment: .leading, spacing: compact ? 13 : 20) {
+                if updates.showChanges, let release = updates.installed {
+                    PanelGroup {
+                        VStack(alignment: .leading, spacing: 9) {
+                            HStack {
+                                Label(tr("Spokello {0} ist installiert", release.version), systemImage: "checkmark.circle.fill")
+                                    .font(.headline).foregroundStyle(Color.whisper)
+                                    .accessibilityAddTraits(.isHeader)
+                                Spacer()
+                                Button { updates.showChanges = false } label: {
+                                    Image(systemName: "xmark").frame(width: 24, height: 24)
+                                }
+                                .buttonStyle(.borderless).accessibilityLabel(tr("Schließen"))
+                            }
+                            ReleaseBullets(release: release)
+                        }.padding(.horizontal, 17).padding(.vertical, 12)
+                    }
+                }
                 if showStatus {
                     HStack(spacing: 10) {
                         if let next = missing.first {
@@ -80,6 +98,11 @@ struct Overview: View {
             }
             .frame(maxWidth: 1090, alignment: .leading).padding(.horizontal, 30).padding(.top, 7).padding(.bottom, 14)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            if updates.showChanges {
+                ScrollView { content }
+            } else {
+                content
+            }
         }
     }
 

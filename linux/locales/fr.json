@@ -764,5 +764,11 @@
   "„{0}“ anwenden": "Utiliser « {0} »",
   "„{0}“ bearbeiten": "Modifier « {0} »",
   "„{0}“ löschen?": "Supprimer « {0} » ?",
-  "TXT, TSV oder JSON · bis 500 Zeilen und 256 KiB. Pro Projekt sind mit den allgemeinen Begriffen bis zu 256 Ersetzungen möglich.": "TXT, TSV ou JSON · 500 lignes et 256 Kio maximum. Jusqu’à 256 remplacements par projet, termes généraux compris."
+  "TXT, TSV oder JSON · bis 500 Zeilen und 256 KiB. Pro Projekt sind mit den allgemeinen Begriffen bis zu 256 Ersetzungen möglich.": "TXT, TSV ou JSON · 500 lignes et 256 Kio maximum. Jusqu’à 256 remplacements par projet, termes généraux compris.",
+  "Update {0} bereit": "Mise à jour {0} prête",
+  "Jetzt neu starten": "Redémarrer",
+  "Neu in Spokello {0}": "Nouveautés de Spokello {0}",
+  "Spokello {0} ist installiert": "Spokello {0} est installé",
+  "Update installiert. Öffne Spokello erneut.": "Mise à jour installée. Rouvrez Spokello.",
+  "Spokello {0} ist bereit zum Neustart.": "Spokello {0} est prêt à redémarrer."
 }

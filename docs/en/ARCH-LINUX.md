@@ -2,12 +2,12 @@
 
 [Documentation](../README.md) · [Getting started](../GETTING-STARTED.md) · [Inside Spokello](../INSIDE.md) · [Project](../../README.md) · [Deutsch](../ARCH-LINUX.md)
 
-[Get 0.1.1 for Arch x86_64 and Omarchy](GITHUB-INSTALLATION.md#arch-linux-and-omarchy) · [Install, configure shortcuts and start at sign-in](ARCH-PAKET.md)
+[Get 0.1.2 for Arch x86_64 and Omarchy](GITHUB-INSTALLATION.md#arch-linux-and-omarchy) · [Install, configure shortcuts and start at sign-in](ARCH-PAKET.md)
 
 The [GTK desktop app](../../linux/src/main.rs) and the command line share a Rust core. If you just want to run the app, [verify the desktop package](ARCH-PAKET.md#install-the-desktop-package) and install it from your download directory.
 
 ```sh
-sudo pacman -U ./spokello-0.1.1-1-x86_64.pkg.tar.zst
+sudo pacman -U ./spokello-desktop-0.1.2-1-x86_64.pkg.tar.zst
 ```
 
 Open **Spokello** from the application menu. Installation leaves the app and its user service stopped until you start them.
@@ -20,12 +20,12 @@ Use a current x86_64 Arch system with [Rust and Cargo](https://archlinux.org/pac
 
 ```sh
 python3 scripts/package-desktop-arch.py
-sudo pacman -U ./target/arch-desktop/spokello-0.1.1-1-x86_64.pkg.tar.zst
+sudo pacman -U ./target/arch-desktop/spokello-desktop-0.1.2-1-x86_64.pkg.tar.zst
 ```
 
 The [packager](../../scripts/package-desktop-arch.py) builds both programs in release mode for `x86_64-unknown-linux-gnu` with `--locked`. GTK uses [linux/Cargo.lock](../../linux/Cargo.lock) and the CLI uses the [workspace lockfile](../../Cargo.lock). [desktop-notices.py](../../scripts/desktop-notices.py) collects notices for both dependency trees from the local Cargo cache. Review [dependencies and licenses](ABHAENGIGKEITEN.md) separately.
 
-For local speech recognition, add `--local-whisper target/linux-whisper` with a [prepared CPU helper](LINUX.md#build-the-desktop-packages), or install a trusted system copy of `whisper-cli`. The published 0.1.1 desktop package includes the helper.
+For local speech recognition, add `--local-whisper target/linux-whisper` with a [prepared CPU helper](LINUX.md#build-the-desktop-packages), or install a trusted system copy of `whisper-cli`. The published 0.1.2 desktop package includes the helper.
 
 ### Package prebuilt binaries in CI
 
@@ -42,7 +42,7 @@ python3 scripts/package-desktop-arch.py \
     --out target/arch-desktop
 ```
 
-Keep the resulting `spokello-0.1.1-1-x86_64.pkg.tar.zst` and its `.sha256` file together. The packager inspects the ELF files without executing them. It checks architecture, version, dynamic loader, OpenSSL and GTK imports. The highest glibc symbol version imported by either binary sets the minimum glibc requirement. [PKGINFO.in](../../linux/packaging/arch/PKGINFO.in) lists the other dependencies.
+Keep the resulting `spokello-desktop-0.1.2-1-x86_64.pkg.tar.zst` and its `.sha256` file together. The packager inspects the ELF files without executing them. It checks architecture, version, dynamic loader, OpenSSL and GTK imports. The highest glibc symbol version imported by either binary sets the minimum glibc requirement. [PKGINFO.in](../../linux/packaging/arch/PKGINFO.in) lists the other dependencies.
 
 For repeatable builds use identical inputs and tool versions. `SOURCE_DATE_EPOCH` sets timestamps. The fallback is the current Git revision's timestamp, or Unix time zero without Git. The script writes [`.PKGINFO`](https://alpm.archlinux.page/specifications/PKGINFO.5.html) and `.MTREE` with SHA-256 digests, then checks the compressed package contents. It preserves existing files that differ. Choose a fresh `--out` directory for changed inputs. Packaging neither signs nor publishes the result.
 
@@ -64,7 +64,7 @@ For recording, the desktop needs [`pw-dump` from PipeWire](https://archlinux.org
 
 ## Build the standalone CLI
 
-The following installation paths are for terminal use. If you already installed the desktop package, skip to [CLI setup](#set-up-the-cli) and use `whisperless-cli` for an explicit CLI invocation. The standalone Pacman package `whisperless-cli` conflicts with the desktop package `whisperless`.
+The following installation paths are for terminal use. If you already installed the desktop package, skip to [CLI setup](#set-up-the-cli) and use `whisperless-cli` for an explicit CLI invocation. The standalone Pacman package `spokello-cli` conflicts with the desktop package [`spokello`](LINUX.md#package-names-in-012).
 
 ### Check prerequisites
 
@@ -142,7 +142,7 @@ Run [package-arch.py](../../scripts/package-arch.py) from a clean checkout with 
 
 This builds offline for `x86_64-unknown-linux-gnu`. On a different host OS, supply a cross-linker, the Rust target libraries and OpenSSL 4 headers and libraries. The script does not set up the toolchain.
 
-The result is `dist/Spokello-0.1.1-Arch-x86_64.tar.gz` and a checksum. The archive contains the program, its digest, build information, the [quick guide](ARCH-PAKET.md), two installation scripts and [license notices](ABHAENGIGKEITEN.md). Preserve any different archive with the same name before rebuilding.
+The result is `dist/Spokello-0.1.2-Arch-x86_64.tar.gz` and a checksum. The archive contains the program, its digest, build information, the [quick guide](ARCH-PAKET.md), two installation scripts and [license notices](ABHAENGIGKEITEN.md). Preserve any different archive with the same name before rebuilding.
 
 Verify the complete archive independently before running anything inside. In the extracted directory, `./scripts/check-arch.sh --prebuilt` checks the Linux loader and OpenSSL 4 files. `./scripts/install.sh --prebuilt` checks the copied binary's SHA-256 and ELF header without executing it.
 

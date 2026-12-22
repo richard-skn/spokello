@@ -29,12 +29,21 @@ def main():
     guide = (ROOT / "docs/INSTALLATION.md").read_bytes()
     terms = (ROOT / "LICENSE").read_bytes()
     github = (ROOT / "docs/GITHUB-INSTALLATION.md").read_bytes()
-    shell = (ROOT / "scripts/desktop/install.sh").read_bytes()
+    # When rechecking a published release, bundle its original pinned installer.
+    # New staging folders use the source script. Both must pass the same checks.
+    script = args.packages / "install.sh"
+    if not script.exists():
+        script = ROOT / "scripts/desktop/install.sh"
+    if script.is_symlink() or not script.is_file() or script.stat().st_size > 65536:
+        parser.error("Ungültiges Installationsskript.")
+    shell = script.read_bytes()
     cmd = (ROOT / "scripts/desktop/install.cmd").read_text(encoding="ascii").replace("\n", "\r\n").encode()
     if f"version={version}\n".encode() not in shell or version.encode() not in guide:
         parser.error("Version der Anleitung oder des Installers prüfen.")
     if digest(shell).encode() not in github or catalog["assets"]["windows-x86_64"]["sha256"].encode() not in github:
         parser.error("Prüfsummen der GitHub-Befehle aktualisieren.")
+    if catalog["assets"]["arch-x86_64"]["name"].startswith("spokello-desktop-") and b"spokello-desktop" not in shell:
+        parser.error("Linux-Dateinamen im Installer prüfen.")
 
     bundles = {
         "Linux": (["arch-x86_64", "debian-x86_64", "fedora-x86_64"], "install.sh", shell),

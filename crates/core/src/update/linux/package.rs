@@ -6,10 +6,11 @@ use std::path::Path;
 const QUERY: &str = "/usr/bin/dpkg-query";
 const DEB: &str = "/usr/bin/dpkg-deb";
 const DEB_INSTALLED: &str = "--showformat=${Package} ${Version} ${Architecture} ${Status}\\n";
-const DEB_FILE: &str = "--showformat=${Package} ${Version} ${Architecture}${Replaces}${Breaks}\\n";
+// Allow only the reviewed transition from the final package named whisperless.
+const DEB_FILE: &str =
+    "--showformat=${Package} ${Version} ${Architecture}|${Replaces}|${Breaks}\\n";
 const RPM_INFO: &str = "%{NAME} %{EPOCHNUM}:%{VERSION}-%{RELEASE} %{ARCH}\\n";
-const RPM_FILE: &str =
-    "%{NAME} %{EPOCHNUM}:%{VERSION}-%{RELEASE} %{ARCH}%|OBSOLETENAME?{ obsolete}:{}|\\n";
+const RPM_FILE: &str = "%{NAME} %{EPOCHNUM}:%{VERSION}-%{RELEASE} %{ARCH}|[%{OBSOLETENAME} %{OBSOLETEFLAGS:depflags} %{OBSOLETEVERSION}]\\n";
 
 fn exact(bytes: Vec<u8>, expected: &str) -> Result<()> {
     if bytes != expected.as_bytes() {
@@ -27,29 +28,29 @@ fn installed(
     match format {
         Format::Arch => {
             exact(
-                run(PACMAN, &["-Q", "whisperless"])?,
-                &format!("whisperless {v}\n"),
+                run(PACMAN, &["-Q", "spokello"])?,
+                &format!("spokello {v}\n"),
             )?;
             for file in [BINARY, MARKER] {
-                exact(run(PACMAN, &["-Qoq", file])?, "whisperless\n")?;
+                exact(run(PACMAN, &["-Qoq", file])?, "spokello\n")?;
             }
         }
         Format::Deb => {
             exact(
-                run(QUERY, &["--show", DEB_INSTALLED, "whisperless"])?,
-                &format!("whisperless {v} amd64 install ok installed\n"),
+                run(QUERY, &["--show", DEB_INSTALLED, "spokello"])?,
+                &format!("spokello {v} amd64 install ok installed\n"),
             )?;
             for file in [BINARY, MARKER] {
                 exact(
                     run(QUERY, &["--search", file])?,
-                    &format!("whisperless: {file}\n"),
+                    &format!("spokello: {file}\n"),
                 )?;
             }
         }
         Format::Rpm => {
-            let identity = format!("whisperless 0:{v} x86_64\n");
+            let identity = format!("spokello 0:{v} x86_64\n");
             exact(
-                run(RPM, &["-q", "--queryformat", RPM_INFO, "whisperless"])?,
+                run(RPM, &["-q", "--queryformat", RPM_INFO, "spokello"])?,
                 &identity,
             )?;
             for file in [BINARY, MARKER] {
@@ -75,15 +76,12 @@ pub(super) fn install(
     installed(format, env!("CARGO_PKG_VERSION"), &mut run)?;
     match format {
         Format::Arch => {
-            exact(
-                run(PACMAN, &["-Qp", path])?,
-                &format!("whisperless {new}\n"),
-            )?;
+            exact(run(PACMAN, &["-Qp", path])?, &format!("spokello {new}\n"))?;
             // Pacman can add missing dependencies. Refuse any transaction other than
             // the one expected package, with exactly the signed version and architecture.
             exact(
                 run(PACMAN, &["-Up", "--print-format", "%n %v %a", path])?,
-                &format!("whisperless {new} x86_64\n"),
+                &format!("spokello {new} x86_64\n"),
             )?;
             signed.valid_now()?;
             run(PACMAN, &["-U", "--noconfirm", "--needed", path])?;
@@ -91,7 +89,7 @@ pub(super) fn install(
         Format::Deb => {
             exact(
                 run(DEB, &["--show", DEB_FILE, path])?,
-                &format!("whisperless {new} amd64\n"),
+                &format!("spokello {new} amd64|whisperless (<= 0.1.1-1)|\n"),
             )?;
             run(
                 DPKG,
@@ -127,7 +125,7 @@ pub(super) fn install(
                         path,
                     ],
                 )?,
-                &format!("whisperless 0:{new} x86_64\n"),
+                &format!("spokello 0:{new} x86_64|whisperless <= 0.1.1-1\n"),
             )?;
             run(RPM, &["--test", "--freshen", path])?;
             signed.valid_now()?;

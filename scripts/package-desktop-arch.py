@@ -210,7 +210,7 @@ def main():
     files[".PKGINFO"] = metadata.format(version=pkgver, epoch=epoch, glibc=glibc,
                                        size=sum(map(len, files.values()))).encode()
     package = archive(files, epoch)
-    name = f"spokello-{pkgver}-1-x86_64.pkg.tar.zst"
+    name = f"spokello-desktop-{pkgver}-1-x86_64.pkg.tar.zst"
     digest = ARCH["checksum"](name, package)
     args.out.mkdir(parents=True, exist_ok=True)
     ARCH["write_once"](args.out / name, package)

@@ -65,7 +65,8 @@ final class UpdateOptions implements SharedPreferences.OnSharedPreferenceChangeL
         String ready = updates.prefs.getString("ready", "");
         String hint = updates.automatic() && !updates.prefs.getBoolean("scheduled", true)
                 ? "\nAndroid erlaubt derzeit nur die Suche beim Öffnen." : "";
-        status.setText("Installiert · " + Publisher.VERSION + " (" + Publisher.BUILD + ")\n"
+        String changes = Publisher.CHANGES.isEmpty() ? "" : Publisher.CHANGES + "\n\n";
+        status.setText("Installiert · " + Publisher.VERSION + " (" + Publisher.BUILD + ")\n" + changes
                 + updates.prefs.getString("status", "Du kannst jederzeit nach Updates suchen.") + hint);
         install.setVisibility(ready.isEmpty() ? View.GONE : View.VISIBLE);
         install.setText(app.getPackageManager().canRequestPackageInstalls()

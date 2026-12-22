@@ -2,18 +2,22 @@
 
 # Spokello für Android
 
-**[Android 0.1.0 herunterladen](https://github.com/richard-skn/spokello/releases/download/v0.1.0/Spokello-0.1.0.apk) · [SHA-256-Prüfsumme](https://github.com/richard-skn/spokello/releases/download/v0.1.0/Spokello-0.1.0.apk.sha256)**
+**[Android 0.1.2 herunterladen](https://github.com/richard-skn/spokello/releases/download/v0.1.2/Spokello-0.1.2.apk) · [SHA-256-Prüfsumme](https://github.com/richard-skn/spokello/releases/download/v0.1.2/Spokello-0.1.2.apk.sha256)**
 
-Für Android ab 12 gibt es die APK **0.1.0** (Build 10, `app.whisperless.android`). Auf Android diktierst du in einen bearbeitbaren Entwurf und kannst ihn anschließend kopieren oder teilen. Die App ersetzt keine Systemtastatur.
+Für Android ab 12 gibt es die APK **0.1.2** (Build 12, `app.whisperless.android`). Auf Android diktierst du in einen bearbeitbaren Entwurf und kannst ihn anschließend kopieren oder teilen. Die App ersetzt keine Systemtastatur.
 
 ## Erstes Diktat
 
-1. Vergleiche zuerst die SHA-256-Summe mit der veröffentlichten Prüfsumme. Öffne dann die Datei `Spokello-0.1.0.apk` auf deinem Android-Gerät. Prüfe bei der Installation den App-Namen. Für Updates brauchst du eine APK mit derselben [Signatur](https://developer.android.com/studio/publish/app-signing). Eine Deinstallation löscht die lokalen Einstellungen und Schlüssel.
+1. Vergleiche zuerst die SHA-256-Summe mit der veröffentlichten Prüfsumme. Öffne dann die Datei `Spokello-0.1.2.apk` auf deinem Android-Gerät. Prüfe bei der Installation den App-Namen. Für Updates brauchst du eine APK mit derselben [Signatur](https://developer.android.com/studio/publish/app-signing). Eine Deinstallation löscht die lokalen Einstellungen und Schlüssel.
 2. Die App startet mit **Auf diesem Gerät**. Android braucht dafür einen lokalen Erkennungsdienst und das passende Sprachpaket für die Systemsprache. Fehlt der Dienst, kannst du den Entwurf weiter von Hand bearbeiten oder einen Anbieter wählen.
 3. Öffne bei Bedarf die **Einstellungen** über die Regler oben rechts. Wähle **Spracherkennung**, danach das Modell. Füge bei einem Cloud-Dienst deinen eigenen API-Schlüssel ein. **OK** speichert die Auswahl lokal. Die Eingabe wird auf Format und bekannte Verwechslungen geprüft. Eine Onlineprüfung findet beim Speichern nicht statt.
 4. Erlaube das Mikrofon. Die Freigabe startet keine Aufnahme. Tippe zum Starten und Stoppen auf die Sprechtaste. Bei **Beim Sprechen halten** beendet Loslassen die Aufnahme. Ziehe zum Verwerfen den Finger von der Taste. Mit Tastatur und Bedienungshilfen schaltet die Taste bei jedem Auslösen um.
 5. Bei der lokalen Erkennung kann eine Pause das Diktat beenden. Bei einer Cloud-Aufnahme siehst du die Dauer und den ausgewählten Dienst. Erst **An … übertragen** schickt das Audio an diesen Dienst und kann Kosten verursachen. **Aufnahme verwerfen** löscht die wartende Aufnahme aus der App.
 6. Weitere Diktate kommen in eine neue Zeile. Mit **Kopieren** legst du den ganzen Entwurf in die Systemzwischenablage. **Teilen** öffnet die Android-Auswahl mit einer Vorschau. **Leeren** fragt vor dem Löschen nach. Ein Wechsel der Ausrichtung erhält den Entwurf. Android kann ihn beim Beenden des Prozesses verlieren.
+
+## Hinweise ab Android-Version 0.1.2
+
+Beim ersten Öffnen nach einem Update zeigt Spokello die installierte Version und die Android-Änderungen an. Unter **App-Updates** kannst du die Punkte erneut lesen. Bei einer Erstinstallation entfällt die Meldung. Für Updates von älteren APKs ohne Versionsmerker vergleicht die App die lokalen [Installationszeiten von Android](https://developer.android.com/reference/android/content/pm/PackageInfo#lastUpdateTime). Ausgaben ohne passende APK werden übersprungen. Zu einer angebotenen APK müssen weiterhin Katalog und Signatur vorliegen.
 
 ## App-Updates
 

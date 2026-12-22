@@ -1,5 +1,5 @@
-pkgname = whisperless
-pkgbase = whisperless
+pkgname = spokello
+pkgbase = spokello
 xdata = pkgtype=pkg
 pkgver = {version}-1
 pkgdesc = Spokello – Diktat, Notizen und Meetings mit GTK 4, Hintergrunddienst und CLI
@@ -9,7 +9,11 @@ packager = Spokello
 size = {size}
 arch = x86_64
 license = LicenseRef-Spokello-Private-1.0
+provides = whisperless={version}-1
+replaces = whisperless<=0.1.1-1
+conflict = whisperless
 conflict = whisperless-cli
+conflict = spokello-cli
 depend = bash
 depend = glibc>={glibc}
 depend = libgcc

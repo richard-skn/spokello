@@ -297,6 +297,14 @@ Section "Spokello"
     !insertmacro Clean "$Backup"
   ${EndIf}
   SetOutPath "$INSTDIR"
+  # Only an explicit restart may open the app. A normal background update stays quiet.
+  ${If} $InstallingUpdate = 1
+  ${AndIf} ${Silent}
+    ${GetParameters} $0
+    ${If} $0 == "/S /UPDATE /RESTART"
+      Exec '"${PROGRAM}"'
+    ${EndIf}
+  ${EndIf}
   SetErrorLevel 0
   Goto done
 

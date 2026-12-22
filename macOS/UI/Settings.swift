@@ -134,6 +134,7 @@ struct GeneralPage: View {
 }
 
 private struct UpdateSettings: View {
+    @EnvironmentObject private var model: AppModel
     @ObservedObject private var updates = MacUpdates.shared
 
     var body: some View {
@@ -147,6 +148,8 @@ private struct UpdateSettings: View {
                         ProgressView().controlSize(.small)
                     } else if updates.awaitingApproval {
                         Button(tr("Beim Beenden installieren")) { updates.approve() }
+                    } else if updates.readyVersion != nil {
+                        Button(tr("Jetzt neu starten"), action: updates.restart).disabled(!model.canRestartForUpdate)
                     } else if updates.manualDownload {
                         Button(tr("Zum Download")) {
                             if let url = URL(string: "https://github.com/richard-skn/spokello/releases") {
@@ -180,7 +183,29 @@ private struct UpdateSettings: View {
                 ).toggleStyle(WhisperSwitch()).controlSize(.small).labelsHidden()
             }
             .help(tr("Beim Start und alle sechs Stunden prüfen. Geprüfte Updates beim Beenden installieren."))
+            if let release = updates.installed {
+                FineLine()
+                DisclosureGroup(tr("Neu in Spokello {0}", release.version)) {
+                    ReleaseBullets(release: release).padding(.top, 8)
+                }
+                .font(.system(size: 13, weight: .medium)).padding(.horizontal, 18).padding(.vertical, 13)
+            }
         }.disabled(!updates.available)
+    }
+}
+
+struct ReleaseBullets: View {
+    let release: InstalledRelease
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(release.bullets, id: \.self) { text in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("•").foregroundStyle(Color.whisper).accessibilityHidden(true)
+                    Text(verbatim: text).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }.font(.system(size: 13)).frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

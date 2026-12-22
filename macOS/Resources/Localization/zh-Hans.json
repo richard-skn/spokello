@@ -1174,5 +1174,13 @@
   "Die Schreibweise bleibt {0} ausgeschaltet, bis du sie aktivierst. Frühere Ersetzungen und Erklärungen bleiben gelöscht.": "在你启用之前，此写法将继续{0}保持关闭。以前的替换规则和说明不会恢复。",
   "Löscht alle allgemeinen und projektspezifischen Wörter, Ersetzungen, Sperren und früheren Lernbelege. Notizen, Projekte und Verlauf bleiben erhalten.": "删除所有通用和项目词条、替换规则、屏蔽项和以前的学习记录。笔记、项目和历史记录将保留。",
   "Wörterbuch leeren": "清空词典",
-  "{0} wird mit der Ersetzung, der Erklärung und einer möglichen Sperre gelöscht. Gespeicherte Texte bleiben unverändert.": "将删除{0}及其替换规则、说明和屏蔽设置。已保存的文本不会改变。"
+  "{0} wird mit der Ersetzung, der Erklärung und einer möglichen Sperre gelöscht. Gespeicherte Texte bleiben unverändert.": "将删除{0}及其替换规则、说明和屏蔽设置。已保存的文本不会改变。",
+  "Update {0} bereit": "更新 {0} 已就绪",
+  "Jetzt neu starten": "立即重启",
+  "Neu in Spokello {0}": "Spokello {0} 更新内容",
+  "Spokello {0} ist installiert": "Spokello {0} 已安装",
+  "Bitte schließe die laufende Arbeit zuerst ab.": "请先完成当前任务。",
+  "Update installiert. Öffne Spokello erneut.": "更新已安装。请重新打开 Spokello。",
+  "Das Update konnte nicht installiert werden. Prüfe erneut.": "无法安装更新。请重新检查。",
+  "Update installieren und Spokello neu starten": "安装更新并重启 Spokello"
 }

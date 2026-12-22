@@ -4,14 +4,14 @@
 
 Die Desktop-Ausgabe für x86_64 enthält die grafische App, die Kommandozeile (CLI) und den Helfer für die lokale Spracherkennung. Modelle kannst du nach der Installation einzeln herunterladen.
 
-Mit `spokello` öffnest du die Desktop-App. Die Paketkennung und der Befehl `whisperless` bleiben erhalten, damit Pacman die bisherige Installation aktualisiert und Skripte weiterlaufen. Auch der separate CLI-Installer legt `spokello` an, wenn der Name frei ist.
+Mit `spokello` öffnest du die Desktop-App. Das Pacman-Paket heißt bis einschließlich 0.1.1 `whisperless` und [danach `spokello`](LINUX.md#paketname-ab-012). Der Befehl `whisperless` bleibt für bestehende Skripte erhalten.
 
 ## Mit Pacman oder im Benutzerkonto
 
-Lade das [Pacman-Paket für 0.1.1](https://github.com/richard-skn/spokello/releases/download/v0.1.1/spokello-0.1.1-1-x86_64.pkg.tar.zst) herunter. Mit dem folgenden Befehl kannst du die enthaltenen Dateien auflisten. Achte auf `usr/bin/whisperless-gtk` und `whisperless.service`.
+Lade das [Pacman-Paket für 0.1.2](https://github.com/richard-skn/spokello/releases/download/v0.1.2/spokello-desktop-0.1.2-1-x86_64.pkg.tar.zst) herunter. Mit dem folgenden Befehl kannst du die enthaltenen Dateien auflisten. Achte auf `usr/bin/whisperless-gtk` und `whisperless.service`.
 
 ```sh
-pacman -Qlp ./spokello-0.1.1-1-x86_64.pkg.tar.zst
+pacman -Qlp ./spokello-desktop-0.1.2-1-x86_64.pkg.tar.zst
 ```
 
 [Prüfsumme vergleichen und mit Pacman installieren](GITHUB-INSTALLATION.md#arch-linux-oder-omarchy). Das Paket ist unsigniert. Ein Prüfsummenvergleich erkennt eine abweichende Datei. Eine gemeinsam mit der Datei bezogene Prüfsumme allein belegt deren Herkunft nicht. Behalte die [Signaturregeln von Pacman](https://man.archlinux.org/man/pacman.8.en) bei.
@@ -64,13 +64,15 @@ Nur bei einer älteren Hyprlang-Konfiguration mit `.conf` verwende stattdessen `
 
 ### Desktop aktualisieren oder entfernen
 
-Spokello sucht bei aktivierter Automatik beim Start und etwa alle sechs Stunden nach [Updates](UPDATES.md). Du kannst unter **Allgemein** auch **Prüfen** wählen. Für öffentliche Downloads ist keine Anmeldung bei GitHub erforderlich. Bei einer neueren Ausgabe prüft die App das signierte Manifest und lädt das passende Paket. Wähle **Installieren** und bestätige den Systemdialog. Dafür müssen Polkit und ein grafischer Anmeldeagent verfügbar sein.
+Spokello sucht bei aktivierter Automatik beim Start und etwa alle sechs Stunden nach [Updates](UPDATES.md). Du kannst unter **Allgemein** auch **Prüfen** wählen. Für öffentliche Downloads ist keine Anmeldung bei GitHub erforderlich. Bei einer neueren Ausgabe prüft die App das signierte Manifest und lädt das passende Paket. Wähle **Installieren** und bestätige den Systemdialog. Dafür müssen Polkit und ein grafischer Anmeldeagent verfügbar sein. Nach der Installation kannst du unten links **Jetzt neu starten** wählen.
 
-Beende Aufnahmen und sichere offene Notizen sowie Meetings. Für ein manuelles Update beende Spokello, installiere das nächste geprüfte Desktop-Paket mit `sudo pacman -U ./DATEI.pkg.tar.zst` und starte es wieder über denselben Weg. Ältere reine CLI-Pakete mit dem Namen `whisperless` würden den Desktop ersetzen. Das aktuelle separate CLI-Paket heißt `whisperless-cli`. Für die Deinstallation schalte zuerst den gewählten Autostart aus, beende die App und führe `sudo pacman -R whisperless` aus. Benutzerdateien und Schlüsselbund bleiben separat erhalten.
+Beende Aufnahmen und sichere offene Notizen sowie Meetings. Für ein manuelles Update beende Spokello, installiere das geprüfte Desktop-Paket mit `sudo pacman -U ./DATEI.pkg.tar.zst` und starte die App erneut. Beim [ersten Wechsel](LINUX.md#paketname-ab-012) prüfe, dass Pacman das alte `whisperless` durch `spokello` ersetzt.
+
+Für die Deinstallation schalte den Autostart aus und beende die App. Verwende `sudo pacman -R spokello`, bis einschließlich 0.1.1 `sudo pacman -R whisperless`. Benutzerdateien und Schlüsselbund bleiben separat erhalten.
 
 ## Kommandozeile und separates CLI-Archiv
 
-Das zusätzliche Paket `whisperless-cli` enthält nur die Terminalversion. Es wird für den Desktop nicht benötigt. Das vollständige Paket `whisperless` liefert beide Programme.
+Das separate Paket `spokello-cli` enthält nur die Terminalversion. Das Desktop-Paket enthält bereits beide Programme.
 
 Die folgenden Abschnitte beschreiben die CLI. Mit dem Desktop-Paket kannst du `whisperless` für die bisherigen Befehle wie `spokello mic test` weiterverwenden. `spokello cancel` betrifft die CLI, `whisperless-gtk --cancel` die GTK-App. Lege die Beispielkürzel der CLI nur an, wenn du sie zusätzlich brauchst und keine Belegung mit der App kollidiert.
 
@@ -114,7 +116,7 @@ Erwartet werden eine Kennung, `Active=yes`, `LockedHint=no` und bei [`hyprctl lo
 
 ## Lokal und ohne Schlüssel diktieren
 
-Das öffentliche Desktop-Paket für 0.1.1 enthält den Helfer `/usr/lib/whisperless/whisper-cli`. Für eigene Builds oder die separate Kommandozeile ohne integrierten Helfer eignet sich das [Arch-Paket whisper-cpp](https://archlinux.org/packages/extra/x86_64/whisper-cpp/files/). Als weitere Pfade prüft Spokello `/usr/bin/whisper-cli` und `/usr/local/bin/whisper-cli`. Die Modelle lädst du nach Bedarf.
+Das öffentliche Desktop-Paket für 0.1.2 enthält den Helfer `/usr/lib/whisperless/whisper-cli`. Für eigene Builds oder die separate Kommandozeile ohne integrierten Helfer eignet sich das [Arch-Paket whisper-cpp](https://archlinux.org/packages/extra/x86_64/whisper-cpp/files/). Als weitere Pfade prüft Spokello `/usr/bin/whisper-cli` und `/usr/local/bin/whisper-cli`. Die Modelle lädst du nach Bedarf.
 
 ```sh
 spokello models

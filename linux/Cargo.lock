@@ -2067,7 +2067,7 @@ dependencies = [
 
 [[package]]
 name = "whisperless-core"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "base64",
  "getrandom",
@@ -2089,11 +2089,11 @@ dependencies = [
 
 [[package]]
 name = "whisperless-credentials"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "whisperless-desktop"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "gtk4",
  "gtk4-layer-shell",
@@ -2109,7 +2109,7 @@ dependencies = [
 
 [[package]]
 name = "whisperless-library"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "libc",
  "rusqlite",
@@ -2123,7 +2123,7 @@ dependencies = [
 
 [[package]]
 name = "whisperless-speech"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "base64",
  "futures-util",

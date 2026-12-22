@@ -3,6 +3,7 @@
 import argparse
 import base64
 import hashlib
+import json
 import os
 from pathlib import Path
 import plistlib
@@ -33,12 +34,18 @@ def publisher_source(work, version, code):
     if (len(raw) != 91 or not raw.startswith(bytes.fromhex("3059301306072a8648ce3d020106082a8648ce3d03010703420004"))
             or not re.fullmatch(r"[1-9][0-9]{0,9}", code)):
         raise SystemExit("Invalid update publisher or build code.")
+    notes = json.loads((ROOT / "locales/release.json").read_text(encoding="utf-8"))
+    if (notes["version"], notes["build"]) != (version, int(code)):
+        raise SystemExit("Release notes do not match the Android build.")
+    lines = ["• " + item["de"] for item in notes["changes"] if "android" in item["platforms"]]
+    changes = json.dumps("\n".join(lines))
     java = work / "Publisher.java"
     java.write_text(f"""package {PACKAGE};
 final class Publisher {{
     static final String PUBLIC_KEY = "{key}";
     static final String VERSION = "{version}";
     static final long BUILD = {code}L;
+    static final String CHANGES = {changes};
 }}
 """, encoding="ascii")
     return java

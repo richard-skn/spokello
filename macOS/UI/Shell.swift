@@ -126,6 +126,7 @@ private struct Sidebar: View {
                 .animation(reduced || ControlMotion.keyboard ? nil : ControlMotion.selection, value: model.selected)
                 .padding(.horizontal, 2)
             }
+            SidebarUpdate()
             Button {
                 if model.meeting.active {
                     model.navigate(.meetings)
@@ -217,6 +218,29 @@ private struct Sidebar: View {
             .accessibilityRemoveTraits(selected ? [] : .isSelected)
             .accessibilityAddTraits(selected ? .isSelected : [])
             .onHover { over in if over { hover = item } else if hover == item { hover = nil } }
+    }
+}
+
+private struct SidebarUpdate: View {
+    @EnvironmentObject private var model: AppModel
+    @ObservedObject private var updates = MacUpdates.shared
+
+    var body: some View {
+        if let version = updates.readyVersion {
+            VStack(alignment: .leading, spacing: 7) {
+                Label(tr("Update {0} bereit", version), systemImage: "arrow.down.circle.fill")
+                    .font(.system(size: 12, weight: .medium)).foregroundStyle(Color.supportingText)
+                Button(action: updates.restart) {
+                    Text(tr("Jetzt neu starten")).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(PrimaryButton())
+                .disabled(!model.canRestartForUpdate)
+                .help(model.canRestartForUpdate
+                    ? tr("Update installieren und Spokello neu starten")
+                    : tr("Bitte schließe die laufende Arbeit zuerst ab."))
+            }
+            .padding(.horizontal, 5).padding(.top, 8)
+        }
     }
 }
 

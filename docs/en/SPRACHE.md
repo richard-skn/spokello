@@ -115,7 +115,7 @@ The prompt mode asks the model to preserve reasons, examples, exceptions, prohib
 
 The speech library separates the editing instructions from the source text. Dictation styles send the wording plus authorized hints. A note action receives the displayed selection or note body. Only a requested summary is intended to shorten that note. A meeting analysis requests separate lists of points, decisions and tasks.
 
-| Text route | Request and response handling in 0.1.1 |
+| Text route | Request and response handling in 0.1.2 |
 | --- | --- |
 | OpenAI | Responses API without tools, with storage disabled on the request. The output budget is 8,192 tokens including reasoning. Luna uses reasoning effort `none`, Sol and Astra use `low`. Other IDs leave the setting unspecified. |
 | Groq | Chat completions with up to 8,192 completion tokens and low reasoning effort. |

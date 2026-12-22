@@ -1149,6 +1149,18 @@ impl Engine {
             }
             "checkUpdate" => crate::update::check(&data).map_err(Into::into),
             "cachedUpdate" => crate::update::cached().map_err(Into::into),
+            "desktopRelease" => {
+                let (build, mut notes) = crate::update::release_notes()?;
+                // Earlier versions have no marker. Only an already configured profile can
+                // have been upgraded. Onboarding also establishes a baseline for next time.
+                let configured = data["configured"].as_bool().ok_or(INVALID)?;
+                if data["build"] != build || data["version"] != notes["version"] {
+                    return Err(INVALID.into());
+                }
+                let first = lock(&self.library)?.first_desktop_launch(build)?;
+                notes["updated"] = json!(first && configured);
+                Ok(notes)
+            }
             "gesture" | "practice" => {
                 let mut machine = lock(if op == "gesture" {
                     &self.keys

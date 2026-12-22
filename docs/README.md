@@ -1,4 +1,4 @@
-[Spokello](../README.md) · [Download](https://github.com/richard-skn/spokello/releases/tag/v0.1.1) · [Release notes](../CHANGELOG.md)
+[Spokello](../README.md) · [Download](https://github.com/richard-skn/spokello/releases/tag/v0.1.2) · [Release notes](../CHANGELOG.md)
 
 # Spokello documentation
 

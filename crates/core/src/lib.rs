@@ -28,7 +28,7 @@ use std::{
     sync::OnceLock,
 };
 #[cfg(target_os = "linux")]
-pub use update::linux::{install_linux_update, receive_linux_update};
+pub use update::linux::{install_linux_update, installed_linux_app, receive_linux_update};
 pub use vault::{
     exists as has_key, exists_for as has_model_key, remove as remove_key,
     remove_for as remove_model_key,

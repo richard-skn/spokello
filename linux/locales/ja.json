@@ -764,5 +764,11 @@
   "„{0}“ anwenden": "「{0}」を使う",
   "„{0}“ bearbeiten": "「{0}」を編集",
   "„{0}“ löschen?": "「{0}」を削除しますか？",
-  "TXT, TSV oder JSON · bis 500 Zeilen und 256 KiB. Pro Projekt sind mit den allgemeinen Begriffen bis zu 256 Ersetzungen möglich.": "TXT、TSV、JSON · 最大 500 行、256 KiB。置換は共通の用語と合わせてプロジェクトごとに 256 件までです。"
+  "TXT, TSV oder JSON · bis 500 Zeilen und 256 KiB. Pro Projekt sind mit den allgemeinen Begriffen bis zu 256 Ersetzungen möglich.": "TXT、TSV、JSON · 最大 500 行、256 KiB。置換は共通の用語と合わせてプロジェクトごとに 256 件までです。",
+  "Update {0} bereit": "更新 {0} の準備完了",
+  "Jetzt neu starten": "今すぐ再起動",
+  "Neu in Spokello {0}": "Spokello {0} の新機能",
+  "Spokello {0} ist installiert": "Spokello {0} をインストールしました",
+  "Update installiert. Öffne Spokello erneut.": "更新をインストールしました。Spokello を開き直してください。",
+  "Spokello {0} ist bereit zum Neustart.": "Spokello {0} を再起動できます。"
 }

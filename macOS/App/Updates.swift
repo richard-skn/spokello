@@ -11,11 +11,20 @@ struct MacUpdate: Equatable {
     let archive: URL
 }
 
+struct InstalledRelease {
+    let version: String
+    let changes: [Fields]
+
+    var bullets: [String] {
+        changes.compactMap { $0[AppLanguage.current.rawValue] as? String ?? $0["en"] as? String }
+    }
+}
+
 struct MacUpdateTarget {
     private let application: URL
     private let cache: URL
-    private let version: String
-    private let build: Int
+    let version: String
+    let build: Int
     private let locations: [URL]
     private let original: Identity?
     private static let directoryFlags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC
@@ -73,6 +82,29 @@ struct MacUpdateTarget {
     var writable: Bool {
         original != nil && original == Self.identity(application)
             && InstallerCopy.copies(in: locations).map(\.path) == [application.path]
+    }
+
+    // Launch Services would otherwise reactivate the departing process. Only the fixed
+    // application path and this process's PID are passed as positional arguments.
+    func reopenAfterExit() throws {
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/bin/sh")
+        task.environment = ["PATH": "/usr/bin:/bin"]
+        task.arguments = [
+            "-c", """
+            n=0
+            while kill -0 "$1" 2>/dev/null; do
+                [ "$n" -lt 300 ] || exit 1
+                /bin/sleep 0.1
+                n=$((n + 1))
+            done
+            exec /usr/bin/open "$2"
+            """, "spokello-restart", String(getpid()), application.path,
+        ]
+        task.standardInput = FileHandle.nullDevice
+        task.standardOutput = FileHandle.nullDevice
+        task.standardError = FileHandle.nullDevice
+        try task.run()
     }
 
     func release(_ result: Fields) throws -> MacUpdate? {
@@ -208,7 +240,10 @@ final class MacUpdates: ObservableObject {
     private var timer: Timer?
     private var revision = 0
     private var started = false
-    private var pending: MacUpdate?
+    @Published private var pending: MacUpdate?
+    @Published private(set) var installed: InstalledRelease?
+    @Published var showChanges = false
+    private(set) var restartRequested = false
     @Published private(set) var checking = false
     @Published private(set) var automatic = true
     @Published private(set) var privateGitHub = false
@@ -217,6 +252,9 @@ final class MacUpdates: ObservableObject {
     @Published private var statusText: () -> String = { tr("Für lokale Testversionen sind Updates deaktiviert.") }
     var status: String { statusText() }
     var available: Bool { target != nil }
+    var readyVersion: String? {
+        started && !checking && !manualDownload ? pending?.version : nil
+    }
 
     private init(target: MacUpdateTarget?) {
         self.target = target
@@ -233,6 +271,16 @@ final class MacUpdates: ObservableObject {
         configure()
     }
 
+    func openedWindow(configured: Bool) {
+        guard started, installed == nil, let target,
+            let result = try? Core.object(
+                "desktopRelease", ["configured": configured, "build": target.build, "version": target.version]),
+            let changes = result["changes"] as? [Fields]
+        else { return }
+        installed = InstalledRelease(version: target.version, changes: changes)
+        showChanges = result.flag("updated")
+    }
+
     func setAutomatic(_ enabled: Bool) {
         guard started else { return }
         automatic = enabled
@@ -244,18 +292,21 @@ final class MacUpdates: ObservableObject {
         guard started, privateGitHub != enabled else { return }
         privateGitHub = enabled
         UserDefaults.standard.set(enabled, forKey: "privateGitHubUpdates")
-        configure()
-        if !automatic { check() }
+        configure(explicitCheck: true)
     }
 
-    private func configure() {
+    private func configure(explicitCheck: Bool = false) {
         revision += 1
         timer?.invalidate()
         pending = nil
         awaitingApproval = false
         manualDownload = false
         statusText = { tr("Automatische Updates sind ausgeschaltet.") }
-        guard automatic else { return }
+        guard automatic else {
+            // A manual download from an earlier session is still available offline.
+            check(cacheOnly: !explicitCheck)
+            return
+        }
         timer = Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.check() }
         }
@@ -263,20 +314,29 @@ final class MacUpdates: ObservableObject {
         check()
     }
 
-    func check() {
+    func check(cacheOnly: Bool = false) {
         guard let target, started, !checking else { return }
         checking = true
-        statusText = { tr("GitHub wird geprüft …") }
+        if !cacheOnly { statusText = { tr("GitHub wird geprüft …") } }
         let token = revision
         let useLogin = privateGitHub
         Task {
-            let result = await Task.detached(priority: .utility) {
-                try target.release(Core.object("checkUpdate", ["privateGitHub": useLogin]))
+            let result = await Task.detached(priority: .utility) { () throws -> (MacUpdate?, Bool) in
+                if cacheOnly {
+                    return (try? target.release(Core.object("cachedUpdate")), true)
+                }
+                do {
+                    return (try target.release(Core.object("checkUpdate", ["privateGitHub": useLogin])), false)
+                } catch {
+                    // The signed cache can still be installed explicitly while offline.
+                    guard let cached = try? target.release(Core.object("cachedUpdate")) else { throw error }
+                    return (cached, true)
+                }
             }.result
             checking = false
             guard started else { return }
             guard token == revision else {
-                if automatic { check() }
+                check(cacheOnly: !automatic)
                 return
             }
             pending = nil
@@ -289,7 +349,9 @@ final class MacUpdates: ObservableObject {
                         ? tr("Prüfung fehlgeschlagen. Prüfe Verbindung und GitHub-Anmeldung.")
                         : tr("Prüfung fehlgeschlagen. Prüfe Verbindung und GitHub-Zugriff.")
                 }
-            case .success(nil):
+            case .success((nil, true)):
+                statusText = { tr("Automatische Updates sind ausgeschaltet.") }
+            case .success((nil, false)):
                 let date = Date()
                 statusText = {
                     tr(
@@ -297,12 +359,12 @@ final class MacUpdates: ObservableObject {
                         date.formatted(
                             .dateTime.year().month(.abbreviated).day().hour().minute().locale(AppLanguage.locale)))
                 }
-            case .success(let update?):
+            case .success((let update?, let fromCache)):
                 pending = update
                 if !target.writable || UserDefaults.standard.string(forKey: "failedUpdate") == update.sha256 {
                     manualDownload = true
                     statusText = { tr("{0} ist verfügbar. Bitte installiere es manuell.", update.version) }
-                } else if automatic {
+                } else if automatic && !fromCache {
                     approve()
                 } else {
                     awaitingApproval = true
@@ -320,25 +382,57 @@ final class MacUpdates: ObservableObject {
         }
     }
 
+    func restart() {
+        guard readyVersion != nil, !restartRequested else { return }
+        restartRequested = true
+        defer { restartRequested = false }
+        NSApp.terminate(nil)
+    }
+
+    // Called only after the delegate has flushed the editor and accepted the restart.
+    // A failed recheck cancels termination and keeps the current app available.
+    func installForRestart() -> Bool {
+        guard let target, let pending, readyVersion != nil else { return false }
+        do {
+            try install(target, pending)
+        } catch {
+            self.pending = nil
+            statusText = { tr("Das Update konnte nicht installiert werden. Prüfe erneut.") }
+            return false
+        }
+        self.pending = nil
+        do {
+            try target.reopenAfterExit()
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = tr("Update installiert. Öffne Spokello erneut.")
+            alert.runModal()
+        }
+        return true
+    }
+
+    private func install(_ target: MacUpdateTarget, _ update: MacUpdate) throws {
+        try target.apply(
+            update, cached: { try Core.object("cachedUpdate") },
+            canReplace: {
+                !NSRunningApplication.runningApplications(withBundleIdentifier: "app.whisperless.macos")
+                    .contains { $0.processIdentifier != getpid() && !$0.isTerminated }
+            })
+        UserDefaults.standard.removeObject(forKey: "failedUpdate")
+    }
+
     func finish() {
         guard started else { return }
         started = false
         timer?.invalidate()
         guard let target, let pending, !checking, !manualDownload, !awaitingApproval else { return }
-        let key = "failedUpdate"
         do {
-            try target.apply(
-                pending, cached: { try Core.object("cachedUpdate") },
-                canReplace: {
-                    !NSRunningApplication.runningApplications(withBundleIdentifier: "app.whisperless.macos")
-                        .contains { $0.processIdentifier != getpid() && !$0.isTerminated }
-                })
-            UserDefaults.standard.removeObject(forKey: key)
+            try install(target, pending)
         } catch CocoaError.userCancelled {
             // Expired manifest, changed destination or another instance. Try again on the next launch.
         } catch {
             // Avoid endlessly retrying an installation that macOS denied. Offer the installer instead.
-            UserDefaults.standard.set(pending.sha256, forKey: key)
+            UserDefaults.standard.set(pending.sha256, forKey: "failedUpdate")
         }
     }
 }

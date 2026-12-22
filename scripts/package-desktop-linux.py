@@ -18,26 +18,26 @@ def main():
     nfpm = shutil.which("nfpm")
     if not nfpm or not shutil.which("bsdtar"):
         parser.error("Für DEB und RPM werden nFPM und bsdtar im PATH benötigt.")
-    common = dict(name="whisperless", arch="amd64", platform="linux", version_schema="none",
+    common = dict(name="spokello", arch="amd64", platform="linux", version_schema="none",
                   version=version.replace("-", "~"), release="1", maintainer="Spokello", license="LicenseRef-Spokello-Private-1.0",
                   homepage="https://github.com/richard-skn/spokello",
-                  section="sound", conflicts=["whisperless-cli"],
+                  section="sound", conflicts=["whisperless-cli", "spokello-cli"],
                   description="Spokello – Diktat, Notizen und Meetings mit GTK 4, Hintergrunddienst und CLI")
-    deb = dict(common, depends=[
+    deb = dict(common, provides=["whisperless"], replaces=["whisperless (<= 0.1.1-1)"], depends=[
         f"libc6 (>= {glibc})", "libgcc-s1", "libssl3t64", "ca-certificates", "libcairo2",
         "libglib2.0-0t64", "libgtk-4-1 (>= 4.12)", "libgtk4-layer-shell0 (>= 1.0)",
         "adwaita-icon-theme", "pipewire-bin", "systemd", "dbus-user-session", "at-spi2-core", "libsecret-tools", "libnotify-bin",
-        # Upgrades from Alpha 8 use dpkg, which does not fetch new dependencies.
     ], recommends=["xdg-desktop-portal", "librsvg2-common"], suggests=["wl-clipboard (>= 2.3)"])
-    rpm = dict(common, depends=[
+    deb["conflicts"] = [*common["conflicts"], "whisperless"]
+    rpm = dict(common, provides=["whisperless"], replaces=["whisperless <= 0.1.1-1"], depends=[
         f"glibc >= {glibc}", "libgcc", "libssl.so.3()(64bit)", "libcrypto.so.3()(64bit)",
         "ca-certificates", "cairo", "glib2", "gtk4 >= 4.12", "gtk4-layer-shell >= 1.0",
         "adwaita-icon-theme", "librsvg2", "pipewire-utils", "systemd", "dbus", "at-spi2-core", "libsecret", "libnotify",
     ], recommends=["xdg-desktop-portal"], suggests=["wl-clipboard >= 2.3"])
     with tempfile.TemporaryDirectory() as tmp:
         for kind, name, config in [
-            ("deb", f"spokello_{version}-1_amd64.deb", deb),
-            ("rpm", f"spokello-{version}-1.x86_64.rpm", rpm),
+            ("deb", f"spokello-desktop_{version}-1_amd64.deb", deb),
+            ("rpm", f"spokello-desktop-{version}-1.x86_64.rpm", rpm),
         ]:
             files["usr/share/whisperless/package-format"] = (kind + "\n").encode("ascii")
             package = LINUX["pack_nfpm"](Path(tmp), Path(nfpm).resolve(), kind, name, config, files, epoch)

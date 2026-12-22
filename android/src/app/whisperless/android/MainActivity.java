@@ -159,6 +159,13 @@ public final class MainActivity extends Activity {
         super.onResume();
         UpdateInstaller.foreground(this, true);
         refresh();
+        if (state == State.IDLE && dialogs.isEmpty() && updates.openedRelease()) {
+            AlertDialog.Builder notice = new AlertDialog.Builder(this)
+                    .setTitle("Spokello " + Publisher.VERSION + " ist installiert")
+                    .setPositiveButton("Fertig", null);
+            if (!Publisher.CHANGES.isEmpty()) notice.setMessage(Publisher.CHANGES);
+            show(notice);
+        }
     }
 
     @Override protected void onPause() {

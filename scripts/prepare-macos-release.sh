@@ -25,5 +25,6 @@ for path in "dist/$name.dmg" "dist/installer/$name-macos-arm64.zip"; do
 done
 python3 -I -B scripts/sign-updates.py "$work" --macos-only --key "$1"
 python3 -I -B scripts/sign-updates.py "$work" --macos-only --verify
+python3 -I -B scripts/sign-updates.py --macos-only --check-notes "$work/RELEASE-NOTES.md"
 mv "$work" "$output"
-printf 'Bereit zur Prüfung · sechs Dateien in %s\n' "$output"
+printf 'Bereit zur Prüfung · sechs Downloads und RELEASE-NOTES.md in %s\n' "$output"

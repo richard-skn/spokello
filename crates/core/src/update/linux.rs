@@ -85,20 +85,32 @@ impl Format {
     pub(super) fn filename(self, v: &str) -> String {
         // GitHub may normalize punctuation. Keep the internal DEB/RPM version separate.
         let pkgver = self.version(v).replace('~', "-");
+        // Old clients require the package name "whisperless". A separate asset
+        // family keeps them from downloading a package they cannot install.
+        let prefix = match v {
+            "0.1.0-alpha.8" | "0.1.0-alpha.9" | "0.1.0" | "0.1.1" => "spokello",
+            _ => "spokello-desktop",
+        };
         match self {
-            Self::Arch => format!("spokello-{pkgver}-x86_64.pkg.tar.zst"),
-            Self::Deb => format!("spokello_{pkgver}_amd64.deb"),
-            Self::Rpm => format!("spokello-{pkgver}.x86_64.rpm"),
+            Self::Arch => format!("{prefix}-{pkgver}-x86_64.pkg.tar.zst"),
+            Self::Deb => format!("{prefix}_{pkgver}_amd64.deb"),
+            Self::Rpm => format!("{prefix}-{pkgver}.x86_64.rpm"),
         }
     }
 
     fn staging_name(self) -> &'static str {
         match self {
-            Self::Arch => "whisperless.pkg.tar.zst",
-            Self::Deb => "whisperless.deb",
-            Self::Rpm => "whisperless.rpm",
+            Self::Arch => "spokello.pkg.tar.zst",
+            Self::Deb => "spokello.deb",
+            Self::Rpm => "spokello.rpm",
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+pub fn installed_linux_app() -> std::result::Result<&'static str, &'static str> {
+    trusted(BINARY)?;
+    Ok(BINARY)
 }
 
 #[derive(Deserialize)]

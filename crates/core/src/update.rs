@@ -44,6 +44,30 @@ fn installed_build() -> Result<u32> {
         .ok_or(INVALID)
 }
 
+/// Keep release copy inside the installed binary. Remote descriptions are never UI input.
+pub(super) fn release_notes() -> Result<(u32, Value)> {
+    let build = installed_build()?;
+    let version = env!("CARGO_PKG_VERSION");
+    let source: Value =
+        serde_json::from_str(include_str!("../../../locales/release.json")).map_err(|_| INVALID)?;
+    let changes = source["changes"].as_array().ok_or(INVALID)?;
+    let local: Vec<_> = changes
+        .iter()
+        .filter(|change| {
+            change["platforms"]
+                .as_array()
+                .is_some_and(|platforms| platforms.iter().any(|name| name == std::env::consts::OS))
+        })
+        .collect();
+    if source["version"] != version || source["build"] != build || !(1..=4).contains(&local.len()) {
+        return Err(INVALID);
+    }
+    Ok((
+        build,
+        json!({"version": version, "build": build, "changes": local}),
+    ))
+}
+
 // Keep the published alpha < beta < rc < stable policy in sync with Android.
 fn version(value: &str) -> Option<[u32; 5]> {
     fn number(n: &str) -> Option<u32> {

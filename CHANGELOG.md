@@ -1,12 +1,28 @@
 # Release notes
 
+## [Spokello 0.1.2 · 22 December 2026](https://github.com/richard-skn/spokello/releases/tag/v0.1.2)
+
+- **macOS, Windows** · Once the update is verified, choose “Restart now” at the bottom left to install it.
+- **Linux** · The Linux package is now called spokello. Install it once through your package manager.
+- **Linux** · For future updates, choose Install at the bottom left, then restart Spokello from the same spot.
+- **macOS, Windows, Linux, Android** · The first time you open Spokello after an update, you’ll see the installed version and what changed.
+- **Android** · Android update checks now skip desktop-only releases.
+
+[Linux upgrade instructions](docs/en/LINUX.md#package-names-in-012) · On the first upgrade from 0.1.1 or earlier, quit Spokello and let the package manager replace `whisperless`. Existing settings, notes and models stay in place. The standalone terminal package is now called `spokello-cli`.
+
+The restart button is part of the new app. To finish an approved update from an earlier Mac version, quit Spokello completely and reopen it. You can review the changes again in Settings. GitHub release descriptions and the app use the same list of changes.
+
 ## [Spokello 0.1.1 · 21 December 2026](https://github.com/richard-skn/spokello/releases/tag/v0.1.1)
 
 Desktop update for Apple silicon, Windows x64 and Linux x86_64. Android stays on [0.1.0](docs/en/ANDROID.md).
 
-- **Windows scaling.** The window and recording indicator now account for fractional scaling when you move between displays.
-- **Dictation on Mac and Windows.** Start in a text field and switch apps. With the new setting enabled by default, Spokello can insert into the original field without bringing its window forward. If it cannot confirm the field or selection, review the draft before copying it. Windows also needs direct insertion enabled.
-- **OpenAI connection.** Desktop dictation checks the connection at the start of each recording. Spokello buffers the first audio while checking and reports a failed connection early. Local Whisper works offline as before.
+- **Windows** · The window and recording bar now follow display scaling at 125% and 150%.
+- **macOS, Windows** · Dictation can go back to the original text field when you switch apps.
+- **macOS, Windows, Linux** · Spokello checks the OpenAI connection as dictation starts and buffers your first words.
+
+Windows scaling also adjusts when you move between displays. The original-field option is on by default and can insert without bringing the target window forward. Windows also needs direct insertion enabled. If Spokello cannot confirm the field or selection, review the draft before copying it.
+
+Spokello reports a failed OpenAI connection early. Local Whisper still works offline.
 
 ## [Spokello 0.1.0 · 20 December 2026](https://github.com/richard-skn/spokello/releases/tag/v0.1.0)
 

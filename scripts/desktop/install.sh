@@ -7,7 +7,7 @@ stop() { printf 'Spokello: %s\n' "$1" >&2; exit 1; }
 
 [[ $# == 0 || ( $# == 1 && $1 == --github ) ]] || stop 'Aufruf: bash install.sh [--github]'
 [[ $EUID != 0 && $HOME == /* && $HOME != / ]] || stop 'Bitte ohne sudo im eigenen Benutzerkonto ausführen.'
-version=0.1.1
+version=0.1.2
 system=$(uname -sm)
 case "$system" in
     'Linux x86_64')
@@ -15,18 +15,19 @@ case "$system" in
         # Read only these fields. Never evaluate the file as a shell script.
         id=$(sed -n 's/^ID=//p' /etc/os-release | tr -d "\"'")
         release=$(sed -n 's/^VERSION_ID=//p' /etc/os-release | tr -d "\"'")
+        prefix=spokello-desktop
         case "$id:$release" in
             arch:*|omarchy:*)
-                file="spokello-${version/-/}-1-x86_64.pkg.tar.zst"
-                sha=5e31a363272f6e41cb180bba0c61823a9d7c836cbda23f8f23e4ac0df1fdbf6a
+                file="$prefix-${version/-/}-1-x86_64.pkg.tar.zst"
+                sha=92741ca2d7e7c5a6c65495afff4d73e75d947ec24a91acbe238594f7843c8165
                 manager=(pacman -U --needed) ;;
             debian:13)
-                file="spokello_${version}-1_amd64.deb"
-                sha=0c7638a98600a70fe1dad598a0e7deb904c71cc07363988abba888bd8f7e3cf2
+                file="${prefix}_${version}-1_amd64.deb"
+                sha=2beea88dd4f216ba0a2a31c3aaaaa774080560990d9120d7cb1104af94cc3e76
                 manager=(apt install) ;;
             fedora:44)
-                file="spokello-$version-1.x86_64.rpm"
-                sha=1ccd88ca607251c0182659c963cd7b0600ee0de68b86174aa5dc1f2dc96b4763
+                file="$prefix-$version-1.x86_64.rpm"
+                sha=9a9d4d816e2c4c9fe1568da0f4514f5cf4a8907b7d6a0d68aed8b0657e8619e5
                 manager=(dnf install) ;;
             *) stop 'Unterstützt werden Arch/Omarchy, Debian 13 und Fedora 44 auf x86_64.' ;;
         esac
@@ -37,7 +38,7 @@ case "$system" in
     'Darwin arm64')
         [[ $(sw_vers -productVersion | cut -d. -f1) -ge 14 ]] || stop 'macOS 14 oder neuer erforderlich.'
         file="Spokello-$version-macos-arm64.zip"
-        sha=f0a431243ed4e60097215c1404b7119d80299c9ef5f49b4637585b73a705f8df
+        sha=33b114aabd4d2b9cf4c6d6f6049c776759a292f9497407934458be8bca77e6ab
         hash=(shasum -a 256)
         base="$HOME/Applications"
         [[ ! -L $base ]] || stop 'Der persönliche Programme-Ordner ist ein Link.'
@@ -69,7 +70,7 @@ cd "$work"
 printf 'Geprüft · %s\n' "$file"
 if [[ $system == 'Linux x86_64' ]]; then
     sudo "${manager[@]}" "$work/$file"
-    printf '%s\n' 'Start über das App-Menü oder /usr/bin/whisperless-gtk.'
+    printf '%s\n' 'Start über das App-Menü oder /usr/bin/spokello.'
 else
     ditto -x -k "$file" .
     codesign --verify --deep --strict Spokello.app

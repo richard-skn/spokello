@@ -15,12 +15,14 @@ import subprocess
 import tarfile
 import tempfile
 import time
+import unicodedata
 import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
 PUBLIC = ROOT / "updates/publisher.b64"
 MANIFEST = "Spokello-Update-v1.json"
 SIGNATURE = "Spokello-Update-v1.sig"
+NOTES = "RELEASE-NOTES.md"
 MAX_AGE = 90 * 86400
 
 
@@ -28,24 +30,91 @@ def release():
     metadata = plistlib.loads((ROOT / "macOS/Resources/Info.plist").read_bytes())
     build = int(metadata["CFBundleVersion"])
     versions = set()
-    for folder in ("crates/core", "crates/arch-cli", "linux"):
+    for folder in ("crates/core", "crates/arch-cli", "crates/library", "crates/speech", "crates/credentials", "linux"):
         manifest = (ROOT / folder / "Cargo.toml").read_text(encoding="utf-8")
         versions.add(re.search(r'^version = "([0-9a-z.-]+)"$', manifest, re.M)[1])
-    if len(versions) != 1 or not 1 <= build <= 2147483647:
+    gtk = (ROOT / "linux/src/main.rs").read_text(encoding="utf-8")
+    if (len(versions) != 1 or not 1 <= build <= 2147483647
+            or f"const BUILD: u32 = {build};" not in gtk.splitlines()):
         raise ValueError("Paketversionen oder Buildnummer prüfen.")
     version = versions.pop()
     num = r"(?:0|[1-9][0-9]{0,7})"
-    if not re.fullmatch(rf"{num}\.{num}\.{num}(?:-(?:alpha|beta|rc)\.{num})?", version):
+    if (not re.fullmatch(rf"{num}\.{num}\.{num}(?:-(?:alpha|beta|rc)\.{num})?", version)
+            or metadata["CFBundleShortVersionString"] != version.split("-")[0]):
         raise ValueError("Ungültige Paketversion.")
     return version, build
 
 
+def release_notes(data, targets, *, changelog=None):
+    """Render only reviewed, bundled plain text. The signed update protocol stays unchanged."""
+    version, build = release()
+    labels = {"macos": "macOS", "windows": "Windows", "linux": "Linux", "android": "Android"}
+    languages = {"de", "en", "es", "fr", "it", "pt", "zh-Hans", "ja"}
+    if (not isinstance(data, dict) or data.get("version") != version or data.get("build") != build
+            or not isinstance(data.get("changes"), list) or not 1 <= len(data["changes"]) <= 8):
+        raise ValueError("Version, Build und Stichpunkte in locales/release.json prüfen.")
+    counts = dict.fromkeys(targets, 0)
+    seen = set()
+    sections = {"en": [f"## What's new in {version}", ""], "de": [f"## Änderungen in {version}", ""]}
+    for change in data["changes"]:
+        platforms = change.get("platforms") if isinstance(change, dict) else None
+        if (not isinstance(platforms, list) or not platforms
+                or any(not isinstance(p, str) or p not in labels for p in platforms)
+                or len(set(platforms)) != len(platforms)):
+            raise ValueError("Plattformen der Stichpunkte prüfen.")
+        for lang in languages if set(platforms) != {"android"} else {"de", "en"}:
+            line = change.get(lang)
+            if (not isinstance(line, str) or not 1 <= len(line) <= 140 or line.strip() != line
+                    or any(c in "[]<>*`|\\@" or unicodedata.category(c)[0] == "C" for c in line)
+                    or re.search(r"https?://|www\.|#\d", line, re.I)
+                    or len(line.splitlines()) != 1):
+                raise ValueError(f"Kurzer Klartext für {lang} fehlt oder ist ungültig.")
+            for platform in platforms:
+                key = (platform, lang, line)
+                if key in seen:
+                    raise ValueError("Doppelter Stichpunkt.")
+                seen.add(key)
+        active = [p for p in labels if p in targets and p in platforms]
+        if not active:
+            continue
+        for platform in active:
+            counts[platform] += 1
+        scope = ", ".join(labels[p] for p in active)
+        if changelog is not None:
+            # A macOS-only catalog can share the changelog with a desktop release.
+            full = ", ".join(labels[p] for p in labels if p in platforms)
+            if not any(f"- **{name}** · {change['en']}" in changelog for name in (scope, full)):
+                raise ValueError("Den englischen Stichpunktblock in CHANGELOG.md für diese Version nachziehen.")
+        for lang, lines in sections.items():
+            lines.append(f"- **{scope}** · {change[lang]}")
+    if not all(1 <= n <= 4 for n in counts.values()):
+        raise ValueError("Jede veröffentlichte Plattform braucht ein bis vier Stichpunkte.")
+    return "\n\n".join("\n".join(lines) for lines in sections.values())
+
+
+def reviewed_notes(args):
+    targets = {"macos"}
+    if not args.macos_only:
+        targets.update(("windows", "linux"))
+        if not args.desktop_only:
+            targets.add("android")
+    source = json.loads((ROOT / "locales/release.json").read_text(encoding="utf-8"))
+    entry = None
+    if not args.notes:
+        version, _ = release()
+        heading = f"## [Spokello {version} · "
+        log = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        entry = log.partition(heading)[2].split("\n## ", 1)[0].splitlines()
+    return release_notes(source, targets, changelog=entry)
+
+
 def names(version):
+    prefix = "spokello" if version in {"0.1.0", "0.1.1"} else "spokello-desktop"
     return {
         "macos-arm64": f"Spokello-{version}-macos-arm64.zip",
-        "arch-x86_64": f"spokello-{version.replace('-', '')}-1-x86_64.pkg.tar.zst",
-        "debian-x86_64": f"spokello_{version}-1_amd64.deb",
-        "fedora-x86_64": f"spokello-{version}-1.x86_64.rpm",
+        "arch-x86_64": f"{prefix}-{version.replace('-', '')}-1-x86_64.pkg.tar.zst",
+        "debian-x86_64": f"{prefix}_{version}-1_amd64.deb",
+        "fedora-x86_64": f"{prefix}-{version}-1.x86_64.rpm",
         "windows-x86_64": f"Spokello-{version}-windows-x86_64.exe",
         "android": f"Spokello-{version}.apk",
     }
@@ -101,6 +170,7 @@ def check_linux(data, kind, version):
     expected = {
         "usr/share/whisperless/package-format": (kind + "\n").encode("ascii"),
         "usr/share/doc/whisperless/Build.txt": f"Spokello {version}\nGTK 4 + CLI\nx86_64-unknown-linux-gnu\n".encode(),
+        "usr/bin/spokello": (common / "whisperless").read_bytes(),
         "usr/bin/whisperless": (common / "whisperless").read_bytes(),
         f"usr/share/applications/{desktop}": (common / desktop).read_bytes(),
         "usr/lib/systemd/user/whisperless.service": (common / "whisperless.service").read_bytes(),
@@ -206,16 +276,32 @@ def verify(raw, signature, public):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("folder", type=Path)
+    parser.add_argument("folder", type=Path, nargs="?")
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument("--desktop-only", action="store_true", help="Alle fünf Desktop-Pakete ohne Android")
     scope.add_argument("--macos-only", action="store_true", help="Nur das direkte App-ZIP für Apple Silicon")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--verify", action="store_true")
+    mode.add_argument("--notes", action="store_true", help="Stichpunkte für GitHub Releases ausgeben")
+    mode.add_argument("--check-notes", type=Path, help="Stichpunkte im Release-Entwurf und im Changelog abgleichen")
     mode.add_argument("--key", type=Path, help="Privater P-256-Schlüssel außerhalb des Checkouts")
     args = parser.parse_args()
     directory = args.folder
-    if directory.is_symlink() or not directory.is_dir():
+    if not args.verify:
+        try:
+            notes = reviewed_notes(args)
+        except ValueError as error:
+            parser.error(str(error))
+        if args.notes:
+            print(notes)
+            return
+        if args.check_notes:
+            draft = args.check_notes.read_text(encoding="utf-8")
+            if draft.count(notes) != 1 or "\n" + notes + "\n" not in "\n" + draft + "\n":
+                parser.error("Der vollständige Block aus --notes muss genau einmal im Release stehen.")
+            print("Stichpunkte in App, Changelog und Release-Entwurf stimmen überein.")
+            return
+    if directory is None or directory.is_symlink() or not directory.is_dir():
         parser.error("Ein eigener lokaler Paketordner ist erforderlich.")
     manifest = directory / MANIFEST
     sig = directory / SIGNATURE
@@ -228,7 +314,8 @@ def main():
         raw = manifest.read_bytes()
         verify(raw, sig.read_bytes(), public)
         expires = json.loads(raw)["expires"]
-        if not isinstance(expires, int) or expires <= now or raw != catalog(directory, expires, args.macos_only, args.desktop_only):
+        if not isinstance(expires, int) or expires <= now or raw != catalog(
+                directory, expires, args.macos_only, args.desktop_only):
             parser.error("Abgelaufen oder abweichende Pakete.")
     else:
         key = args.key
@@ -239,7 +326,8 @@ def main():
             parser.error("Ein privater, nur dem Besitzer zugänglicher externer Schlüssel ist erforderlich.")
         if openssl("pkey", "-in", key, "-pubout", "-outform", "DER") != public:
             parser.error("Der Signaturschlüssel passt nicht zum eingebauten Herausgeberschlüssel.")
-        if any(p.exists() or p.is_symlink() for p in (manifest, sig)):
+        description = directory / NOTES
+        if any(p.exists() or p.is_symlink() for p in (manifest, sig, description)):
             parser.error("Vorhandene Veröffentlichungsdaten bleiben erhalten. Verwende einen neuen Ausgabeordner.")
         raw = catalog(directory, now + MAX_AGE, args.macos_only, args.desktop_only)
         check_outputs(directory, raw)
@@ -249,6 +337,9 @@ def main():
             f.write(raw)
         with sig.open("xb") as f:
             f.write(signature)
+        with description.open("x", encoding="utf-8", newline="\n") as f:
+            f.write(notes + "\n")
+        print(f"Stichpunkte für das GitHub-Release · {description}")
     print(f"Signatur geprüft · Build {json.loads(raw)['build']} · {len(json.loads(raw)['assets'])} Pakete")
 
 

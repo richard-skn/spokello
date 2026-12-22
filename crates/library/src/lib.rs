@@ -456,6 +456,20 @@ impl Library {
         public(Settings::read(&self.db)).map(|settings| settings.private_mode)
     }
 
+    /// Claim this build once, even if two windows open together. Never go backwards on rollback.
+    pub fn first_desktop_launch(&self, build: u32) -> Result<bool, String> {
+        public(
+            self.db
+                .execute(
+                    "INSERT INTO desktop_release VALUES(1,?1)
+             ON CONFLICT(singleton) DO UPDATE SET build=excluded.build WHERE build<excluded.build",
+                    [build],
+                )
+                .map_err(Error::from),
+        )
+        .map(|n| n == 1)
+    }
+
     pub fn call(&mut self, operation: &str, data: Value) -> Result<Value, String> {
         if !data.is_object() && !data.is_null() {
             return Err(INVALID.0.into());

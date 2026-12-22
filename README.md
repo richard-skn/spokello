@@ -8,20 +8,21 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/richard-skn/spokello/releases/download/v0.1.1/Spokello-0.1.1.dmg"><picture><source media="(max-width: 528px)" width="286" srcset="docs/readme/macos.svg"><img src="docs/readme/macos.svg" width="32%" alt="Download for macOS 14 or later on Apple silicon · DMG"></picture></a>
-  <a href="https://github.com/richard-skn/spokello/releases/download/v0.1.1/Spokello-0.1.1-windows-x86_64.exe"><picture><source media="(max-width: 528px)" width="286" srcset="docs/readme/windows.svg"><img src="docs/readme/windows.svg" width="32%" alt="Download for Windows 10 or 11 on x64 · EXE"></picture></a>
-  <a href="https://github.com/richard-skn/spokello/releases/download/v0.1.1/Spokello-0.1.1-Linux.zip"><picture><source media="(max-width: 528px)" width="286" srcset="docs/readme/linux.svg"><img src="docs/readme/linux.svg" width="32%" alt="Download for Linux on x86_64 · ZIP for Arch, Omarchy, Debian 13 and Fedora 44"></picture></a>
+  <a href="https://github.com/richard-skn/spokello/releases/download/v0.1.2/Spokello-0.1.2.dmg"><picture><source media="(max-width: 528px)" width="286" srcset="docs/readme/macos.svg"><img src="docs/readme/macos.svg" width="32%" alt="Download for macOS 14 or later on Apple silicon · DMG"></picture></a>
+  <a href="https://github.com/richard-skn/spokello/releases/download/v0.1.2/Spokello-0.1.2-windows-x86_64.exe"><picture><source media="(max-width: 528px)" width="286" srcset="docs/readme/windows.svg"><img src="docs/readme/windows.svg" width="32%" alt="Download for Windows 10 or 11 on x64 · EXE"></picture></a>
+  <a href="https://github.com/richard-skn/spokello/releases/download/v0.1.2/Spokello-0.1.2-Linux.zip"><picture><source media="(max-width: 528px)" width="286" srcset="docs/readme/linux.svg"><img src="docs/readme/linux.svg" width="32%" alt="Download for Linux on x86_64 · ZIP for Arch, Omarchy, Debian 13 and Fedora 44"></picture></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/richard-skn/spokello/releases/download/v0.1.0/Spokello-0.1.0.apk">Android APK · 0.1.0</a> ·
-  <a href="https://github.com/richard-skn/spokello/releases/tag/v0.1.1"><strong>Desktop downloads · v0.1.1</strong></a> ·
+  <a href="https://github.com/richard-skn/spokello/releases/download/v0.1.2/Spokello-0.1.2.apk">Android APK · 0.1.2</a> ·
+  <a href="https://github.com/richard-skn/spokello/releases/tag/v0.1.2"><strong>Desktop downloads · v0.1.2</strong></a> ·
   <a href="docs/GETTING-STARTED.md">Setup</a> ·
   <a href="docs/INSTALLATION.md" lang="de">Deutsch</a>
 </p>
 
 <p align="center">
-  <strong>Coming from Whisperless?</strong> <a href="docs/GETTING-STARTED.md#updates">Install 0.1.1 manually</a> to keep your data and switch to stable updates.
+  <strong>Coming from Whisperless?</strong> <a href="docs/GETTING-STARTED.md#updates">Install 0.1.2 manually</a> to keep your data and switch to stable updates.
+  <br><strong>Linux 0.1.1 or earlier</strong> · <a href="docs/en/LINUX.md#package-names-in-012">Install the renamed package once</a> using your package manager.
 </p>
 
 https://github.com/user-attachments/assets/d6a6e5fe-e8f2-4189-b5cc-aca2f27fefd5

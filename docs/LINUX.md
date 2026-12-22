@@ -2,20 +2,28 @@
 
 # Spokello für Linux
 
-**[Linux-ZIP für 0.1.1 herunterladen](https://github.com/richard-skn/spokello/releases/download/v0.1.1/Spokello-0.1.1-Linux.zip)** · [Prüfsummen](https://github.com/richard-skn/spokello/releases/download/v0.1.1/SHA256SUMS)
+**[Linux-ZIP für 0.1.2 herunterladen](https://github.com/richard-skn/spokello/releases/download/v0.1.2/Spokello-0.1.2-Linux.zip)** · [Prüfsummen](https://github.com/richard-skn/spokello/releases/download/v0.1.2/SHA256SUMS)
 
-Du kannst die Dateien ohne GitHub-Anmeldung herunterladen. Das Desktop-Paket `whisperless` enthält die GTK-App für Diktate, Notizen, Verlauf und Meetings, den Hintergrunddienst und den Befehl `whisperless-cli`. Das separate Paket `whisperless-cli` ist für den reinen Terminalbetrieb gedacht. Die Paketverwaltung lässt nur eine der beiden Varianten zu.
+Du kannst die Dateien ohne GitHub-Anmeldung herunterladen. Das Desktop-Paket für 0.1.2 enthält die GTK-App für Diktate, Notizen, Verlauf und Meetings, den Hintergrunddienst und den Befehl `whisperless-cli`. Das separate CLI-Paket ist für den reinen Terminalbetrieb gedacht. Die Paketverwaltung lässt nur eine der beiden Varianten zu.
 
 Für **Arch Linux und Omarchy** mit OpenSSL 4 gilt die [Anleitung für Pacman und Hyprland](ARCH-PAKET.md), einschließlich des direkten Starts in Hyprland. Die folgenden DEB- und RPM-Pakete verwenden OpenSSL 3.
 
+## Paketname ab 0.1.2
+
+Die Paketverwaltung zeigt für die Desktop-App jetzt **`spokello 0.1.2-1`** an. Die letzte `1` ist die Paketrevision. Bis einschließlich 0.1.1 hieß das Paket `whisperless`. Das separate Terminalpaket heißt `spokello-cli`.
+
+**Einmaliger Wechsel** · Sichere offene Arbeiten und beende Spokello. Prüfe das neue Desktop-Paket aus dem Release und installiere es einmal direkt mit `sudo apt install ./DATEI.deb`, `sudo dnf install ./DATEI.rpm` oder `sudo pacman -U ./DATEI.pkg.tar.zst`. Ersetze den Platzhalter durch den tatsächlichen Dateinamen mit dem Anfang `spokello-desktop`. Kontrolliere, dass die Paketverwaltung nur den bisherigen Vorgänger ersetzt. Deinstalliere ihn nicht vorab. Die alte App akzeptiert ausschließlich den bisherigen Paketnamen. Anschließend funktioniert der integrierte Updater wieder.
+
+Prüfe die Installation mit `dpkg-query -W spokello`, `rpm -q spokello` oder `pacman -Q spokello`. Unter „Ersetzt“, „Konflikte“ oder „Stellt bereit“ kann [auf Debian](https://www.debian.org/doc/debian-policy/ch-relationships.html#replacing-whole-packages-forcing-their-removal) und [auf Arch](https://man.archlinux.org/man/PKGBUILD.5.en) weiter `whisperless` stehen. Starte die App mit `/usr/bin/spokello`. Bestehende Befehle, Dienst, Daten und Schlüssel bleiben erhalten.
+
 ## Desktop auf Debian oder Fedora installieren
 
-Die Pakete sind für **x86_64** mit GTK ab 4.12 und GTK4 Layer Shell ab 1.0 gebaut. 0.1.1 benötigt glibc ab 2.39. Prüfe die Architektur mit `uname -m` und die Version mit `getconf GNU_LIBC_VERSION`. Die Pakete enthalten keine Kopien der Systembibliotheken.
+Die Pakete sind für **x86_64** mit GTK ab 4.12 und GTK4 Layer Shell ab 1.0 gebaut. 0.1.2 benötigt glibc ab 2.39. Prüfe die Architektur mit `uname -m` und die Version mit `getconf GNU_LIBC_VERSION`. Die Pakete enthalten keine Kopien der Systembibliotheken.
 
 | Paketformat und Ziel | Benötigte Systempakete, Auszug |
 | --- | --- |
-| [DEB für Debian 13 (Trixie, amd64)](https://github.com/richard-skn/spokello/releases/download/v0.1.1/spokello_0.1.1-1_amd64.deb) | [libgtk-4-1](https://packages.debian.org/trixie/libgtk-4-1), [libgtk4-layer-shell0](https://packages.debian.org/trixie/libgtk4-layer-shell0), [libssl3t64](https://packages.debian.org/trixie/libssl3t64), [pipewire-bin](https://packages.debian.org/trixie/amd64/pipewire-bin/filelist), [systemd](https://packages.debian.org/trixie/amd64/systemd/filelist) |
-| [RPM für Fedora 44 (x86_64)](https://github.com/richard-skn/spokello/releases/download/v0.1.1/spokello-0.1.1-1.x86_64.rpm) | [gtk4](https://packages.fedoraproject.org/pkgs/gtk4/gtk4/fedora-44.html), [gtk4-layer-shell](https://packages.fedoraproject.org/pkgs/gtk4-layer-shell/gtk4-layer-shell/fedora-44.html), [openssl-libs](https://packages.fedoraproject.org/pkgs/openssl/openssl-libs/fedora-44.html), [pipewire-utils](https://packages.fedoraproject.org/pkgs/pipewire/pipewire-utils/fedora-44.html), [systemd](https://packages.fedoraproject.org/pkgs/systemd/systemd/fedora-44.html) |
+| [DEB für Debian 13 (Trixie, amd64)](https://github.com/richard-skn/spokello/releases/download/v0.1.2/spokello-desktop_0.1.2-1_amd64.deb) | [libgtk-4-1](https://packages.debian.org/trixie/libgtk-4-1), [libgtk4-layer-shell0](https://packages.debian.org/trixie/libgtk4-layer-shell0), [libssl3t64](https://packages.debian.org/trixie/libssl3t64), [pipewire-bin](https://packages.debian.org/trixie/amd64/pipewire-bin/filelist), [systemd](https://packages.debian.org/trixie/amd64/systemd/filelist) |
+| [RPM für Fedora 44 (x86_64)](https://github.com/richard-skn/spokello/releases/download/v0.1.2/spokello-desktop-0.1.2-1.x86_64.rpm) | [gtk4](https://packages.fedoraproject.org/pkgs/gtk4/gtk4/fedora-44.html), [gtk4-layer-shell](https://packages.fedoraproject.org/pkgs/gtk4-layer-shell/gtk4-layer-shell/fedora-44.html), [openssl-libs](https://packages.fedoraproject.org/pkgs/openssl/openssl-libs/fedora-44.html), [pipewire-utils](https://packages.fedoraproject.org/pkgs/pipewire/pipewire-utils/fedora-44.html), [systemd](https://packages.fedoraproject.org/pkgs/systemd/systemd/fedora-44.html) |
 
 Vergleiche vor dem Öffnen die SHA-256-Summe deines Downloads mit einem unabhängig erhaltenen, vertrauenswürdigen Wert. Die mitgelieferte Prüfsumme allein belegt die Herkunft nicht. Die lokalen Pakete haben keine Distributionssignatur. Behalte die Signaturregeln deines Systems bei.
 
@@ -36,9 +44,9 @@ Führe für deine Distribution die ersten beiden Zeilen im Downloadordner aus. V
 **Debian 13**
 
 ```sh
-sha256sum 'spokello_0.1.1-1_amd64.deb'
-dpkg-deb --contents 'spokello_0.1.1-1_amd64.deb'
-sudo apt install './spokello_0.1.1-1_amd64.deb'
+sha256sum 'spokello-desktop_0.1.2-1_amd64.deb'
+dpkg-deb --contents 'spokello-desktop_0.1.2-1_amd64.deb'
+sudo apt install './spokello-desktop_0.1.2-1_amd64.deb'
 ```
 
 **Fedora 44**
@@ -46,9 +54,9 @@ sudo apt install './spokello_0.1.1-1_amd64.deb'
 Das RPM hat keine eigene OpenPGP-Paketsignatur. Systeme mit [verpflichtender RPM-Signaturprüfung](https://rpm.org/docs/6.0.x/man/rpm-config.5) können die Installation ablehnen. Warte dann auf ein signiertes Paket aus einer vertrauenswürdigen Quelle. Die folgenden Befehle gelten für Systeme, auf denen eine gültige Prüfsumme genügt.
 
 ```sh
-sha256sum 'spokello-0.1.1-1.x86_64.rpm'
-rpm -qpl 'spokello-0.1.1-1.x86_64.rpm'
-sudo dnf install './spokello-0.1.1-1.x86_64.rpm'
+sha256sum 'spokello-desktop-0.1.2-1.x86_64.rpm'
+rpm -qpl 'spokello-desktop-0.1.2-1.x86_64.rpm'
+sudo dnf install './spokello-desktop-0.1.2-1.x86_64.rpm'
 ```
 
 ## Einrichtung und erstes Diktat
@@ -93,13 +101,13 @@ Unter Hyprland benötigt Spokello `hyprctl` und die aktuelle Sitzungskennung. An
 
 Öffne **Allgemein** und lass **Privater GitHub-Zugriff** ausgeschaltet. Für [öffentliche Updates](UPDATES.md#ohne-anmeldung-aktualisieren) brauchst du keine GitHub-Anmeldung.
 
-Mit **Updates automatisch laden** sucht Spokello beim Start und ungefähr alle sechs Stunden nach signierten Updates für dein Paketformat. Mit **Prüfen** startest du die Suche sofort. Sichere offene Arbeit, wähle **Installieren** und bestätige die Installation im Systemdialog. Fehlt der grafische Polkit-Agent, installiere das nächste geprüfte DEB oder RPM über die Paketverwaltung. Beende Spokello nach dem Update und öffne es erneut.
+Mit **Updates automatisch laden** sucht Spokello beim Start und ungefähr alle sechs Stunden nach signierten Updates für dein Paketformat. Mit **Prüfen** startest du die Suche sofort. Sichere offene Arbeit, wähle **Installieren** und bestätige die Installation im Systemdialog. Fehlt der grafische Polkit-Agent, installiere das nächste geprüfte DEB oder RPM über die Paketverwaltung. Nach der Installation wähle unten links **Jetzt neu starten**. In Version 0.1.1 und älter beendest du die App und öffnest sie wieder.
 
-Zum Entfernen schalte den gewählten Autostart aus und beende die App. Verwende auf Debian `sudo apt remove whisperless` oder auf Fedora `sudo dnf remove whisperless`. Prüfe die vorgeschlagenen Änderungen. Persönliche Daten und Zugangsdaten bleiben separat erhalten.
+Zum Entfernen schalte den gewählten Autostart aus und beende die App. Verwende auf Debian `sudo apt remove spokello` oder auf Fedora `sudo dnf remove spokello`. Bis einschließlich 0.1.1 verwende stattdessen den Paketnamen `whisperless`. Prüfe die vorgeschlagenen Änderungen. Persönliche Daten und Zugangsdaten bleiben separat erhalten.
 
 ## Nur die Kommandozeile verwenden
 
-Das Desktop-Paket enthält bereits `/usr/bin/whisperless-cli`. Die [separaten CLI-Pakete](../scripts/package-linux.py) lassen sich für DEB und RPM auf x86_64 und ARM64 sowie für Pacman auf x86_64 bauen. Sie installieren denselben Befehl und Hinweise unter `/usr/share/doc/whisperless-cli/`. Für die CLI gibt es keinen eigenen Updater.
+Das Desktop-Paket enthält bereits `/usr/bin/whisperless-cli`. Die [separaten CLI-Pakete](../scripts/package-linux.py) lassen sich für DEB und RPM auf x86_64 und ARM64 sowie für Pacman auf x86_64 bauen. Sie installieren denselben Befehl und Hinweise unter `/usr/share/doc/spokello-cli/`. Für die CLI gibt es keinen eigenen Updater.
 
 Wenn du ein Archiv `Spokello-…-Linux-x86_64.tar.gz` oder `…-Linux-aarch64.tar.gz` verwendest, entpacke es nach dem Prüfsummenvergleich als normaler Benutzer. Ersetze in den folgenden Beispielen `whisperless-cli` jeweils durch `./bin/whisperless`.
 

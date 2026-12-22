@@ -2,7 +2,7 @@
 
 # From speech to the intended text field
 
-In Spokello 0.1.1, History shows what happened during insertion. You can recover a dictation, review an error or share a selected text with another app.
+In Spokello 0.1.2, History shows what happened during insertion. You can recover a dictation, review an error or share a selected text with another app.
 
 ## Insert or copy
 

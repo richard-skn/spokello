@@ -2,7 +2,7 @@
 
 # Vom Diktat zum Textfeld
 
-Spokello 0.1.1 zeigt im Verlauf, was beim Einfügen passiert ist. Du kannst einen Eintrag kopieren, einen Fehler prüfen oder einen ausgewählten Text gezielt freigeben.
+Spokello 0.1.2 zeigt im Verlauf, was beim Einfügen passiert ist. Du kannst einen Eintrag kopieren, einen Fehler prüfen oder einen ausgewählten Text gezielt freigeben.
 
 ## Einfügen und Kopieren
 

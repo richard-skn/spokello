@@ -1174,5 +1174,13 @@
   "Die Schreibweise bleibt {0} ausgeschaltet, bis du sie aktivierst. Frühere Ersetzungen und Erklärungen bleiben gelöscht.": "La grafia rimarrà disattivata {0} finché non la attivi. Le sostituzioni e le spiegazioni precedenti non saranno ripristinate.",
   "Löscht alle allgemeinen und projektspezifischen Wörter, Ersetzungen, Sperren und früheren Lernbelege. Notizen, Projekte und Verlauf bleiben erhalten.": "Elimina tutte le parole generali e dei progetti, le sostituzioni, i blocchi e i dati di apprendimento precedenti. Le note, i progetti e la cronologia rimangono disponibili.",
   "Wörterbuch leeren": "Svuota dizionario",
-  "{0} wird mit der Ersetzung, der Erklärung und einer möglichen Sperre gelöscht. Gespeicherte Texte bleiben unverändert.": "{0} verrà eliminata insieme alla sostituzione, alla spiegazione e a eventuali blocchi. I testi salvati non cambieranno."
+  "{0} wird mit der Ersetzung, der Erklärung und einer möglichen Sperre gelöscht. Gespeicherte Texte bleiben unverändert.": "{0} verrà eliminata insieme alla sostituzione, alla spiegazione e a eventuali blocchi. I testi salvati non cambieranno.",
+  "Update {0} bereit": "Aggiornamento {0} pronto",
+  "Jetzt neu starten": "Riavvia ora",
+  "Neu in Spokello {0}": "Novità di Spokello {0}",
+  "Spokello {0} ist installiert": "Spokello {0} è installato",
+  "Bitte schließe die laufende Arbeit zuerst ab.": "Prima completa l’attività in corso.",
+  "Update installiert. Öffne Spokello erneut.": "Aggiornamento installato. Riapri Spokello.",
+  "Das Update konnte nicht installiert werden. Prüfe erneut.": "Installazione non riuscita. Cerca di nuovo gli aggiornamenti.",
+  "Update installieren und Spokello neu starten": "Installa l’aggiornamento e riavvia Spokello"
 }

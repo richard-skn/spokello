@@ -7,6 +7,8 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.os.SystemClock;
 import java.io.File;
 import java.io.FileInputStream;
@@ -48,6 +50,22 @@ final class Updates {
     }
 
     boolean automatic() { return prefs.getBoolean("automatic", true); }
+
+    // Only a visible activity consumes the notice, never a background update job.
+    @SuppressWarnings("deprecation")
+    boolean openedRelease() {
+        long previous = prefs.getLong("openedBuild", 0);
+        if (previous >= Publisher.BUILD) return false;
+        prefs.edit().putLong("openedBuild", Publisher.BUILD).apply();
+        if (previous > 0) return true;
+        // The previous APK may predate the per-build marker.
+        try {
+            PackageInfo info = app.getPackageManager().getPackageInfo(app.getPackageName(), 0);
+            return info.lastUpdateTime > info.firstInstallTime;
+        } catch (PackageManager.NameNotFoundException unavailable) {
+            return false;
+        }
+    }
 
     void automatic(boolean enabled) {
         prefs.edit().putBoolean("automatic", enabled).apply();

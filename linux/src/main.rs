@@ -44,7 +44,7 @@ use ui::*;
 use whisperless_core::Engine;
 type Result<T> = std::result::Result<T, String>;
 const ID: &str = "app.whisperless.Desktop";
-const BUILD: u32 = 11;
+const BUILD: u32 = 12;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Page {
     Home,
@@ -523,6 +523,7 @@ impl App {
             }
         ));
         side.append(&menu);
+        self.update_sidebar(side);
         let foot = column(6);
         pad(&foot, 22, 13);
         let state = row(9);
@@ -688,7 +689,10 @@ impl App {
         desktop::on_shortcut(move |action, mode, edge| app.shortcut_at(action, mode, edge));
     }
     fn quit(&self) {
-        if !self.can_leave() || self.0.terminating.get() {
+        self.quit_for_update(false)
+    }
+    fn quit_for_update(&self, restart: bool) {
+        if self.0.terminating.get() || !self.can_leave() {
             return;
         }
         if self.meeting_active() || self.meeting_draft() {
@@ -697,9 +701,26 @@ impl App {
             self.notice(tr!("Sichere oder verwirf zuerst das Meeting."));
             return;
         }
+        if restart && !self.ready_to_restart() {
+            self.notice(tr!("Bitte schließe die laufende Arbeit zuerst ab."));
+            return;
+        }
         #[cfg(windows)]
-        if self.prefs().updates {
-            let _ = self.start_installer();
+        if restart {
+            if let Err(error) = self.start_installer(true) {
+                self.notice(&error);
+                return;
+            }
+        } else if self.prefs().updates {
+            let _ = self.start_installer(false);
+        }
+        #[cfg(target_os = "linux")]
+        if restart {
+            if whisperless_core::installed_linux_app().is_err() {
+                self.notice(tr!("Das Update konnte nicht sicher gestartet werden."));
+                return;
+            }
+            self.0.update.restart.set(true);
         }
         self.0.terminating.set(true);
         self.cancel_capture();
@@ -822,6 +843,7 @@ impl App {
                     #[cfg(windows)]
                     desktop::resume_shortcuts();
                     app.refresh();
+                    app.opened_release();
                 }
             }
             app.0.root.set_visible(!app.locked());
@@ -1006,6 +1028,8 @@ fn main() -> glib::ExitCode {
             app.window().present()
         }
     });
+    #[cfg(target_os = "linux")]
+    let after_shutdown = state.clone();
     gtk_app.connect_shutdown(move |_| {
         #[cfg(windows)]
         instance::stop();
@@ -1014,5 +1038,21 @@ fn main() -> glib::ExitCode {
             let _ = app.can_leave();
         }
     });
-    gtk_app.run()
+    let status = gtk_app.run();
+    #[cfg(target_os = "linux")]
+    if status == glib::ExitCode::SUCCESS
+        && after_shutdown
+            .borrow()
+            .as_ref()
+            .is_some_and(|app| app.0.update.restart.get())
+    {
+        // Replace this process only after GTK has released the single-instance bus name.
+        use std::os::unix::process::CommandExt;
+        if let Ok(program) = whisperless_core::installed_linux_app() {
+            let _ = std::process::Command::new(program).current_dir("/").exec();
+        }
+        eprintln!("{}", tr!("Update installiert. Öffne Spokello erneut."));
+        return glib::ExitCode::FAILURE;
+    }
+    status
 }

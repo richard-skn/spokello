@@ -764,5 +764,11 @@
   "„{0}“ anwenden": "使用“{0}”",
   "„{0}“ bearbeiten": "编辑“{0}”",
   "„{0}“ löschen?": "删除“{0}”？",
-  "TXT, TSV oder JSON · bis 500 Zeilen und 256 KiB. Pro Projekt sind mit den allgemeinen Begriffen bis zu 256 Ersetzungen möglich.": "TXT、TSV 或 JSON · 最多 500 行、256 KiB。每个项目最多有 256 条替换规则，包含通用词条。"
+  "TXT, TSV oder JSON · bis 500 Zeilen und 256 KiB. Pro Projekt sind mit den allgemeinen Begriffen bis zu 256 Ersetzungen möglich.": "TXT、TSV 或 JSON · 最多 500 行、256 KiB。每个项目最多有 256 条替换规则，包含通用词条。",
+  "Update {0} bereit": "更新 {0} 已就绪",
+  "Jetzt neu starten": "立即重启",
+  "Neu in Spokello {0}": "Spokello {0} 更新内容",
+  "Spokello {0} ist installiert": "Spokello {0} 已安装",
+  "Update installiert. Öffne Spokello erneut.": "更新已安装。请重新打开 Spokello。",
+  "Spokello {0} ist bereit zum Neustart.": "Spokello {0} 可以重新启动了。"
 }

@@ -268,6 +268,11 @@ final class AppModel: NSObject, ObservableObject {
     private var expirationWatcher: Timer?
     var processingDictation: Bool { phase == .processing || insertionCheck != nil }
     var busy: Bool { phase != .idle || insertionCheck != nil || meeting.active }
+    var canRestartForUpdate: Bool {
+        !busy && !meeting.hasUnsavedContent && !transformBusy && !metering && !keyBusy && editingKey == nil
+            && pending.isEmpty && reviewDraft == nil && liveRecovery == nil && retryResult == nil
+            && local.downloading == nil && exportPanel == nil && !isLocked && !closing
+    }
     var privateMode: Bool { settings.flag("privateMode") }
     var hasMic: Bool { micPermission == .authorized }
     var microphoneAvailable: Bool {

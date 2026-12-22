@@ -2,15 +2,15 @@
 
 [Documentation](../README.md) · [Getting started](../GETTING-STARTED.md) · [Inside Spokello](../INSIDE.md) · [Project](../../README.md) · [Deutsch](../ANDROID.md)
 
-[Download the Android APK for 0.1.0](https://github.com/richard-skn/spokello/releases/download/v0.1.0/Spokello-0.1.0.apk) · [SHA-256 checksum](https://github.com/richard-skn/spokello/releases/download/v0.1.0/Spokello-0.1.0.apk.sha256)
+[Download the Android APK for 0.1.2](https://github.com/richard-skn/spokello/releases/download/v0.1.2/Spokello-0.1.2.apk) · [SHA-256 checksum](https://github.com/richard-skn/spokello/releases/download/v0.1.2/Spokello-0.1.2.apk.sha256)
 
-**Android 12 or later · Version 0.1.0 · Build 10 · `app.whisperless.android`**
+**Android 12 or later · Version 0.1.2 · Build 12 · `app.whisperless.android`**
 
 No GitHub account is required. The native app adds each dictation to an editable draft. You choose when to copy or share it. The app provides no system keyboard and never sends messages in other apps.
 
 ## Install or upgrade
 
-Verify `Spokello-0.1.0.apk` before opening it on your device. Compare its digest and [signing certificate](../../updates/android-cert.sha256) with values obtained through an independently trusted channel. Check that the installer names **Spokello**.
+Verify `Spokello-0.1.2.apk` before opening it on your device. Compare its digest and [signing certificate](../../updates/android-cert.sha256) with values obtained through an independently trusted channel. Check that the installer names **Spokello**.
 
 If you have an earlier build, open the APK over the existing installation to keep your settings and keys. The [signing identity](https://developer.android.com/studio/publish/app-signing) must match. If Android reports a conflict, check the APK's origin and the existing certificate before proceeding. **Uninstalling deletes local settings and keys.**
 
@@ -23,6 +23,10 @@ If you have an earlier build, open the APK over the existing installation to kee
 5. Each new dictation starts on a new line. Edit the draft, then select **Kopieren** to copy the entire draft or **Teilen** to open the Android share chooser. **Leeren** asks for confirmation before clearing the text.
 
 The draft survives rotation but can be lost if Android ends the process. Save important text elsewhere. Leaving the app or rotating during an active recording or upload cancels the operation. Data already sent cannot be recalled.
+
+## Android updates from 0.1.2
+
+On first launch after an update, Spokello shows the installed version and the changes for Android. Review them again under **App-Updates**. A fresh install skips the message. For older APKs without a saved build, the app compares the device’s [installation timestamps](https://developer.android.com/reference/android/content/pm/PackageInfo#lastUpdateTime). Releases without a matching APK are skipped. An APK still requires a catalog and signature.
 
 ## App updates
 

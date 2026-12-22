@@ -1,0 +1,55 @@
+{
+  "version": "0.1.2",
+  "build": 12,
+  "changes": [
+    {
+      "platforms": ["macos", "windows"],
+      "de": "Sobald das Update geprüft ist, kannst du es unten links mit „Jetzt neu starten“ installieren.",
+      "en": "Once the update is verified, choose “Restart now” at the bottom left to install it.",
+      "es": "Cuando se verifique la actualización, selecciona «Reiniciar ahora» abajo a la izquierda para instalarla.",
+      "fr": "Une fois la mise à jour vérifiée, sélectionnez « Redémarrer » en bas à gauche pour l’installer.",
+      "it": "Dopo la verifica, seleziona «Riavvia ora» in basso a sinistra per installare l’aggiornamento.",
+      "pt": "Após a verificação, selecione “Reiniciar agora” no canto inferior esquerdo para instalar a atualização.",
+      "ja": "アップデートの確認が終わったら、左下の「今すぐ再起動」からインストールできます。",
+      "zh-Hans": "更新验证通过后，点击左下角的“立即重启”即可安装。"
+    },
+    {
+      "platforms": ["linux"],
+      "de": "Das Linux-Paket heißt jetzt spokello. Installiere es einmal über die Paketverwaltung.",
+      "en": "The Linux package is now called spokello. Install it once through your package manager.",
+      "es": "El paquete para Linux ahora se llama spokello. Instálalo una vez con tu gestor de paquetes.",
+      "fr": "Le paquet Linux s’appelle désormais spokello. Installez-le une fois avec votre gestionnaire de paquets.",
+      "it": "Il pacchetto Linux ora si chiama spokello. Installalo una volta con il gestore dei pacchetti.",
+      "pt": "O pacote Linux agora se chama spokello. Instale-o uma vez pelo gerenciador de pacotes.",
+      "ja": "Linux パッケージの名前が spokello に変わりました。初回のみパッケージマネージャーからインストールしてください。",
+      "zh-Hans": "Linux 软件包现已更名为 spokello。首次升级请使用软件包管理器安装。"
+    },
+    {
+      "platforms": ["linux"],
+      "de": "Künftige Updates kannst du unten links installieren und Spokello anschließend direkt neu starten.",
+      "en": "For future updates, choose Install at the bottom left, then restart Spokello from the same spot.",
+      "es": "Podrás instalar las próximas actualizaciones abajo a la izquierda y reiniciar Spokello desde allí.",
+      "fr": "Vous pourrez installer les prochaines mises à jour en bas à gauche, puis y redémarrer Spokello.",
+      "it": "Potrai installare i prossimi aggiornamenti in basso a sinistra e riavviare Spokello dallo stesso punto.",
+      "pt": "Nas próximas atualizações, escolha Instalar no canto inferior esquerdo e reinicie o Spokello no mesmo lugar.",
+      "ja": "今後は左下からアップデートをインストールし、そのまま Spokello を再起動できます。",
+      "zh-Hans": "今后可在左下角安装更新，随后从同一位置重启 Spokello。"
+    },
+    {
+      "platforms": ["macos", "windows", "linux", "android"],
+      "de": "Nach einem Update siehst du beim ersten Öffnen die installierte Version und die wichtigsten Änderungen.",
+      "en": "The first time you open Spokello after an update, you’ll see the installed version and what changed.",
+      "es": "Al abrir Spokello por primera vez tras actualizar, verás la versión instalada y las novedades.",
+      "fr": "À la première ouverture après une mise à jour, Spokello affiche la version installée et les principales nouveautés.",
+      "it": "Al primo avvio dopo un aggiornamento, Spokello mostra la versione installata e le novità principali.",
+      "pt": "Ao abrir o Spokello pela primeira vez após uma atualização, você verá a versão instalada e as principais mudanças.",
+      "ja": "アップデート後に初めて Spokello を開くと、インストールされたバージョンと主な変更点が表示されます。",
+      "zh-Hans": "更新后首次打开 Spokello 时，会显示已安装的版本和主要变化。"
+    },
+    {
+      "platforms": ["android"],
+      "de": "Die Update-Suche auf Android überspringt Versionen, die nur für den Desktop erschienen sind.",
+      "en": "Android update checks now skip desktop-only releases."
+    }
+  ]
+}

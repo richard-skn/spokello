@@ -2,13 +2,13 @@
 
 # Spokello für Windows
 
-**[Windows-Setup für 0.1.1 herunterladen](https://github.com/richard-skn/spokello/releases/download/v0.1.1/Spokello-0.1.1-windows-x86_64.exe)** · [Windows-ZIP](https://github.com/richard-skn/spokello/releases/download/v0.1.1/Spokello-0.1.1-Windows.zip) · [Prüfsummen](https://github.com/richard-skn/spokello/releases/download/v0.1.1/SHA256SUMS)
+**[Windows-Setup für 0.1.2 herunterladen](https://github.com/richard-skn/spokello/releases/download/v0.1.2/Spokello-0.1.2-windows-x86_64.exe)** · [Windows-ZIP](https://github.com/richard-skn/spokello/releases/download/v0.1.2/Spokello-0.1.2-Windows.zip) · [Prüfsummen](https://github.com/richard-skn/spokello/releases/download/v0.1.2/SHA256SUMS)
 
 Beide Downloads sind ohne GitHub-Anmeldung verfügbar. Für **Windows 10 oder 11 auf x64** enthält das Setup die GTK-App, die Laufzeit und den CPU-Helfer für lokale Diktate. Es installiert für dein Benutzerkonto unter `%LOCALAPPDATA%\Programs\Whisperless` und legt einen Eintrag im Startmenü an. Du brauchst keine Administratorrechte.
 
 ## Installieren und starten
 
-**0.1.1 hat keine Authenticode-Signatur.** Lade die Datei nur aus einer vertrauenswürdigen Quelle. Vergleiche vor dem Öffnen ihre SHA-256-Summe mit einem unabhängig erhaltenen Wert. Die mitgelieferte Prüfsumme allein belegt die Herkunft nicht. Belasse die Schutzfunktionen von Windows aktiviert.
+**0.1.2 hat keine Authenticode-Signatur.** Lade die Datei nur aus einer vertrauenswürdigen Quelle. Vergleiche vor dem Öffnen ihre SHA-256-Summe mit einem unabhängig erhaltenen Wert. Die mitgelieferte Prüfsumme allein belegt die Herkunft nicht. Belasse die Schutzfunktionen von Windows aktiviert.
 
 Läuft Spokello bereits, sichere offene Arbeit und wähle **Spokello beenden**. Das gilt auch für den Hintergrundbetrieb. Wähle dann einen der beiden Wege.
 
@@ -17,14 +17,14 @@ Läuft Spokello bereits, sichere offene Arbeit und wähle **Spokello beenden**. 
 Öffne PowerShell im Downloadordner und zeige die Prüfsumme an.
 
 ```powershell
-Get-FileHash .\Spokello-0.1.1-windows-x86_64.exe -Algorithm SHA256
+Get-FileHash .\Spokello-0.1.2-windows-x86_64.exe -Algorithm SHA256
 ```
 
 Öffne die geprüfte EXE per Doppelklick und folge dem Assistenten. Wähle am Ende **Spokello öffnen** oder öffne die App im Startmenü.
 
 ### Über das Windows-ZIP
 
-Prüfe die ZIP-Datei mit `Get-FileHash .\Spokello-0.1.1-Windows.zip -Algorithm SHA256`. Wähle **Alle extrahieren** und öffne PowerShell im entpackten Ordner mit `install.cmd` und der EXE.
+Prüfe die ZIP-Datei mit `Get-FileHash .\Spokello-0.1.2-Windows.zip -Algorithm SHA256`. Wähle **Alle extrahieren** und öffne PowerShell im entpackten Ordner mit `install.cmd` und der EXE.
 
 ```powershell
 .\install.cmd
@@ -102,9 +102,11 @@ Die Deinstallation entfernt die registrierte Installation, den zugehörigen Star
 
 ## Paket bauen
 
-Baue die [GTK-App](../linux/Cargo.toml) im Release-Profil für `x86_64-pc-windows-gnu`. [GTK für Windows](https://www.gtk.org/docs/installations/windows/) und [MSYS2 UCRT64](https://packages.msys2.org/packages/mingw-w64-ucrt-x86_64-gtk4) liefern die Laufzeit. 0.1.1 nutzt GTK 4.24.2, GLib 2.90.3, Adwaita und hicolor, Fontconfig, libthai und die Übersetzungskataloge aus MSYS2. Die App-Texte sind im Programm enthalten. Zusätzlich übernimmt der [Paketierer](../scripts/package-desktop-windows.py) aus der Laufzeit die deutschen Kataloge und verfügbare Übersetzungen für GTK, GLib und GdkPixbuf. Ein lokaler Pfad im erkannten Übersetzer-Metadatenfeld `X-Poedit-Basepath` wird nur in der Paketkopie neutralisiert. Für die Datei gilt anschließend dieselbe Prüfung wie für die übrige Laufzeit. Die Laufzeit muss auch die Lizenztexte unter `share/licenses` enthalten.
+Baue die [GTK-App](../linux/Cargo.toml) im Release-Profil für `x86_64-pc-windows-gnu`. [GTK für Windows](https://www.gtk.org/docs/installations/windows/) und [MSYS2 UCRT64](https://packages.msys2.org/packages/mingw-w64-ucrt-x86_64-gtk4) liefern die Laufzeit. 0.1.2 nutzt GTK 4.24.2, GLib 2.90.3, Adwaita und hicolor, Fontconfig, libthai und die Übersetzungskataloge aus MSYS2. Die App-Texte sind im Programm enthalten. Zusätzlich übernimmt der [Paketierer](../scripts/package-desktop-windows.py) aus der Laufzeit die deutschen Kataloge und verfügbare Übersetzungen für GTK, GLib und GdkPixbuf. Ein lokaler Pfad im erkannten Übersetzer-Metadatenfeld `X-Poedit-Basepath` wird nur in der Paketkopie neutralisiert. Für die Datei gilt anschließend dieselbe Prüfung wie für die übrige Laufzeit. Die Laufzeit muss auch die Lizenztexte unter `share/licenses` enthalten.
 
-Der Paketbau benötigt Python 3, Cargo für den lokalen Lizenzbericht, `objdump` mit PE-Unterstützung, `glib-compile-schemas`, `7zz` oder `7z` und `rsvg-convert` beziehungsweise auf macOS `sips`. Für das Setup den Compiler und die x64-Module aus demselben [MSYS2-NSIS-Paket](https://packages.msys2.org/packages/mingw-w64-ucrt-x86_64-nsis) verwenden. Für 0.1.1 kam NSIS 3.13-2 mit `amd64-unicode`, `NSIS_MAX_STRLEN=8192` und `NSIS_CONFIG_LOG=yes` zum Einsatz. Unterschiedliche Puffergrößen von Compiler und Modulen können einen Installer erzeugen, der erst beim Start abstürzt. Beim Cross-Build muss der Host-Compiler dieselben Einstellungen haben und `NSISDIR` auf die passenden NSIS-Ressourcen zeigen.
+Der Paketbau benötigt Python 3, Cargo für den lokalen Lizenzbericht, `objdump` mit PE-Unterstützung, `glib-compile-schemas`, `7zz` oder `7z` und `rsvg-convert` beziehungsweise auf macOS `sips`. Für das Setup den Compiler und die x64-Module aus demselben [MSYS2-NSIS-Paket](https://packages.msys2.org/packages/mingw-w64-ucrt-x86_64-nsis) verwenden. Für 0.1.2 kam NSIS 3.13-2 mit `amd64-unicode`, `NSIS_MAX_STRLEN=8192` und `NSIS_CONFIG_LOG=yes` zum Einsatz. Unterschiedliche Puffergrößen von Compiler und Modulen können einen Installer erzeugen, der erst beim Start abstürzt. Beim Cross-Build muss der Host-Compiler dieselben Einstellungen haben und `NSISDIR` auf die passenden NSIS-Ressourcen zeigen.
+
+Für den Schließen-Button des Update-Hinweises braucht die GTK-Laufzeit das Adwaita-Symbol `share/icons/Adwaita/symbolic/ui/window-close-symbolic.svg`. Beim Bereinigen einer alten Installation berücksichtigt das Setup diesen Pfad erst ab Build 12.
 
 Setze vor dem Kompilieren `WINDRES` auf den MinGW-Ressourcencompiler und `SPOKELLO_ICON` auf den absoluten Pfad einer regulären `Spokello.ico`. Das [Buildskript](../linux/build.rs) bettet Dateibeschreibung und Buildnummer ein. Die Paketprüfung kontrolliert beide Angaben. Erzeuge die sieben Symbolgrößen wie im [Paketierer](../scripts/package-desktop-windows.py).
 
