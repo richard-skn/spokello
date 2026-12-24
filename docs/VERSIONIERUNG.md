@@ -2,7 +2,7 @@
 
 # Versionen und Freigaben
 
-[Spokello 0.1.3](GITHUB-INSTALLATION.md) für macOS, Windows und Linux verwendet Build **13** und den Tag `v0.1.3`. Für Linux gelten die [Paketnamen seit Version 0.1.2](LINUX.md#paketname-ab-012).
+[Spokello 0.1.4](https://github.com/richard-skn/spokello/releases/tag/v0.1.4) für macOS verwendet Build **14** und den Tag `v0.1.4`. Die [Windows- und Linux-Pakete](https://github.com/richard-skn/spokello/releases/tag/v0.1.3) bleiben auf **0.1.3 · Build 13**. Die Versionsfelder im Quellcode bleiben für alle Plattformen synchron.
 
 ## Versionsnummern
 
@@ -11,7 +11,7 @@ Jede neue Auslieferung erhält eine höhere Versionsnummer und eine höhere nume
 | Angabe | Wo sie gepflegt wird |
 | --- | --- |
 | Version der Rust-Pakete | [Kern](../crates/core/Cargo.toml), [CLI](../crates/arch-cli/Cargo.toml), [GTK-App](../linux/Cargo.toml) und die zugehörigen Lockdateien |
-| macOS | Die [Info.plist](../macOS/Resources/Info.plist) enthält die Kurzversion und die numerische Buildnummer `CFBundleVersion`. Bei 0.1.3 lautet die Kurzversion `0.1.3`. |
+| macOS | Die [Info.plist](../macOS/Resources/Info.plist) enthält die Kurzversion und die numerische Buildnummer `CFBundleVersion`. Bei 0.1.4 lautet die Kurzversion `0.1.4`. |
 | Linux und Windows | Die [GTK-App](../linux/src/main.rs) verwendet dieselbe Buildnummer wie die Desktop-Ausgabe. Die Paketnamen folgen dem jeweiligen Paketformat. |
 | Android | Das [Buildskript](../android/build.py) übernimmt Version und Buildnummer aus den Metadaten von Rust-Kern und Mac-App. Eine neue APK wird separat freigegeben. |
 
@@ -28,13 +28,13 @@ Im eingerichteten Klon prüfen die [Git-Hooks](../scripts/git_guard.py) vorgemer
 3. Verwende für den GitHub-Entwurf die erzeugte Beschreibung, bei der GitHub CLI mit `--notes-file "$PAKETORDNER/RELEASE-NOTES.md"`. Ergänze bei Bedarf Installation, bekannte Einschränkungen und abweichende Plattformversionen außerhalb des Blocks. Vor der Veröffentlichung und danach den tatsächlich auf GitHub gespeicherten Text mit `--check-notes` prüfen. Veröffentliche bei Abweichungen erst nach der Korrektur.
 
 ```sh
-python3 -IB scripts/sign-updates.py --desktop-only --notes
+python3 -IB scripts/sign-updates.py --macos-only --notes
 # Sobald ein autorisierter Entwurf existiert
 gh release view "$TAG" -R richard-skn/spokello --json body --jq .body > "$ARBEITSORDNER/entwurf.md"
-python3 -IB scripts/sign-updates.py --desktop-only --check-notes "$ARBEITSORDNER/entwurf.md"
+python3 -IB scripts/sign-updates.py --macos-only --check-notes "$ARBEITSORDNER/entwurf.md"
 ```
 
-Verwende für 0.1.3 durchgehend `--desktop-only`. Auf Linux gilt die [Paketumbenennung seit 0.1.2](LINUX.md#paketname-ab-012).
+Verwende für 0.1.4 `--macos-only`. Für die fünf Desktop-Pakete von 0.1.3 gilt `--desktop-only`. Auf Linux gilt die [Paketumbenennung seit 0.1.2](LINUX.md#paketname-ab-012).
 
 ## Von der Quelle zum Paket
 

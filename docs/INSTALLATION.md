@@ -2,29 +2,31 @@
 
 # Spokello installieren
 
-**[Spokello 0.1.3 herunterladen](https://github.com/richard-skn/spokello/releases/tag/v0.1.3) · Version 0.1.3 · Build 13.** Die Installationsdateien stehen unter **Assets**. Du brauchst im Browser kein GitHub-Konto. Die Desktop-App unterstützt acht Oberflächensprachen. Die Auswahl findest du unter **Allgemein**.
+**[macOS 0.1.4 · Build 14](https://github.com/richard-skn/spokello/releases/tag/v0.1.4) · [Windows und Linux 0.1.3 · Build 13](https://github.com/richard-skn/spokello/releases/tag/v0.1.3)**
 
-**Umstieg von der Alpha-Version** · Sichere wichtige Notizen und beende die bisherige App. Installiere [Spokello 0.1.3](https://github.com/richard-skn/spokello/releases/tag/v0.1.3) einmal von Hand über die vorhandene Installation. Die Alpha-Versionen kennen noch die alten Paketnamen. Auf dem Mac übernimmt der Installer im DMG den Wechsel nach deiner Bestätigung. Unter Windows und Linux nimmst du das Paket für dein bisheriges System. Lass die bisherigen Datenordner bestehen.
+Die Installationsdateien stehen unter **Assets**. Du brauchst im Browser kein GitHub-Konto. Die Desktop-App unterstützt acht Oberflächensprachen. Die Auswahl findest du unter **Allgemein**.
+
+**Umstieg von der Alpha-Version** · Sichere wichtige Notizen und beende die bisherige App. Installiere [0.1.4 für macOS](https://github.com/richard-skn/spokello/releases/tag/v0.1.4) oder [0.1.3 für Windows und Linux](https://github.com/richard-skn/spokello/releases/tag/v0.1.3) einmal von Hand über die vorhandene Installation. Die Alpha-Versionen kennen noch die alten Paketnamen. Auf dem Mac übernimmt der Installer im DMG den Wechsel nach deiner Bestätigung. Unter Windows und Linux nimmst du das Paket für dein bisheriges System. Lass die bisherigen Datenordner bestehen.
 
 **Linux bis 0.1.1** · Installiere das [umbenannte Desktop-Paket](LINUX.md#paketname-ab-012) einmal über die Paketverwaltung. Lass das bisherige Paket bis zum Wechsel installiert. Bei Arch und Omarchy fragt Pacman, ob es `whisperless` entfernen soll. Bestätige nur, wenn es dabei durch `spokello` ersetzt wird.
 
-| Dein System | A · Ein Befehl nach dem Entpacken | B · Einzelne Installationsdatei |
+| Dein System | Update oder Installationsskript | Einzelne Installationsdatei |
 | --- | --- | --- |
 | [Linux](#linux) · x86_64 | `Spokello-0.1.3-Linux.zip` → `bash install.sh` | Arch oder Omarchy **.pkg.tar.zst**, Debian 13 **.deb**, Fedora 44 **.rpm** |
 | [Windows](#windows) · 10 oder 11, x64 | `Spokello-0.1.3-Windows.zip` → `.\install.cmd` | **.exe** mit Setup-Fenster |
-| [macOS](#macos) · ab 14, Apple Silicon | `Spokello-0.1.3-macOS.zip` → `bash install.sh` | **.dmg** oder **-Installer.zip** |
+| [macOS](#macos) · ab 14, Apple Silicon | Update direkt in der App | [Spokello-0.1.4.dmg](https://github.com/richard-skn/spokello/releases/download/v0.1.4/Spokello-0.1.4.dmg) |
 
-**Vor der Installation** sichere wichtige Notizen und beende die laufende App vollständig. Wähle pro System einen Weg. Vergleiche vor dem Entpacken oder Öffnen den SHA-256-Wert der gewählten Datei mit den [Prüfsummen des Releases](https://github.com/richard-skn/spokello/releases/download/v0.1.3/SHA256SUMS). Ein unabhängiger Vergleichswert gibt dir zusätzliche Sicherheit über die Herkunft. Bei einer Abweichung oder Systemsperre brich ab und lass die Schutzfunktionen aktiviert.
+**Vor der Installation** sichere wichtige Notizen und beende die laufende App vollständig. Wähle pro System einen Weg. Vergleiche vor dem Entpacken oder Öffnen den SHA-256-Wert der gewählten Datei mit der [Prüfsumme der DMG](https://github.com/richard-skn/spokello/releases/download/v0.1.4/Spokello-0.1.4.dmg.sha256) oder den [Prüfsummen für Windows und Linux](https://github.com/richard-skn/spokello/releases/download/v0.1.3/SHA256SUMS). Ein unabhängiger Vergleichswert gibt dir zusätzliche Sicherheit über die Herkunft. Bei einer Abweichung oder Systemsperre brich ab und lass die Schutzfunktionen aktiviert.
 
-Für Weg A entpackst du das **gesamte System-ZIP** in einen neuen Ordner und öffnest dort ein Terminal. Lass die Dateien nebeneinander liegen. Das Skript prüft die enthaltene Programmdatei vor der Installation. Du brauchst dafür weder GitHub-Anmeldung noch Compiler. Unter Linux kann die Paketverwaltung Abhängigkeiten aus dem Netz laden. Bei Weg B reicht die passende einzelne Datei.
+Für Windows und Linux entpackst du bei Weg A das **gesamte System-ZIP** in einen neuen Ordner und öffnest dort ein Terminal. Lass die Dateien nebeneinander liegen. Das Skript prüft die enthaltene Programmdatei vor der Installation. Du brauchst dafür weder GitHub-Anmeldung noch Compiler. Unter Linux kann die Paketverwaltung Abhängigkeiten aus dem Netz laden. Bei Weg B reicht die passende einzelne Datei.
 
-So zeigst du die ZIP-Prüfsumme vor dem Entpacken an. Öffne das Terminal im Download-Ordner und verwende die Zeile für dein System.
+So zeigst du die Prüfsumme vor dem Entpacken an. Öffne das Terminal im Download-Ordner und verwende die Zeile für dein System.
 
 | System | Befehl |
 | --- | --- |
 | Linux | `sha256sum Spokello-0.1.3-Linux.zip` |
 | Windows PowerShell | `Get-FileHash .\Spokello-0.1.3-Windows.zip -Algorithm SHA256` |
-| macOS | `shasum -a 256 Spokello-0.1.3-macOS.zip` |
+| macOS | `shasum -a 256 Spokello-0.1.4.dmg` |
 
 ## Linux
 
@@ -116,23 +118,15 @@ Das Skript prüft die EXE mit [Get-FileHash](https://learn.microsoft.com/en-us/p
 
 ## macOS
 
-Für die erste Installation genügt die DMG aus dem [Release von 0.1.3](https://github.com/richard-skn/spokello/releases/tag/v0.1.3). Das direkte ZIP mit der Endung `-macos-arm64.zip` dient dem Updater und dem Installationsskript. Die App ist lokal signiert und noch nicht von Apple notarisiert.
+**Bereits installiert** · Öffne **Allgemein → Updates → Jetzt prüfen**. Sobald der Download geprüft ist, wähle **Jetzt neu starten**. Bei eingeschalteter Automatik kannst du Spokello auch vollständig beenden und wieder öffnen. [Hinweise zum Update](UPDATES.md)
 
-### A · Ein Befehl im Terminal
+**Manuell über den Finder** · Die Mac-App ist lokal signiert und noch nicht von Apple notarisiert.
 
-Entpacke **Spokello-0.1.3-macOS.zip**. Lass das darin liegende **-macos-arm64.zip** geschlossen. Öffne ein Terminal im Ordner mit `install.sh`.
+1. Lade [Spokello-0.1.4.dmg](https://github.com/richard-skn/spokello/releases/download/v0.1.4/Spokello-0.1.4.dmg) und vergleiche die [Prüfsumme](https://github.com/richard-skn/spokello/releases/download/v0.1.4/Spokello-0.1.4.dmg.sha256) mit der Ausgabe von `shasum -a 256 Spokello-0.1.4.dmg`.
+2. Öffne die DMG und doppelklicke auf **Spokello installieren**. Ziehe das Symbol auf **Programme** oder klicke auf den Ordner. Bestätige bei einer älteren Installation den Austausch.
+3. Schließe den Installer, wirf die DMG aus und starte **Spokello** aus dem Programme-Ordner.
 
-```sh
-bash install.sh
-```
-
-Das Skript prüft Archiv und App-Signatur und installiert Spokello im Ordner **Programme** deines Benutzerordners. Öffne im Finder mit **⇧⌘H** den Benutzerordner und wähle **Programme**. Falls im persönlichen oder systemweiten Programme-Ordner schon eine Kopie liegt, bleibt diese erhalten. Nutze zum Aktualisieren Weg B.
-
-### B · DMG oder Installer-ZIP im Finder
-
-1. Wähle **Spokello-0.1.3.dmg** oder **Spokello-0.1.3-Installer.zip**. Im Download-Ordner prüfst du die Datei mit `shasum -a 256 Spokello-0.1.3.dmg` beziehungsweise `shasum -a 256 Spokello-0.1.3-Installer.zip`. Die App ist lokal signiert, die Apple-Notarisierung steht aus.
-2. Öffne die DMG oder entpacke das Installer-ZIP. Doppelklicke auf **Spokello installieren**. Ziehe das Symbol auf **Programme** oder klicke auf den Ordner. Bestätige bei einer älteren Installation den Austausch.
-3. Schließe den Installer und wirf gegebenenfalls die DMG aus. Starte **Spokello** aus dem Programme-Ordner.
+Das direkte ZIP mit der Endung `-macos-arm64.zip` ist für den Updater vorgesehen.
 
 **Nach der Installation** klicke in der Einrichtung oder unter **Allgemein → Berechtigungen** auf **Diktat einrichten**. Bestätige die [benötigten Freigaben in macOS](MAC-SYSTEM.md). Bei einem Wechsel der Signatur kann macOS erneut nachfragen.
 

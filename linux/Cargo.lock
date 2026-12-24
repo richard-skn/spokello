@@ -2067,7 +2067,7 @@ dependencies = [
 
 [[package]]
 name = "spokello-core"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "base64",
  "getrandom",
@@ -2089,11 +2089,11 @@ dependencies = [
 
 [[package]]
 name = "spokello-credentials"
-version = "0.1.3"
+version = "0.1.4"
 
 [[package]]
 name = "spokello-desktop"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "gtk4",
  "gtk4-layer-shell",
@@ -2109,7 +2109,7 @@ dependencies = [
 
 [[package]]
 name = "spokello-library"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "libc",
  "rusqlite",
@@ -2123,7 +2123,7 @@ dependencies = [
 
 [[package]]
 name = "spokello-speech"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "base64",
  "futures-util",

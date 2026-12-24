@@ -2,7 +2,7 @@
 
 # Versioning and release practices
 
-[Spokello 0.1.3](GITHUB-INSTALLATION.md) for macOS, Windows and Linux uses build **13** and tag **v0.1.3**. The [Linux package names](LINUX.md#package-names-in-012) are the same as in 0.1.2.
+[Spokello 0.1.4](https://github.com/richard-skn/spokello/releases/tag/v0.1.4) for macOS uses build **14** and tag `v0.1.4`. [Windows and Linux](https://github.com/richard-skn/spokello/releases/tag/v0.1.3) stay on **0.1.3, build 13**. Source version fields stay in sync across platforms.
 
 ## Keep versions in sync
 
@@ -21,13 +21,13 @@
 3. Use the generated description in the release draft, for example with `--notes-file "$RELEASE_DIR/RELEASE-NOTES.md"` in GitHub CLI. Add any installation details, limitations or platform exceptions outside the generated block. Compare the text saved on GitHub before and after publication. Correct any mismatch before publishing.
 
 ```sh
-python3 -IB scripts/sign-updates.py --desktop-only --notes
+python3 -IB scripts/sign-updates.py --macos-only --notes
 # Once an authorized draft exists
 gh release view "$TAG" -R richard-skn/spokello --json body --jq .body > "$WORK_DIR/draft.md"
-python3 -IB scripts/sign-updates.py --desktop-only --check-notes "$WORK_DIR/draft.md"
+python3 -IB scripts/sign-updates.py --macos-only --check-notes "$WORK_DIR/draft.md"
 ```
 
-Use `--desktop-only` throughout the 0.1.3 release. For Linux 0.1.2, see the [one-time package rename](LINUX.md#package-names-in-012).
+Use `--macos-only` for 0.1.4 and `--desktop-only` for the five desktop packages in 0.1.3. For Linux 0.1.2, see the [one-time package rename](LINUX.md#package-names-in-012).
 
 ## Prepare a release
 

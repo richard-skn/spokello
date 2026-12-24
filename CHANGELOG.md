@@ -1,5 +1,12 @@
 # Release notes
 
+## [Spokello 0.1.4 · 24 December 2026](https://github.com/richard-skn/spokello/releases/tag/v0.1.4)
+
+- **macOS** · The three window buttons now sit farther from the rounded corner of the sidebar.
+- **macOS** · The window now keeps its minimum size of 858 × 575 points, including the title bar.
+
+[Windows and Linux downloads](https://github.com/richard-skn/spokello/releases/tag/v0.1.3) remain at 0.1.3.
+
 ## [Spokello 0.1.3 · 24 December 2026](https://github.com/richard-skn/spokello/releases/tag/v0.1.3)
 
 - **macOS, Windows, Linux** · Live dictation starts more reliably and allows more time for slow connections.

@@ -2,15 +2,15 @@
 
 [Documentation](../README.md) · [Getting started](../GETTING-STARTED.md) · [Inside Spokello](../INSIDE.md) · [Project](../../README.md) · [Deutsch](../INSTALLATION.md)
 
-[Download Spokello 0.1.3](https://github.com/richard-skn/spokello/releases/tag/v0.1.3) · [Checksums](https://github.com/richard-skn/spokello/releases/download/v0.1.3/SHA256SUMS)
+[macOS 0.1.4](https://github.com/richard-skn/spokello/releases/tag/v0.1.4) · [DMG checksum](https://github.com/richard-skn/spokello/releases/download/v0.1.4/Spokello-0.1.4.dmg.sha256) · [Windows and Linux 0.1.3](https://github.com/richard-skn/spokello/releases/tag/v0.1.3) · [Windows and Linux checksums](https://github.com/richard-skn/spokello/releases/download/v0.1.3/SHA256SUMS)
 
-**Upgrading from the alpha** · Back up important notes and quit your previous copy. Install [Spokello 0.1.3](https://github.com/richard-skn/spokello/releases/tag/v0.1.3) once by hand. The Alpha updater expects the old package names. Use the installer in the Mac disk image and confirm the replacement, run the Windows installer or upgrade the existing Linux package. Keep your existing data folders.
+**Upgrading from the alpha** · Back up important notes and quit your previous copy. Install [0.1.4 for macOS](https://github.com/richard-skn/spokello/releases/tag/v0.1.4) or [0.1.3 for Windows and Linux](https://github.com/richard-skn/spokello/releases/tag/v0.1.3) once by hand. The Alpha updater expects the old package names. Use the installer in the Mac disk image and confirm the replacement, run the Windows installer or upgrade the existing Linux package. Keep your existing data folders.
 
 **Linux 0.1.1 or earlier** · Install the [renamed desktop package](LINUX.md#package-names-in-012) once through your package manager. Keep the old package installed until the replacement is confirmed. On Arch and Omarchy, Pacman asks whether to remove `whisperless`. Confirm only when the same transaction installs `spokello`.
 
-| System | Single installer or package | ZIP with installation script |
+| System | Single installer or package | Other option |
 | --- | --- | --- |
-| [macOS](#macos) 14 or later on Apple Silicon | [DMG](https://github.com/richard-skn/spokello/releases/download/v0.1.3/Spokello-0.1.3.dmg) | [macOS ZIP](https://github.com/richard-skn/spokello/releases/download/v0.1.3/Spokello-0.1.3-macOS.zip) |
+| [macOS](#macos) 14 or later on Apple silicon | [DMG](https://github.com/richard-skn/spokello/releases/download/v0.1.4/Spokello-0.1.4.dmg) | [In-app update](UPDATES.md) |
 | [Windows](#windows) 10 or 11 on x64 | [Setup EXE](https://github.com/richard-skn/spokello/releases/download/v0.1.3/Spokello-0.1.3-windows-x86_64.exe) | [Windows ZIP](https://github.com/richard-skn/spokello/releases/download/v0.1.3/Spokello-0.1.3-Windows.zip) |
 | [Linux](#linux) on x86_64 | [Arch or Omarchy](#arch-linux-and-omarchy), [Debian 13](#debian-13), [Fedora 44](#fedora-44) | [Linux ZIP](https://github.com/richard-skn/spokello/releases/download/v0.1.3/Spokello-0.1.3-Linux.zip) |
 
@@ -18,35 +18,29 @@
 
 Back up important notes and quit any running copy, including background instances. Avoid installing an older build over a newer one. Obtain the file from a trusted source and compare its SHA-256 digest with an independently trusted value **before opening or extracting it**. Stop if the digest differs or your system blocks installation. Keep system protections enabled.
 
-For a ZIP, open a terminal in your download directory and use the command for your system.
+To check the file, open a terminal in your download directory and use the command for your system.
 
 | System | Command |
 | --- | --- |
-| macOS | `shasum -a 256 Spokello-0.1.3-macOS.zip` |
+| macOS | `shasum -a 256 Spokello-0.1.4.dmg` |
 | Windows PowerShell | `Get-FileHash .\Spokello-0.1.3-Windows.zip -Algorithm SHA256` |
 | Linux | `sha256sum Spokello-0.1.3-Linux.zip` |
 
-Extract the **entire ZIP** into a new directory. Keep its contents together. Open a terminal in the extracted folder and use your regular account. The bundled script verifies the enclosed installer or package before running it. The steps below use the English labels. If you are upgrading an existing German profile, change the [app language](../GETTING-STARTED.md#change-the-app-language) under **Allgemein**.
+On Windows and Linux, extract the **entire ZIP** into a new directory. Keep its contents together. Open a terminal in the extracted folder and use your regular account. The bundled script verifies the enclosed installer or package before running it. The steps below use the English labels. If you are upgrading an existing German profile, change the [app language](../GETTING-STARTED.md#change-the-app-language) under **Allgemein**.
 
 ## macOS
 
-Spokello is locally signed and has not been notarized by Apple. The DMG is the simplest route for a first install or a manual update.
+If Spokello is already installed, choose **General → Updates → Check now**. Select **Restart now** when the download is verified. With automatic updates enabled you can also quit and reopen the app. [Update details](UPDATES.md)
 
 ### Install with Finder
 
-1. Download the [DMG](https://github.com/richard-skn/spokello/releases/download/v0.1.3/Spokello-0.1.3.dmg) or the [Installer ZIP](https://github.com/richard-skn/spokello/releases/download/v0.1.3/Spokello-0.1.3-Installer.zip). Check it with `shasum -a 256 Spokello-0.1.3.dmg` or `shasum -a 256 Spokello-0.1.3-Installer.zip`.
-2. Open the disk image or extract the Installer ZIP. Double-click **Install Spokello**. Drag the app icon onto **Applications** or click the folder. Confirm replacement if updating an older copy.
-3. Close the installer, eject the disk image if applicable and open **Spokello** from Applications.
+The Mac app is signed locally and has not been notarized by Apple.
 
-### Install from Terminal
+1. Download the [DMG](https://github.com/richard-skn/spokello/releases/download/v0.1.4/Spokello-0.1.4.dmg) and compare the [checksum](https://github.com/richard-skn/spokello/releases/download/v0.1.4/Spokello-0.1.4.dmg.sha256) with the output of `shasum -a 256 Spokello-0.1.4.dmg`.
+2. Open the disk image and double-click **Install Spokello**. Drag the app icon onto **Applications** or click the folder. Confirm replacement if updating an older copy.
+3. Close the installer, eject the disk image and open **Spokello** from Applications.
 
-For a first installation, extract `Spokello-0.1.3-macOS.zip`. Leave the inner `-macos-arm64.zip` intact. That inner ZIP is also used by the updater. Run this in the folder containing `install.sh`.
-
-```sh
-bash install.sh
-```
-
-The script verifies the archive and app signature, then installs into `~/Applications`. In Finder press Shift–Command–G and enter `~/Applications`. An existing copy in either Applications folder is left in place. To update it, use the app or the Finder installer.
+The direct ZIP ending in `-macos-arm64.zip` is for the in-app updater.
 
 ### Make your first Mac dictation
 

@@ -8,19 +8,20 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/richard-skn/spokello/releases/download/v0.1.3/Spokello-0.1.3.dmg"><picture><source media="(max-width: 528px)" width="286" srcset="docs/readme/macos.svg"><img src="docs/readme/macos.svg" width="32%" alt="Download for macOS 14 or later on Apple silicon · DMG"></picture></a>
+  <a href="https://github.com/richard-skn/spokello/releases/download/v0.1.4/Spokello-0.1.4.dmg"><picture><source media="(max-width: 528px)" width="286" srcset="docs/readme/macos.svg"><img src="docs/readme/macos.svg" width="32%" alt="Download for macOS 14 or later on Apple silicon · DMG"></picture></a>
   <a href="https://github.com/richard-skn/spokello/releases/download/v0.1.3/Spokello-0.1.3-windows-x86_64.exe"><picture><source media="(max-width: 528px)" width="286" srcset="docs/readme/windows.svg"><img src="docs/readme/windows.svg" width="32%" alt="Download for Windows 10 or 11 on x64 · EXE"></picture></a>
   <a href="https://github.com/richard-skn/spokello/releases/download/v0.1.3/Spokello-0.1.3-Linux.zip"><picture><source media="(max-width: 528px)" width="286" srcset="docs/readme/linux.svg"><img src="docs/readme/linux.svg" width="32%" alt="Download for Linux on x86_64 · ZIP for Arch, Omarchy, Debian 13 and Fedora 44"></picture></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/richard-skn/spokello/releases/tag/v0.1.3"><strong>Desktop downloads · v0.1.3</strong></a> ·
+  <a href="https://github.com/richard-skn/spokello/releases/tag/v0.1.4"><strong>macOS · v0.1.4</strong></a> ·
+  <a href="https://github.com/richard-skn/spokello/releases/tag/v0.1.3"><strong>Windows &amp; Linux · v0.1.3</strong></a> ·
   <a href="docs/GETTING-STARTED.md">Setup</a> ·
   <a href="docs/INSTALLATION.md" lang="de">Deutsch</a>
 </p>
 
 <p align="center">
-  <strong>Upgrading from the alpha?</strong> <a href="docs/GETTING-STARTED.md#updates">Install 0.1.3 manually</a> to keep your data and switch to stable updates.
+  <strong>Upgrading from the alpha?</strong> <a href="docs/GETTING-STARTED.md#updates">Install the current version for your system manually</a> to keep your data and switch to stable updates.
   <br><strong>Linux 0.1.1 or earlier</strong> · <a href="docs/en/LINUX.md#package-names-in-012">Install the renamed package once</a> using your package manager.
 </p>
 

@@ -258,25 +258,7 @@ final class MacDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let bounds = NSScreen.main?.visibleFrame.size ?? .init(width: 1100, height: 850)
         let size = NSSize(
             width: min(bounds.width, model.setup ? 874 : 1120), height: min(bounds.height, model.setup ? 724 : 794))
-        let window = NSWindow(
-            contentRect: NSRect(origin: .zero, size: size),
-            styleMask: [.titled, .resizable, .closable, .miniaturizable, .fullSizeContentView], backing: .buffered,
-            defer: false)
-        window.title = "Spokello"
-        window.titleVisibility = .hidden
-        window.titlebarAppearsTransparent = true
-        window.titlebarSeparatorStyle = .none
-        window.isMovableByWindowBackground = true
-        window.isReleasedWhenClosed = false
-        window.isRestorable = false
-        window.isOpaque = false
-        window.backgroundColor = .clear
-        window.minSize = NSSize(width: 858, height: 575)
-        let host = NSHostingView(rootView: RootView().environmentObject(model))
-        host.sizingOptions = []
-        window.contentView = host
-        window.center()
-        return window
+        return makeSpokelloWindow(size: size, content: RootView().environmentObject(model))
     }
 
     @objc func show() {

@@ -1,4 +1,4 @@
-[Spokello](../README.md) · [Download](https://github.com/richard-skn/spokello/releases/tag/v0.1.3) · [Release notes](../CHANGELOG.md)
+[Spokello](../README.md) · [macOS 0.1.4](https://github.com/richard-skn/spokello/releases/tag/v0.1.4) · [Windows and Linux 0.1.3](https://github.com/richard-skn/spokello/releases/tag/v0.1.3) · [Release notes](../CHANGELOG.md)
 
 # Spokello documentation
 

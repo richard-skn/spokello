@@ -44,7 +44,7 @@ use std::{
 use ui::*;
 type Result<T> = std::result::Result<T, String>;
 const ID: &str = "app.whisperless.Desktop";
-const BUILD: u32 = 13;
+const BUILD: u32 = 14;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Page {
     Home,

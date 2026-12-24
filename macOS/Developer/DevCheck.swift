@@ -94,26 +94,19 @@
                 ("klein", 858, 575, false, false), ("ruhig", 858, 575, true, true),
                 ("gross", 1120, 794, false, false),
             ] {
-                let host = NSHostingView(
-                    rootView: DevWindow(session: session).environmentObject(model)
+                let size = NSSize(width: width, height: height)
+                let window = makeSpokelloWindow(
+                    size: size,
+                    content: DevWindow(session: session).environmentObject(model)
                         .environment(\.setupFallback, reduce || offscreen))
-                host.sizingOptions = []
-                host.setFrameSize(.init(width: width, height: height))
-                // Include the same native controls as the SwiftUI window in the spacing review.
-                let window = NSWindow(
-                    contentRect: host.bounds,
-                    styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-                    backing: .buffered, defer: false)
-                window.titleVisibility = .hidden
-                window.titlebarAppearsTransparent = true
-                window.toolbarStyle = .unified
-                window.toolbar = NSToolbar()
-                window.setFrame(host.bounds, display: false)
+                guard let host = window.contentView, let windowView = host.superview,
+                    let close = window.standardWindowButton(.closeButton)
+                else { throw CocoaError(.coderValueNotFound) }
                 window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
                 window.hasShadow = false
-                window.center()
                 window.ignoresMouseEvents = true
-                window.contentView = host
+                if offscreen { window.alphaValue = 0 }
+                window.orderBack(nil)
                 defer {
                     window.orderOut(nil)
                     window.contentView = nil
@@ -121,7 +114,6 @@
                 // Only our own test window can be rendered. NSView.cacheDisplay omits system glass.
                 var filter: SCContentFilter?
                 if !offscreen {
-                    window.orderBack(nil)
                     try await Task.sleep(for: .milliseconds(150))
                     let own = try await SCShareableContent.currentProcess
                     guard
@@ -150,7 +142,13 @@
                     }
                     host.layoutSubtreeIfNeeded()
                     window.displayIfNeeded()
-                    precondition(host.bounds.size == NSSize(width: width, height: height))
+                    precondition(host.bounds.size == size && window.frame.size == size)
+                    precondition(window.minSize == NSSize(width: 858, height: 575))
+                    precondition(window.toolbarStyle == .unified && window.toolbar?.isVisible == true)
+                    let button = close.convert(close.bounds, to: nil)
+                    // Allow differences between macOS releases, but keep the button clear of the rounded corner.
+                    let inset = min(button.minX, size.height - button.maxY) - 5
+                    precondition(inset >= button.height / 2)
                     if overview {
                         precondition(Self.logo(in: host).map { $0.size <= 32 } == true)
                     } else if !welcome, Self.logo(in: host) != nil {
@@ -163,10 +161,10 @@
                             contentFilter: filter, configuration: config)
                         bitmap = NSBitmapImageRep(cgImage: image)
                     } else {
-                        guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
+                        guard let rep = windowView.bitmapImageRepForCachingDisplay(in: windowView.bounds) else {
                             throw CocoaError(.fileWriteUnknown)
                         }
-                        host.cacheDisplay(in: host.bounds, to: rep)
+                        windowView.cacheDisplay(in: windowView.bounds, to: rep)
                         bitmap = rep
                     }
                     try bitmap.representation(using: .png, properties: [:])!.write(

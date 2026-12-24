@@ -1,5 +1,33 @@
 import SwiftUI
 
+/// Use the same AppKit frame for the shipping window and the visual checks.
+@MainActor
+func makeSpokelloWindow(size: NSSize, content: some View) -> NSWindow {
+    let window = NSWindow(
+        contentRect: NSRect(origin: .zero, size: size),
+        styleMask: [.titled, .resizable, .closable, .miniaturizable, .fullSizeContentView], backing: .buffered,
+        defer: false)
+    window.title = "Spokello"
+    window.titleVisibility = .hidden
+    window.titlebarAppearsTransparent = true
+    window.titlebarSeparatorStyle = .none
+    // Match the native toolbar row in DevWindow throughout setup and the workspace.
+    window.toolbarStyle = .unified
+    window.toolbar = NSToolbar()
+    window.isMovableByWindowBackground = true
+    window.isReleasedWhenClosed = false
+    window.isRestorable = false
+    window.isOpaque = false
+    window.backgroundColor = .clear
+    let host = NSHostingView(rootView: content.frame(minWidth: 858, minHeight: 575))
+    // The layout already includes the title bar. Keep the minimum for the entire window.
+    host.safeAreaRegions = []
+    host.sizingOptions = [.minSize]
+    window.contentView = host
+    window.center()
+    return window
+}
+
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
 

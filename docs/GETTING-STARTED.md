@@ -6,13 +6,13 @@ You can dictate into a text field, keep a quick note or take notes during a meet
 
 ## Install the desktop app
 
-[Download release](https://github.com/richard-skn/spokello/releases/tag/v0.1.3) · [SHA-256 checksums](https://github.com/richard-skn/spokello/releases/download/v0.1.3/SHA256SUMS)
+[macOS 0.1.4](https://github.com/richard-skn/spokello/releases/tag/v0.1.4) · [DMG checksum](https://github.com/richard-skn/spokello/releases/download/v0.1.4/Spokello-0.1.4.dmg.sha256) · [Windows and Linux 0.1.3](https://github.com/richard-skn/spokello/releases/tag/v0.1.3) · [Windows and Linux checksums](https://github.com/richard-skn/spokello/releases/download/v0.1.3/SHA256SUMS)
 
 Download the package for your system. GitHub offers a separate source archive for developers. You can install the app without a GitHub account.
 
 | Platform | Package and installation |
 | --- | --- |
-| macOS 14 or later, Apple silicon | Open the [disk image](https://github.com/richard-skn/spokello/releases/download/v0.1.3/Spokello-0.1.3.dmg) and run **Spokello installieren**. This build is signed locally and has yet to be notarized by Apple. |
+| macOS 14 or later, Apple silicon | Open the [disk image](https://github.com/richard-skn/spokello/releases/download/v0.1.4/Spokello-0.1.4.dmg) and run **Spokello installieren**. This build is signed locally and has yet to be notarized by Apple. |
 | Windows 10 or 11, x64 | Run the [per-user setup](https://github.com/richard-skn/spokello/releases/download/v0.1.3/Spokello-0.1.3-windows-x86_64.exe). This build has no Authenticode signature. |
 | Linux on x86_64 | Extract the [Linux ZIP](https://github.com/richard-skn/spokello/releases/download/v0.1.3/Spokello-0.1.3-Linux.zip) and run `bash install.sh` in the extracted directory. It selects the package for Arch, Omarchy, Debian 13 or Fedora 44. |
 
@@ -20,7 +20,7 @@ Before installing, compare the file with the release checksums, quit any running
 
 ## Updates
 
-**Upgrading from the alpha** · Back up important notes and quit your previous copy. Install [Spokello 0.1.3](https://github.com/richard-skn/spokello/releases/tag/v0.1.3) once by hand. The Alpha updater expects the old package names. Use the installer in the Mac disk image and confirm the replacement, run the Windows installer or upgrade the existing Linux package. Keep your existing data folders.
+**Upgrading from the alpha** · Back up important notes and quit your previous copy. Install [0.1.4 for macOS](https://github.com/richard-skn/spokello/releases/tag/v0.1.4) or [0.1.3 for Windows and Linux](https://github.com/richard-skn/spokello/releases/tag/v0.1.3) once by hand. The Alpha updater expects the old package names. Use the installer in the Mac disk image and confirm the replacement, run the Windows installer or upgrade the existing Linux package. Keep your existing data folders.
 
 **Linux 0.1.1 or earlier** · Install the [renamed desktop package](en/LINUX.md#package-names-in-012) once through your package manager. Keep the old package installed until the replacement is confirmed.
 

@@ -2,7 +2,7 @@
 
 # Desktop updates from GitHub
 
-**Upgrading from the alpha** · Back up important notes and quit your previous copy. Install [Spokello 0.1.3](https://github.com/richard-skn/spokello/releases/tag/v0.1.3) once by hand. The Alpha updater expects the old package names. Use the installer in the Mac disk image and confirm the replacement, run the Windows installer or upgrade the existing Linux package. Keep your existing data folders.
+**Upgrading from the alpha** · Back up important notes and quit your previous copy. Install [0.1.4 for macOS](https://github.com/richard-skn/spokello/releases/tag/v0.1.4) or [0.1.3 for Windows and Linux](https://github.com/richard-skn/spokello/releases/tag/v0.1.3) once by hand. The Alpha updater expects the old package names. Use the installer in the Mac disk image and confirm the replacement, run the Windows installer or upgrade the existing Linux package. Keep your existing data folders.
 
 **First launch on Mac** · If Spokello shows “Missing API key”, check whether [macOS is asking for Keychain access](https://support.apple.com/guide/keychain-access/kyca1331/mac). Verify the app and the requested item before responding. An existing item may still use the old name. Open **Providers** to check its status.
 
@@ -38,11 +38,11 @@ The [release reader](../../crates/core/src/update/github.rs) examines up to 20 e
 
 The [Rust updater](../../crates/core/src/update.rs) checks the original bytes of `Spokello-Update-v1.json` against the detached signature `Spokello-Update-v1.sig` and the publisher’s [public key](../../updates/publisher.b64). It matches the tag, version, build number, expiration time, platform, package name, byte count and SHA-256. The [cache](../../crates/core/src/update/cache.rs) protects partial downloads and checks the stored package again before installation.
 
-The signed catalog describes the following files for [Spokello 0.1.3](https://github.com/richard-skn/spokello/releases/tag/v0.1.3). A manual Mac install uses the DMG. The updater uses the direct app ZIP.
+[0.1.4, build 14](https://github.com/richard-skn/spokello/releases/tag/v0.1.4) has a Mac-only catalog. Windows and Linux skip it and use the matching packages from [0.1.3, build 13](https://github.com/richard-skn/spokello/releases/tag/v0.1.3). A manual Mac install uses the DMG. The updater uses the direct app ZIP.
 
 | Target | Update file |
 | --- | --- |
-| Apple silicon | `Spokello-0.1.3-macos-arm64.zip` |
+| Apple silicon | `Spokello-0.1.4-macos-arm64.zip` |
 | Windows x64 | `Spokello-0.1.3-windows-x86_64.exe` |
 | Arch and Omarchy | `spokello-desktop-0.1.3-1-x86_64.pkg.tar.zst` |
 | Debian | `spokello-desktop_0.1.3-1_amd64.deb` |
@@ -58,10 +58,10 @@ The publisher signature covers the updater catalog. Apple notarization, Authenti
 
 ## Verify a release as a maintainer
 
-Use the source for the same version as the package set. Keep the five desktop update files, their `.sha256` files and the signed catalog pair together. From the repository root, with `RELEASE_DIR` set to that directory, run
+Use the source for the same version as the package set. For 0.1.4, keep the direct Mac ZIP, its `.sha256` file and the signed catalog pair together. From the repository root, with `RELEASE_DIR` set to that directory, run
 
 ```sh
-python3 -I -B scripts/sign-updates.py --desktop-only "$RELEASE_DIR" --verify
+python3 -I -B scripts/sign-updates.py --macos-only "$RELEASE_DIR" --verify
 ```
 
-Use `--desktop-only` for 0.1.3. Verification only needs the public key. See [versioning and publication](VERSIONIERUNG.md) for signing instructions.
+For the five desktop packages in 0.1.3, use `--desktop-only` from that version. Verification only needs the public key. See [versioning and publication](VERSIONIERUNG.md) for signing instructions.

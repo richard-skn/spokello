@@ -2,7 +2,7 @@
 
 # Updates über GitHub
 
-**Umstieg von der Alpha-Version** · Sichere wichtige Notizen und beende die bisherige App. Installiere [Spokello 0.1.3](https://github.com/richard-skn/spokello/releases/tag/v0.1.3) einmal von Hand über die vorhandene Installation. Die Alpha-Versionen kennen noch die alten Paketnamen. Auf dem Mac übernimmt der Installer im DMG den Wechsel nach deiner Bestätigung. Unter Windows und Linux nimmst du das Paket für dein bisheriges System. Lass die bisherigen Datenordner bestehen.
+**Umstieg von der Alpha-Version** · Sichere wichtige Notizen und beende die bisherige App. Installiere [0.1.4 für macOS](https://github.com/richard-skn/spokello/releases/tag/v0.1.4) oder [0.1.3 für Windows und Linux](https://github.com/richard-skn/spokello/releases/tag/v0.1.3) einmal von Hand über die vorhandene Installation. Die Alpha-Versionen kennen noch die alten Paketnamen. Auf dem Mac übernimmt der Installer im DMG den Wechsel nach deiner Bestätigung. Unter Windows und Linux nimmst du das Paket für dein bisheriges System. Lass die bisherigen Datenordner bestehen.
 
 **Erster Start auf dem Mac** · Zeigt Spokello „Schlüssel fehlt“, prüfe zuerst, ob [macOS erneut um Zugriff auf den Schlüsselbund bittet](https://support.apple.com/de-de/guide/keychain-access/kyca1331/mac). Vergleiche den App-Namen und den angeforderten Eintrag, bevor du entscheidest. Ein Eintrag mit dem bisherigen Namen kann zu deiner Installation gehören. Öffne anschließend **Anbieter**, um den Status zu prüfen.
 
@@ -52,6 +52,8 @@ Das bloße Schließen des Fensters kann Spokello im Hintergrund lassen. Beende a
 
 ## Nur macOS bereitstellen
 
+[0.1.4 · Build 14](https://github.com/richard-skn/spokello/releases/tag/v0.1.4) aktualisiert ausschließlich die Mac-App. Der Katalog enthält `Spokello-0.1.4-macos-arm64.zip`. Windows und Linux überspringen diese Version und verwenden weiterhin die Pakete aus [0.1.3 · Build 13](https://github.com/richard-skn/spokello/releases/tag/v0.1.3).
+
 Baue den geprüften Stand gemäß [Mac-Build](BUILD.md). Übergib zum Signieren ausschließlich einen absoluten Pfad zu einer externen, nur für den Eigentümer lesbaren Schlüsseldatei. Die nachfolgenden Aufrufe führen keine GitHub-Veröffentlichung aus.
 
 ```sh
@@ -67,13 +69,13 @@ Der [Paketierer](../scripts/prepare-macos-release.sh) prüft DMG, Installer und 
 | `Spokello-<Version>-macos-arm64.zip` und `.zip.sha256` | Direkter Austausch der App und Prüfsumme |
 | `Spokello-Update-v1.json` und `Spokello-Update-v1.sig` | Signierter Katalog mit dem Eintrag `macos-arm64` |
 
-Der Herausgeberschlüssel signiert den Katalog des Updaters. Apples [Developer-ID-Signatur und Notarisierung](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) sind eigene Schritte. Spokello 0.1.3 verwendet eine lokale Ad-hoc-Signatur. Ein fremder Mac kann den Start einer heruntergeladenen App blockieren.
+Der Herausgeberschlüssel signiert den Katalog des Updaters. Apples [Developer-ID-Signatur und Notarisierung](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) sind eigene Schritte. Spokello 0.1.4 verwendet eine lokale Ad-hoc-Signatur. Ein fremder Mac kann den Start einer heruntergeladenen App blockieren.
 
 Der Paketierer vergleicht die Quellprüfsumme und schützt vorhandene Ausgaben vor dem Überschreiben. Verwende `RELEASE-NOTES.md` als Beschreibung. Stelle die sechs Downloads gemeinsam unter dem zugehörigen Tag `v<Version>` bereit. Wähle die Dateien einzeln aus. Der übrige Buildordner kann lokale Arbeitsstände enthalten.
 
 ## Pakete zusammenstellen und offline signieren
 
-Der Katalog von **0.1.3** umfasst fünf Desktop-Pakete. Die Skripte erzeugen und prüfen Dateien lokal. Die [Veröffentlichung](VERSIONIERUNG.md#vor-einer-öffentlichen-freigabe) erfolgt getrennt.
+Der Katalog von **0.1.3** umfasst fünf Desktop-Pakete. Verwende für diesen Katalog den Quellstand von `v0.1.3`. Die Skripte erzeugen und prüfen Dateien lokal. Die [Veröffentlichung](VERSIONIERUNG.md#vor-einer-öffentlichen-freigabe) erfolgt getrennt.
 
 Ab Version 0.1.2 beginnen auf Linux die Dateinamen mit `spokello-desktop`. Ältere Updater akzeptieren nur die bisherige Paketkennung und überspringen die neuen Dateien. Die Namen für Windows und Mac bleiben unverändert.
 

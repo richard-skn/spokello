@@ -1,50 +1,28 @@
 {
-  "version": "0.1.3",
-  "build": 13,
+  "version": "0.1.4",
+  "build": 14,
   "changes": [
     {
-      "platforms": ["macos", "windows", "linux"],
-      "de": "Live-Diktate starten zuverlässiger. Auch bei langsamer Verbindung bleibt mehr Zeit für den Aufbau.",
-      "en": "Live dictation starts more reliably and allows more time for slow connections.",
-      "es": "El dictado en directo se inicia con mayor fiabilidad y da más tiempo a las conexiones lentas.",
-      "fr": "La dictée en direct démarre de façon plus fiable et laisse plus de temps aux connexions lentes.",
-      "it": "La dettatura in tempo reale si avvia in modo più affidabile e concede più tempo alle connessioni lente.",
-      "pt": "O ditado ao vivo inicia com mais fiabilidade e dá mais tempo às ligações lentas.",
-      "ja": "ライブ音声入力の開始がより安定し、接続が遅い場合も余裕を持って待てるようになりました。",
-      "zh-Hans": "实时听写启动更稳定，连接较慢时会留出更多等待时间。"
-    },
-    {
-      "platforms": ["macos", "windows", "linux"],
-      "de": "Wenn das Einfügen scheitert oder unklar bleibt, kopiert Spokello das Diktat automatisch. Prüfe zuerst das Textfeld.",
-      "en": "If pasting fails or cannot be confirmed, Spokello copies the dictation automatically. Check the text field first.",
-      "es": "Si no se puede pegar el dictado o confirmarlo, Spokello lo copia automáticamente. Comprueba primero el campo de texto.",
-      "fr": "Si le collage échoue ou reste incertain, Spokello copie la dictée automatiquement. Vérifiez d’abord le champ de texte.",
-      "it": "Se l’inserimento non riesce o rimane incerto, Spokello copia la dettatura. Controlla prima il campo di testo.",
-      "pt": "Se a inserção falhar ou não for confirmada, o Spokello copia o ditado automaticamente. Verifique primeiro o campo de texto.",
-      "ja": "貼り付けに失敗した場合や確認できない場合は、音声入力したテキストを自動でコピーします。先に入力欄を確認してください。",
-      "zh-Hans": "如果粘贴失败或无法确认，Spokello 会自动复制听写内容。请先检查文本框。"
-    },
-    {
-      "platforms": ["macos", "windows", "linux"],
-      "de": "Fehlerhinweise sind kürzer. Technische Details findest du im lokalen Protokoll unter „Allgemein“.",
-      "en": "Error messages are shorter. Find technical details in the local log under General.",
-      "es": "Los mensajes de error son más breves. Consulta los detalles técnicos en el registro local de General.",
-      "fr": "Les messages d’erreur sont plus courts. Les détails techniques figurent dans le journal local sous Général.",
-      "it": "I messaggi di errore sono più brevi. Trovi i dettagli tecnici nel registro locale in Generali.",
-      "pt": "As mensagens de erro são mais curtas. Consulte os detalhes técnicos no registo local em Geral.",
-      "ja": "エラー表示が短くなりました。技術的な詳細は「一般」のローカルログで確認できます。",
-      "zh-Hans": "错误提示更简短。你可以在“通用”下的本地日志中查看技术详情。"
+      "platforms": ["macos"],
+      "de": "Die drei Fensterknöpfe haben oben links wieder mehr Abstand zum Rand der Seitenleiste.",
+      "en": "The three window buttons now sit farther from the rounded corner of the sidebar.",
+      "es": "Los tres botones de la ventana vuelven a tener más espacio junto a la esquina redondeada de la barra lateral.",
+      "fr": "Les trois boutons de la fenêtre sont à nouveau plus éloignés du coin arrondi de la barre latérale.",
+      "it": "I tre pulsanti della finestra sono di nuovo più distanti dall’angolo arrotondato della barra laterale.",
+      "pt": "Os três botões da janela voltam a ter mais espaço junto ao canto arredondado da barra lateral.",
+      "ja": "ウインドウ左上の3つのボタンとサイドバーの丸い角との間に、十分な余白を確保しました。",
+      "zh-Hans": "窗口左上角的三个按钮与侧边栏圆角之间留出了更多空间。"
     },
     {
       "platforms": ["macos"],
-      "de": "Die neue Einrichtung führt dich durch Spracherkennung, Freigaben und dein erstes Diktat. Die Seitenleiste hat ein neues Design.",
-      "en": "The new setup guides you through speech recognition, permissions and your first dictation. The sidebar has a new look.",
-      "es": "La nueva configuración te guía por el reconocimiento, los permisos y tu primer dictado. La barra lateral se ha renovado.",
-      "fr": "La nouvelle configuration vous guide de la reconnaissance vocale à la première dictée. La barre latérale change de style.",
-      "it": "La nuova configurazione ti guida dal riconoscimento vocale alla prima dettatura. La barra laterale ha un nuovo aspetto.",
-      "pt": "A nova configuração ajuda com o reconhecimento de voz, as permissões e o primeiro ditado. A barra lateral foi renovada.",
-      "ja": "新しい設定画面が音声認識、アクセス権の設定から最初の音声入力まで案内します。サイドバーのデザインも一新しました。",
-      "zh-Hans": "新的设置流程会引导你配置语音识别、授予权限并完成首次听写。侧边栏也焕然一新。"
+      "de": "Beim Verkleinern bleibt das Fenster einschließlich Titelleiste mindestens 858 × 575 Punkte groß.",
+      "en": "The window now keeps its minimum size of 858 × 575 points, including the title bar.",
+      "es": "Al reducir la ventana, se mantiene el tamaño mínimo de 858 × 575 puntos, incluida la barra de título.",
+      "fr": "La fenêtre conserve une taille minimale de 858 × 575 points, barre de titre comprise.",
+      "it": "La finestra mantiene una dimensione minima di 858 × 575 punti, barra del titolo inclusa.",
+      "pt": "A janela mantém o tamanho mínimo de 858 × 575 pontos, incluindo a barra de título.",
+      "ja": "タイトルバーを含むウインドウの最小サイズを858 × 575ポイントに保つようにしました。",
+      "zh-Hans": "缩小窗口时，包含标题栏在内的窗口尺寸不会小于 858 × 575 点。"
     }
   ]
 }
