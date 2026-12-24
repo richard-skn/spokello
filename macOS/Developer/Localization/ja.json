@@ -1,0 +1,15 @@
+{
+  "In der Vorschau bleiben deine Mac-Einstellungen unverändert.": "プレビューでは Mac の設定は変更されません。",
+  "Das Modell bleibt auf deinem Mac. Die Vorschau lädt keine Datei.": "モデルは Mac に保存されます。プレビューではファイルをダウンロードしません。",
+  "Die Vorschau sucht nur im lokalen Katalog und lädt keine Dateien.": "プレビューではローカルカタログのみを検索し、ファイルはダウンロードしません。",
+  "Hugging Face · Vorschau": "Hugging Face · プレビュー",
+  "Die Vorschau verwendet einen Beispielschlüssel.": "プレビューではサンプルキーを使用します。",
+  "Probiere die Tasten im Fenster aus. Dein Mikrofon bleibt aus.": "ウインドウ内のキーを試してください。マイクはオフのままです。",
+  "Jetzt loslassen": "ここで離します",
+  "Zum Beenden erneut klicken": "もう一度クリックして終了",
+  "Gedrückt halten und loslassen, um den Satz einzufügen.": "長押ししてから離すと、例文が入力されます。",
+  "Einmal klicken zum Starten, noch einmal für den Satz.": "クリックして開始し、もう一度クリックして例文を入力します。",
+  "Gedrückt halten oder doppelklicken und zum Beenden erneut klicken.": "長押しするか、ダブルクリックしてからもう一度クリックして終了します。",
+  "Hier klicken oder mit der Leertaste testen. Das Mikrofon bleibt aus.": "ここをクリックするかスペースキーで試します。マイクはオフのままです。",
+  "Der Pegel ist simuliert. Dein Mikrofon bleibt aus.": "レベルはシミュレーションです。マイクはオフのままです。"
+}

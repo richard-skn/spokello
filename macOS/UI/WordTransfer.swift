@@ -224,7 +224,7 @@ struct WordTransfer: View {
             rows = values
             selected = Set(values.indices.filter { values[$0].string("status") == "new" })
             error = nil
-        } catch { self.error = error.localizedDescription }
+        } catch { self.error = error.spokelloMessage }
     }
 
     private func apply() {
@@ -234,7 +234,7 @@ struct WordTransfer: View {
             try Core.call("dictionaryApply", ["rows": chosen, "projectId": scope])
             saved()
             dismiss()
-        } catch { self.error = error.localizedDescription }
+        } catch { self.error = error.spokelloMessage }
     }
 
     private func configure(_ url: URL?) {
@@ -246,7 +246,7 @@ struct WordTransfer: View {
         } catch {
             config = ""
             file = nil
-            self.error = error.localizedDescription
+            self.error = error.spokelloMessage
         }
     }
 

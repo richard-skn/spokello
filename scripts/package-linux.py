@@ -80,13 +80,13 @@ def build(zig, flavor, cpu, version, provenance):
     if any(p.is_symlink() for p in [output, output / triple, output / triple / "release"]):
         raise SystemExit("Verlinktes Buildverzeichnis.")
     subprocess.run([CARGO, "build", "--locked", "--offline", "--release", "--target", triple,
-                    "--target-dir", output, "-p", "whisperless-arch", "--bin", "whisperless"],
+                    "--target-dir", output, "-p", "spokello-arch", "--bin", "spokello"],
                    cwd=ROOT, env=env, check=True)
-    binary = inspect_elf(output / triple / "release/whisperless", cpu, arch)
+    binary = inspect_elf(output / triple / "release/spokello", cpu, arch)
     metadata = json.loads(subprocess.check_output(
         [CARGO, "metadata", "--format-version", "1", "--offline", "--locked", "--filter-platform", triple],
         cwd=ROOT, env=env))
-    report = REPORT["inventory"](metadata, "whisperless-arch", triple)
+    report = REPORT["inventory"](metadata, "spokello-arch", triple)
     notices, count = REPORT["notices"](report, metadata, (ROOT / "Cargo.lock").read_text())
     print(f"{report['total']} Rust-Pakete, {count} Hinweisdateien", flush=True)
     info = f"Spokello {version}\n{provenance}\n{triple}\n".encode()

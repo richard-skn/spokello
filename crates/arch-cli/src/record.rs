@@ -435,7 +435,7 @@ pub fn dictate(
         &engine,
         &job,
         recorder,
-        whisperless_core::openai_speech(request.model),
+        spokello_core::openai_speech(request.model),
         &mut session,
     )
     .and_then(|result| {

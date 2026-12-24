@@ -2,7 +2,8 @@
 import AppKit
 
 let fm = FileManager.default
-guard CommandLine.arguments.count == 2 else { exit(64) }
+let developer = CommandLine.arguments.count == 3 && CommandLine.arguments.last == "--dev"
+guard CommandLine.arguments.count == 2 || developer else { exit(64) }
 let output = URL(fileURLWithPath: CommandLine.arguments[1]).standardizedFileURL
 let folder = fm.temporaryDirectory.appendingPathComponent("Spokello-\(UUID().uuidString).iconset")
 try fm.createDirectory(at: folder, withIntermediateDirectories: false)
@@ -55,7 +56,11 @@ func render(size: Int) throws -> Data {
     cg.restoreGState()
     cg.saveGState()
     tile.addClip()
-    NSGradient(colors: [rgb(15, 13, 25), rgb(34, 30, 49), rgb(73, 64, 89)])!.draw(in: tile.bounds, angle: 70)
+    let colors =
+        developer
+        ? [rgb(55, 32, 113), rgb(101, 70, 172), rgb(154, 126, 232)]
+        : [rgb(15, 13, 25), rgb(34, 30, 49), rgb(73, 64, 89)]
+    NSGradient(colors: colors)!.draw(in: tile.bounds, angle: 70)
     NSGradient(starting: rgb(156, 153, 169, 0.35), ending: rgb(146, 143, 160, 0))!
         .draw(
             fromCenter: NSPoint(x: 242, y: 960), radius: 0, toCenter: NSPoint(x: 242, y: 960), radius: 710,

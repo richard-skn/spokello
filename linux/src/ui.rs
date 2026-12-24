@@ -336,7 +336,7 @@ pub fn theme(provider: &gtk::CssProvider, mode: &str) {
         } else {
             color
         };
-        css.push_str(&format!("@define-color wl_{name} {color};\n"))
+        css.push_str(&format!("@define-color sp_{name} {color};\n"))
     }
     css.push_str(include_str!("desktop.css"));
     provider.load_from_string(&css);

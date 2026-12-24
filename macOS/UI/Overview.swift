@@ -11,7 +11,8 @@ struct Overview: View {
         } else if !model.microphoneAvailable {
             result.append((tr("Mikrofon wählen"), .audio))
         }
-        if !model.granted { result.append((tr("Einfügen erlauben"), .general)) }
+        if !model.insertionReady { result.append((tr("Einfügen erlauben"), .general)) }
+        if model.needsInputAccess && !model.inputAccess { result.append((tr("Eingabeüberwachung"), .general)) }
         if !model.speechReady {
             result.append(
                 (
@@ -51,7 +52,11 @@ struct Overview: View {
                     HStack(spacing: 10) {
                         if let next = missing.first {
                             Label(next.0, systemImage: next.1.icon).fontWeight(.medium)
-                            Button(tr("Einrichten")) { model.navigate(next.1) }.buttonStyle(TextAction())
+                            if next.1 == .general {
+                                PermissionAction()
+                            } else {
+                                Button(tr("Einrichten")) { model.navigate(next.1) }.buttonStyle(TextAction())
+                            }
                         }
                         Spacer()
                         if paused {

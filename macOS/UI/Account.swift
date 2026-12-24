@@ -39,6 +39,22 @@ struct AccessPanel: View {
     private var connected: Bool { model.connected(provider) }
 
     var body: some View {
+        #if SPOKELLO_DEV
+            PreferenceRow(tr("API-Schlüssel"), tr("Die Vorschau verwendet einen Beispielschlüssel."), icon: "key") {
+                Button(connected ? tr("Entfernen") : tr("Verbinden")) {
+                    if connected {
+                        model.storedProviders.remove(provider)
+                    } else {
+                        model.storedProviders.insert(provider)
+                    }
+                }
+            }
+        #else
+            credentialForm
+        #endif
+    }
+
+    private var credentialForm: some View {
         VStack(alignment: .leading, spacing: 11) {
             HStack(spacing: 10) {
                 Text(tr("API-Schlüssel")).font(.system(size: 13, weight: .medium))
@@ -276,7 +292,7 @@ private struct ProviderConfiguration: View {
                             try SpeechCatalog.validate(value, text: customText)
                             select(value, text: customText)
                             custom = false
-                        } catch { validation = error.localizedDescription }
+                        } catch { validation = error.spokelloMessage }
                     }.keyboardShortcut(.defaultAction).disabled(disabled || model.isLocked)
                 }
             }.padding(24).frame(width: 430)
@@ -305,7 +321,7 @@ struct ProviderCatalog: View {
             title: tr("Spracherkennung"), selection: Binding(get: { local }, set: { browseLocal = $0 }),
             choices: [(false, "API"), (true, tr("Lokal · Open Source"))], icon: { $0 ? "internaldrive" : "cloud" }
         )
-        .disabled(locked)
+        .disabled(locked || (model.setup && model.local.downloading != nil))
         if local {
             LocalModelsPanel(setup: model.setup)
         } else {

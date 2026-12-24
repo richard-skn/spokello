@@ -1,6 +1,6 @@
 use super::*;
 use preferences::{LIVE, model_title, provider};
-use whisperless_core::{BATCH_MODELS, CHAT_MODELS};
+use spokello_core::{BATCH_MODELS, CHAT_MODELS};
 mod local;
 use zeroize::Zeroizing;
 
@@ -274,7 +274,7 @@ impl App {
             }
             let check = id.clone();
             app.key_action(&id, move |_| {
-                whisperless_core::validate_and_save_key(token.trim(), &check)?;
+                spokello_core::validate_and_save_key(token.trim(), &check)?;
                 Ok(tr!("Zugang geprüft und gespeichert.").into())
             })
         });

@@ -39,11 +39,11 @@ VIAddVersionKey "LegalCopyright" "Spokello"
 !define MUI_ICON "payload\Spokello.ico"
 !define MUI_UNICON "payload\Spokello.ico"
 !define MUI_WELCOMEPAGE_TITLE "Spokello ${VERSION}"
-!define MUI_WELCOMEPAGE_TEXT "$(WLWelcome)"
+!define MUI_WELCOMEPAGE_TEXT "$(SPWelcome)"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_RUN "${PROGRAM}"
-!define MUI_FINISHPAGE_RUN_TEXT "$(WLRun)"
+!define MUI_FINISHPAGE_RUN_TEXT "$(SPRun)"
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
@@ -80,13 +80,13 @@ Var StageOwned
   SetRegView 64
   ${IfNot} ${IsNativeAMD64}
   ${OrIfNot} ${AtLeastWin10}
-    !insertmacro Stop "$(WLRequiresWindows)"
+    !insertmacro Stop "$(SPRequiresWindows)"
   ${EndIf}
   System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Local\app.whisperless.Desktop.Setup")p.r0 ?e'
   Pop $1
   ${If} $0 P= 0
   ${OrIf} $1 = 183
-    !insertmacro Stop "$(WLSetupRunning)"
+    !insertmacro Stop "$(SPSetupRunning)"
   ${EndIf}
   StrCmp $LOCALAPPDATA "" unsafe
   StrCmp $SMPROGRAMS "" unsafe
@@ -147,7 +147,7 @@ equal:
 done:
   Return
 unsafe:
-  !insertmacro Stop "$(WLUnsafeLocation)"
+  !insertmacro Stop "$(SPUnsafeLocation)"
 FunctionEnd
 
 Function un.onInit
@@ -158,7 +158,7 @@ Function un.onInit
   StrCmp $OldVersion "${VERSION}" 0 unsafe
   Return
 unsafe:
-  !insertmacro Stop "$(WLUnknownInstallation)"
+  !insertmacro Stop "$(SPUnknownInstallation)"
 FunctionEnd
 
 # Request write access without writing. Never terminate a process by name or PID.
@@ -331,13 +331,13 @@ restore:
     IfErrors recovery
   ${EndIf}
 failed:
-  !insertmacro Stop "$(WLFailed)"
+  !insertmacro Stop "$(SPFailed)"
 busy:
-  !insertmacro Stop "$(WLBusy)"
+  !insertmacro Stop "$(SPBusy)"
 occupied:
-  !insertmacro Stop "$(WLStageOccupied)"
+  !insertmacro Stop "$(SPStageOccupied)"
 recovery:
-  !insertmacro Stop "$(WLRecovery)"
+  !insertmacro Stop "$(SPRecovery)"
 done:
 SectionEnd
 
@@ -366,6 +366,6 @@ Section "Uninstall"
   SetErrorLevel 0
   Goto done
 busy:
-  !insertmacro Stop "$(WLUninstallBusy)"
+  !insertmacro Stop "$(SPUninstallBusy)"
 done:
 SectionEnd

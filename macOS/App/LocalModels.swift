@@ -83,24 +83,39 @@ struct LocalModelState {
     }
     var operation: String?
     var downloading: String?
+    var downloadID = UUID()
     var progress: Double = 0
     var shouldStop = false
     var error = ""
+
+    var downloadStatus: String {
+        if shouldStop { return tr("Wird abgebrochen …") }
+        if progress >= 1 { return tr("Wird geprüft …") }
+        return min(progress, 0.99).formatted(.percent.precision(.fractionLength(0)).locale(AppLanguage.locale))
+    }
 }
 
 extension AppModel {
     func loadLocalModels() {
         guard !closing else { return }
+        #if SPOKELLO_DEV
+            if isolated && !local.rows.isEmpty { return }
+        #endif
         do {
             let data = try Core.object("localModels")
             local.runtime = data.flag("runtime")
             let rows = data.rows("models")
             local.rows = rows.map(LocalModel.init)
+            #if SPOKELLO_DEV
+                if isolated { local.runtime = true }
+            #endif
             if let id = local.downloading, let row = rows.first(where: { $0.string("id") == id }) {
-                local.progress = min(1, Double(row.int("received")) / Double(max(1, row.int("bytes"))))
+                let progress = Double(row.int("received")) / Double(max(1, row.int("bytes")))
+                // The core clears its byte counter when verification completes.
+                local.progress = max(local.progress, min(1, progress))
             }
         } catch {
-            local.error = error.localizedDescription
+            local.error = error.spokelloMessage
             local.rows = []
             local.runtime = false
         }
@@ -125,18 +140,33 @@ extension AppModel {
                     self.local.checking.remove(id)
                     guard !self.isLocked else { return }
                     self.loadLocalModels()
-                    if case .failure(let error) = check { self.local.error = error.localizedDescription }
+                    if case .failure(let error) = check { self.local.error = error.spokelloMessage }
                     self.refreshMenu()
                 }
             }
         }
     }
 
-    func changeLocalModel(_ item: LocalModel, remove: Bool, useAfterDownload: Bool = false) {
-        guard !isLocked, !closing, !isolated, !busy, !keyBusy, !transformBusy,
+    func changeLocalModel(_ item: LocalModel, remove: Bool) {
+        guard !isLocked, !closing, !busy, !keyBusy, !transformBusy,
             local.operation == nil, !local.checking.contains(item.id),
             local.rows.contains(where: { $0.id == item.id && $0.installed == remove })
         else { return }
+        if notice?.downloadedModel != nil { notice = nil }
+        #if SPOKELLO_DEV
+            if isolated {
+                guard !remove || prefs.assignedUses(item.id).isEmpty else { return }
+                if setup || remove {
+                    devInstall(item, remove: remove)
+                } else {
+                    local.error = ""
+                    local.operation = item.id
+                    startDownload(item)
+                }
+                return
+            }
+        #endif
+        guard !isolated else { return }
         if remove && !prefs.assignedUses(item.id).isEmpty && local.ready(item.id) {
             report(tr("Weise zuerst unter „Audio & Sprache“ ein anderes Modell zu."), error: true)
             return
@@ -147,57 +177,90 @@ extension AppModel {
                 local.runtime ? tr("Für den Download ist zu wenig Platz frei.") : tr("Die lokale Erkennung fehlt.")
             return
         }
-        let initialModel = prefs.model
+        // The user's choice is made when starting the download. A window
+        // transition during verification must not turn it into a passive install.
+        let activate = !remove && setup && prefs.step == 2
+        let initialModel = prefs.batchModel
+        let initialLive = prefs.live
         let id = item.id
         local.error = ""
         local.operation = id
-        if !remove {
-            local.downloading = id
-            local.shouldStop = false
-            local.progress = 0
-            watchDownload(id)
-        }
+        if !remove { startDownload(item) }
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let result = Result { try Core.call(remove ? "removeLocalModel" : "localDownload", ["model": id]) }
             DispatchQueue.main.async {
                 guard let self, self.local.operation == id, !self.closing else { return }
                 let stopped = self.local.shouldStop
-                self.local.operation = nil
-                self.local.downloading = nil
-                self.local.shouldStop = false
-                self.loadLocalModels()
+                self.endModelOperation()
                 switch result {
                 case .success:
-                    if !remove && useAfterDownload && self.prefs.model == initialModel && self.setup
-                        && self.prefs.step == 2
-                    {
-                        self.downloadFinished(id, stopped: stopped)
+                    if !remove && !stopped {
+                        self.downloadFinished(
+                            item,
+                            activate: activate && self.prefs.batchModel == initialModel
+                                && self.prefs.live == initialLive)
                     }
                     self.local.capacity = .current()
                 case .failure(let error):
-                    if !stopped { self.local.error = error.localizedDescription }
+                    if !stopped { self.local.error = error.spokelloMessage }
                 }
                 self.refreshMenu()
             }
         }
     }
 
-    func downloadFinished(_ id: String, stopped: Bool) {
-        guard !closing, !stopped, !busy, !isLocked, !transformBusy, !keyBusy, local.ready(id) else { return }
-        prefs.assignSpeech(id, to: .dictation)
+    private func startDownload(_ item: LocalModel) {
+        local.downloadID = UUID()
+        local.downloading = item.id
+        local.shouldStop = false
+        local.progress = 0
+        watchDownload(item)
     }
 
-    private func watchDownload(_ id: String) {
+    private func endModelOperation() {
+        local.operation = nil
+        local.downloading = nil
+        local.shouldStop = false
+        local.progress = 0
+        loadLocalModels()
+    }
+
+    private func downloadFinished(_ item: LocalModel, activate: Bool) {
+        guard !closing, !isLocked, local.ready(item.id) else { return }
+        if activate { prefs.assignSpeech(item.id, to: .dictation) }
+        guard notice?.error != true else { return }
+        report(tr("{0} wurde heruntergeladen.", item.name), downloadedModel: item.name)
+    }
+
+    private func watchDownload(_ item: LocalModel) {
+        let downloadID = local.downloadID
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
-            guard let self, !self.closing, self.local.downloading == id else { return }
+            guard let self, !self.closing, self.local.downloadID == downloadID, self.local.downloading == item.id
+            else { return }
+            #if SPOKELLO_DEV
+                if self.isolated {
+                    if self.local.shouldStop || self.isLocked {
+                        self.endModelOperation()
+                    } else if self.local.progress >= 1 {
+                        self.devInstall(item, activate: false)
+                        self.endModelOperation()
+                        self.downloadFinished(item, activate: false)
+                    } else {
+                        self.local.progress = min(1, self.local.progress + 0.05)
+                        self.watchDownload(item)
+                    }
+                    return
+                }
+            #endif
             if self.local.shouldStop { self.stopDownload() } else { self.loadLocalModels() }
-            self.watchDownload(id)
+            self.watchDownload(item)
         }
     }
 
     func stopDownload() {
         guard let id = local.downloading else { return }
         local.shouldStop = true
+        guard !isolated else { return }
         _ = try? Core.call("cancelDownload", ["model": id])
     }
 }

@@ -21,9 +21,9 @@ final class InstallView: NSView {
     private static func confirmUpdate(_ update: InstallerCopy.Update) -> Bool {
         let alert = NSAlert()
         if update.migrates {
-            alert.messageText = tr("Whisperless durch Spokello ersetzen?")
+            alert.messageText = tr("Bisherige Version durch Spokello ersetzen?")
             alert.informativeText = tr(
-                "Spokello (Build {1}) ersetzt Whisperless (Build {0}). Einstellungen, Diktate und Notizen bleiben erhalten. macOS kann erneut nach Freigaben fragen.",
+                "Spokello (Build {1}) ersetzt die bisherige Version (Build {0}). Einstellungen, Diktate und Notizen bleiben erhalten. macOS kann erneut nach Freigaben fragen.",
                 update.oldBuild, update.newBuild)
             alert.addButton(withTitle: tr("Abbrechen"))
             alert.addButton(withTitle: tr("Ersetzen")).keyEquivalent = ""
@@ -99,10 +99,10 @@ final class InstallView: NSView {
         } else if let existing, let update = InstallerCopy.update(from: existing, to: source, allowMigration: true) {
             pendingUpdate = update
             instruction.stringValue = update.migrates
-                ? tr("Ziehe Spokello auf „Programme“, um Whisperless zu ersetzen.")
+                ? tr("Ziehe Spokello auf „Programme“, um die bisherige Version zu ersetzen.")
                 : tr("Ziehe Spokello zum Aktualisieren auf „Programme“.")
             folder.setAccessibilityLabel(
-                update.migrates ? tr("Whisperless durch Spokello ersetzen?") : tr("Spokello aktualisieren"))
+                update.migrates ? tr("Bisherige Version durch Spokello ersetzen?") : tr("Spokello aktualisieren"))
             icon.allowsExternalCopy = false
             message.stringValue = tr(
                 "Build {0} auf {1} aktualisieren · Oder klicke auf den Ordner.", update.oldBuild, update.newBuild)

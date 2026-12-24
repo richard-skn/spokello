@@ -22,7 +22,7 @@ Downloaded weights live in `models/` beside the database. A download in progress
 
 ### Upgrading an older library
 
-Spokello and Whisperless Alpha 9 use schema 4. Opening a library from Alpha 4 or earlier upgrades it. Alpha 4 cannot reopen the upgraded database. Back up before switching versions if you want a way back. Later edits are absent from that backup.
+Spokello and its Alpha 9 release use schema 4. Opening a library from Alpha 4 or earlier upgrades it. Alpha 4 cannot reopen the upgraded database. Back up before switching versions if you want a way back. Later edits are absent from that backup.
 
 The [migration](../../crates/library/src/lib.rs) applies earlier schema changes as needed and adds the recognized phrase `alias`, its normalized `alias_key` and a unique index per scope. Existing terms start with an empty phrase. Old learning evidence creates no automatic replacements. The migration runs in one transaction. If it fails, the previous schema remains. Opening successfully also applies current retention limits.
 
@@ -45,6 +45,12 @@ Open **Privacy** to review storage. **Shortening a retention period or switching
 A fresh Linux library starts with `historyDays` set to `0` and learning off. GTK and the Linux command line normally use the same directory. The CLI requires empty history, text and audio storage off, learning off and statistics on. To keep the CLI library separate, set `XDG_DATA_HOME` to a different absolute directory for that process.
 
 The `history_chronological` index orders entries by time and breaks ties by insertion order. [Quick copy](UEBERGABE.md) skips failed entries, archived items and rows without text. The unfiltered first history page only needs to sort its chronological candidates and favorites together. `assistant_handoffs` links a confirmed AI destination, spoken word count and wait time to both history and statistics. `assistant_edits` optionally stores the editing time you chose to include as a single total per dictation. Removing the text, removing the entry or resetting statistics deletes this association and its editing time. `dictation_failures` stores a fixed category for a new failure. A successful retry, removal of the text or deletion of the dictation clears that row. See [schema and deletion rules](../../crates/library/src/flags.sql).
+
+The [local log](UEBERGABE.md#local-log) uses the existing library’s `diagnostic_log` table. It holds up to 50 entries. On open and during library access it removes entries after seven days or the shorter text history period. Disabling history empties the log. Private mode blocks log access and recording. Successful processing is logged only with statistics enabled. Disabling or resetting statistics removes those success entries. Clearing text history or all history also clears the log.
+
+Entries include time, version, diagnostic codes, processing path, provider, durations and predefined steps or error categories. They exclude text, audio, destination app, credentials, addresses and free-form service responses. No entry links to a dictation. The log can be cleared independently and is not attached to an issue report.
+
+Codes in the database and diagnostic logs begin with **SP-**. The first open upgrades the category constraint and converts previous prefixes within one transaction. The category table remains writable by older builds. New dictionary, calendar and usage exports use the `spokello` key. The current readers also accept earlier exports without modifying the source file.
 
 With audio retention off, one eligible failed live recording may remain in memory for up to two minutes for [manual recovery](UEBERGABE.md). This option is initially enabled under **Audio & Language**. It requires permitted text history and is unavailable in private mode. Locking, quitting or starting another dictation can clear the copy sooner.
 
@@ -80,7 +86,11 @@ To recognize a field across app switches, Spokello retains references to the ori
 
 Switching into or out of private mode with pending drafts requires confirmation to discard them. Cancel to keep the drafts and the current mode. A confirmation from before a new draft arrived cannot discard it. While private mode is active, previous statistics are hidden from the overview. Opening history still shows earlier entries. Clearing history does not delete separate saved notes.
 
-**General → Copy automatically** starts off and must be enabled at both capture and delivery. It replaces the system clipboard for eligible dictations. Setup dictation, retries, note destinations, private mode, detected credentials and results held for review are excluded. Other apps can read clipboard contents. Clearing history cannot remove a copy already placed there. Credential detection is imperfect.
+**Clipboard recovery.** If Spokello cannot insert the current dictation into an external app or confirm the insertion, it automatically copies the completed text. This replaces the previous clipboard contents. A new copy made during dictation or verification takes priority. The draft stays available either way. On Mac, the recovery copy stays on this device when regular automatic copying is off.
+
+**General → Copy after successful insertion too** starts off. Keep the switch enabled at both capture and delivery for these additional copies. Recovery works with the switch off.
+
+Both paths exclude private mode, detected credentials, setup dictation, repeated transcriptions, note destinations and results held for review. Mac also skips excluded apps and detected secure input. If recognition fails entirely, Spokello never copies an older dictation. Other apps can read the clipboard. Clearing history cannot remove a copy already placed there. Credential detection is imperfect.
 
 ## Meeting privacy
 

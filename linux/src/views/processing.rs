@@ -1,8 +1,6 @@
 use super::*;
 use preferences::{LIVE, model_title, provider};
-use whisperless_core::{
-    BATCH_MODELS, CHAT_MODELS, LOCAL_MODELS, TEXT_MODELS, text_credential_model,
-};
+use spokello_core::{BATCH_MODELS, CHAT_MODELS, LOCAL_MODELS, TEXT_MODELS, text_credential_model};
 
 const TASKS: [Task; 3] = [Task::Dictation, Task::Note, Task::Meeting];
 const LANGUAGES: &[(&str, &str)] = &[

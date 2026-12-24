@@ -11,7 +11,7 @@ struct Report {
 }
 
 pub(super) fn valid_code(code: &str) -> bool {
-    let Some((stage, number)) = code.strip_prefix("WL-").and_then(|s| s.split_once('-')) else {
+    let Some((stage, number)) = code.strip_prefix("SP-").and_then(|s| s.split_once('-')) else {
         return false;
     };
     !stage.is_empty()
@@ -75,7 +75,7 @@ impl App {
         let serial = &self.0.issue_serial;
         serial.set(serial.get().wrapping_add(1));
         let badge = &self.0.issue_badge;
-        badge.set_label(code.unwrap_or(""));
+        badge.set_label(tr!("Fehler melden …"));
         badge.set_visible(code.is_some());
     }
 
@@ -88,10 +88,14 @@ impl App {
     }
 
     pub(crate) fn refresh_issue(&self, fallback: Option<&str>) {
-        if let Some(code) = fallback
+        self.record_issue(fallback.map(|code| json!({"code":code})));
+    }
+
+    pub(crate) fn record_issue(&self, data: Option<Value>) {
+        if let Some(data) = data
             && !self.locked()
             && !self.0.terminating.get()
-            && self.call("recordIssue", json!({"code": code})).is_err()
+            && self.call("recordIssue", data).is_err()
         {
             // Never attach an unrelated report to the current error.
             let _ = self.call("clearIssue", json!({}));
@@ -103,13 +107,13 @@ impl App {
     pub(crate) fn refresh_capture_issue(&self, code: Option<&str>) {
         // A new capture clears the previous diagnostic at begin. For a failed
         // connect or finish, prefer the core's more specific provider code.
-        if matches!(code, None | Some("WL-LIVE-07" | "WL-LIVE-08")) {
+        if matches!(code, None | Some("SP-LIVE-07" | "SP-LIVE-08")) {
             self.refresh_issue(None);
             if self.0.issue_badge.get_visible() {
                 return;
             }
         }
-        self.refresh_issue(code.or(Some("WL-APP-01")));
+        self.refresh_issue(code.or(Some("SP-APP-01")));
     }
 
     pub(crate) fn clear_session_reports(&self) {
@@ -151,7 +155,7 @@ impl App {
             .monospace(true)
             .wrap_mode(gtk::WrapMode::WordChar)
             .build();
-        output.add_css_class("wl-editor-body");
+        output.add_css_class("sp-editor-body");
         output.update_property(&[gtk::accessible::Property::Label(tr!("Diagnosebericht"))]);
         output.buffer().set_text(&log);
         let viewport = scroll(&output);

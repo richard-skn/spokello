@@ -13,10 +13,13 @@ private struct MenuPasteFailure: LocalizedError {
 @MainActor
 final class PasteboardLease {
     private let board: NSPasteboard
+    private let originalVersion: Int
     private let previous: [NSPasteboardItem]
     private let ticket: Int
     private static let marker = NSPasteboard.PasteboardType("app.whisperless.temporary-paste")
     private let nonce = Data(UUID().uuidString.utf8)
+    // Keep counters only. A menu paste temporarily changes the board twice.
+    private static var restored: (name: NSPasteboard.Name, from: Int, to: Int)?
 
     static func supported(_ type: NSPasteboard.PasteboardType) -> Bool {
         let name = type.rawValue.lowercased()
@@ -53,6 +56,7 @@ final class PasteboardLease {
             version == board.changeCount
         else { throw unavailable }
         self.board = board
+        originalVersion = version
         previous = copy
         let cleared = board.prepareForNewContents(with: .currentHostOnly)
         guard board.writeObjects([temporary]) else {
@@ -70,7 +74,18 @@ final class PasteboardLease {
     func restore() {
         guard ownsBoard else { return }
         board.prepareForNewContents(with: .currentHostOnly)
-        if !previous.isEmpty { board.writeObjects(previous) }
+        guard previous.isEmpty || board.writeObjects(previous) else { return }
+        Self.restored = (board.name, originalVersion, board.changeCount)
+    }
+
+    static func unchanged(_ board: NSPasteboard, since version: Int, pending: PasteboardLease? = nil) -> Bool {
+        let current = board.changeCount
+        if current == version { return true }
+        if let pending, pending.board.name == board.name, pending.originalVersion == version {
+            return pending.ownsBoard
+        }
+        guard let restored else { return false }
+        return restored.name == board.name && restored.from == version && restored.to == current
     }
 }
 
@@ -87,6 +102,10 @@ enum MacMenuPaste {
     ]
 
     private static var pending: PasteboardLease?
+
+    static func canCopy(to board: NSPasteboard, since version: Int) -> Bool {
+        PasteboardLease.unchanged(board, since: version, pending: pending)
+    }
 
     static func finishPending() {
         pending?.restore()
@@ -150,9 +169,9 @@ enum MacMenuPaste {
     ) throws {
         let stale = MenuPasteFailure(tr("Einsetzen nicht verfügbar. Prüfe das aktive Eingabefeld."))
         let presses = EditorInput()
-        guard !text.isEmpty, !text.utf8.contains(0), MacTextTarget.trusted, !IsSecureEventInputEnabled(),
+        guard !text.isEmpty, !text.utf8.contains(0), !IsSecureEventInputEnabled(),
             let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier == pid,
-            let bundle = app.bundleIdentifier
+            let bundle = app.bundleIdentifier, MacTextTarget.canAccess(bundle)
         else { throw stale }
         guard TargetPolicy.allowedApp(bundle) || (terminal && TerminalTarget.supports(bundle)),
             !terminal || TerminalTarget.allows(text)

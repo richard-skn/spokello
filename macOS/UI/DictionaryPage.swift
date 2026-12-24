@@ -149,7 +149,7 @@ struct DictionaryPage: View {
                             }
                         })
                 )
-                .toggleStyle(WhisperSwitch()).controlSize(.small).labelsHidden().disabled(disabled)
+                .toggleStyle(SpokelloSwitch()).controlSize(.small).labelsHidden().disabled(disabled)
             }
             HStack(spacing: 8) {
                 Image(systemName: model.dictionaryEnabled ? "waveform" : "pause.circle").accessibilityHidden(true)
@@ -257,7 +257,7 @@ struct DictionaryPage: View {
                             get: { item.value.flag("enabled") },
                             set: { write("setDictionaryWord", ["id": item.id, "enabled": $0]) })
                     )
-                    .toggleStyle(WhisperSwitch()).controlSize(.small).labelsHidden()
+                    .toggleStyle(SpokelloSwitch()).controlSize(.small).labelsHidden()
                     .disabled(disabled)
                 }
                 Menu {
@@ -366,7 +366,7 @@ struct WordEditor: View {
                     }
                 }
             }.textFieldStyle(.roundedBorder)
-            Toggle(tr("Beim Diktieren verwenden"), isOn: $draft.enabled).toggleStyle(WhisperSwitch()).controlSize(
+            Toggle(tr("Beim Diktieren verwenden"), isOn: $draft.enabled).toggleStyle(SpokelloSwitch()).controlSize(
                 .small)
             HelpLine(
                 tr(
@@ -393,6 +393,6 @@ struct WordEditor: View {
             try draft.save()
             saved(draft.project)
             dismiss()
-        } catch { self.error = error.localizedDescription }
+        } catch { self.error = error.spokelloMessage }
     }
 }

@@ -13,26 +13,27 @@ pub use local::{PreparedLocal, local_language_codes, local_runtime_available, tr
 
 use providers::Provider;
 use reqwest::header::HeaderValue;
-use std::time::Duration;
+use std::{
+    fmt::Write,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
 use tokio::sync::watch;
 use zeroize::Zeroizing;
 
 const RATE: usize = 24_000;
 const MAX_SAMPLES: usize = RATE * 60 * 8;
 const MAX_RESPONSE: usize = 1024 * 1024;
-// Include DNS, TLS and the provider's acknowledgement in one startup budget.
+// The file-mode model lookup is a single HTTP read. Live has a separate handshake.
 const START_TIMEOUT: Duration = Duration::from_millis(2500);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
-const TIMEOUT: &str =
-    "Der Anbieter hat nicht rechtzeitig geantwortet. Bitte die Verbindung prüfen.";
-pub const NETWORK: &str =
-    "Die Verbindung zum Anbieter ist fehlgeschlagen. Bitte das Netzwerk prüfen.";
+const TIMEOUT: &str = "Antwort zu spät. Prüfe deine Verbindung.";
+pub const NETWORK: &str = "Keine Verbindung zum Anbieter. Prüfe dein Netz.";
 const INVALID: &str = "Der Anbieter hat keine gültige Antwort geliefert.";
-const MODEL: &str = "Das ausgewählte Modell ist nicht verfügbar oder für dieses Projekt gesperrt.";
-const WRONG_MODEL: &str =
-    "Der Anbieter hat ein anderes Modell bestätigt. Bitte die Modellauswahl prüfen.";
+const MODEL: &str = "Modell nicht verfügbar. Prüfe den Zugriff.";
+const WRONG_MODEL: &str = "Falsches Modell bestätigt. Prüfe deine Auswahl.";
 /// Valid recognition with no words. Other failures must remain retryable for meetings.
-pub const EMPTY: &str = "Keine Sprache erkannt. Bitte das Mikrofon prüfen und erneut diktieren.";
+pub const EMPTY: &str = "Keine Sprache erkannt. Prüfe dein Mikrofon.";
 const TOO_LONG: &str = "Ein Diktat darf höchstens acht Minuten dauern.";
 const CANCELLED: &str = "Das Diktat wurde abgebrochen.";
 
@@ -146,26 +147,88 @@ pub fn provider_for_model(model: &str) -> Result<&'static str, String> {
 /// A one-way signal shared by one recording and all its network steps.
 /// Dropping the selected future also closes any outstanding socket.
 #[derive(Clone)]
-pub struct Cancellation(watch::Sender<bool>);
+pub struct Cancellation {
+    signal: watch::Sender<bool>,
+    started: Instant,
+    steps: Arc<Mutex<String>>,
+}
 
 impl Default for Cancellation {
     fn default() -> Self {
-        Self(watch::Sender::new(false))
+        Self {
+            signal: watch::Sender::new(false),
+            started: Instant::now(),
+            steps: Arc::default(),
+        }
     }
 }
 
 impl Cancellation {
     pub fn cancel(&self) {
-        self.0.send_replace(true);
+        self.signal.send_replace(true);
     }
 
     /// A delayed callback must belong to the same attempt, even after an ID is reused.
     pub fn same_job(&self, other: &Self) -> bool {
-        self.0.same_channel(&other.0)
+        self.signal.same_channel(&other.signal)
+    }
+
+    /// Local timing only. Never accept a URL, provider message, ID or user input.
+    fn step(&self, name: &'static str, status: Option<u16>) {
+        if let Ok(mut steps) = self.steps.lock()
+            && steps.len() < 768
+        {
+            let _ = write!(steps, " +{}ms {name}", self.started.elapsed().as_millis());
+            if let Some(status) = status {
+                let _ = write!(steps, "={status}");
+            }
+        }
+    }
+
+    fn provider_error(&self, error: &serde_json::Value) {
+        let category = match error["code"].as_str() {
+            _ if language_error(error) => "language",
+            Some("invalid_value") => "invalid_value",
+            Some("unknown_parameter") => "unknown_parameter",
+            Some("invalid_request_error") => "invalid_request",
+            Some("input_audio_buffer_commit_empty") => "empty_buffer",
+            Some("audio_unintelligible") => "unintelligible",
+            Some("session_expired") => "session_expired",
+            Some("invalid_api_key") => "invalid_api_key",
+            Some("expired_secret_key" | "expired_api_key") => "expired_api_key",
+            Some("missing_permissions" | "insufficient_permissions") => "insufficient_permissions",
+            Some("insufficient_quota" | "billing_hard_limit_reached" | "quota_exceeded") => {
+                "quota_exceeded"
+            }
+            Some("rate_limit_exceeded") => "rate_limit_exceeded",
+            Some("model_not_found") => "model_not_found",
+            Some("server_error" | "internal_server_error" | "service_unavailable") => {
+                "server_error"
+            }
+            _ => "provider_error",
+        };
+        self.step(category, None);
+        let param = match error["param"].as_str() {
+            Some("model" | "session.audio.input.transcription.model") => "field.model",
+            Some(param) if language_field(param) => "field.language",
+            Some("session.audio.input.transcription.delay") => "field.delay",
+            Some("session.audio.input.transcription.keywords") => "field.keywords",
+            Some("session.audio.input.transcription.prompt") => "field.prompt",
+            Some("session.audio.input.turn_detection") => "field.turn_detection",
+            Some("session.audio.input.format" | "session.audio.input.format.rate") => {
+                "field.format"
+            }
+            _ => return,
+        };
+        self.step(param, None);
+    }
+
+    pub fn network_steps(&self) -> String {
+        self.steps.lock().map(|s| s.clone()).unwrap_or_default()
     }
 
     fn check(&self) -> Result<(), String> {
-        if *self.0.borrow() {
+        if *self.signal.borrow() {
             Err(CANCELLED.into())
         } else {
             Ok(())
@@ -173,7 +236,7 @@ impl Cancellation {
     }
 
     async fn run<T>(&self, work: impl Future<Output = Result<T, String>>) -> Result<T, String> {
-        let mut signal = self.0.subscribe();
+        let mut signal = self.signal.subscribe();
         self.check()?;
         tokio::select! {
             biased;
@@ -201,9 +264,13 @@ struct Hints {
 }
 
 impl Config {
-    fn language_codes(&self) -> Result<Vec<String>, String> {
+    pub fn language_codes(&self) -> Result<Vec<String>, String> {
+        Self::normalize_languages(&self.languages)
+    }
+
+    pub fn normalize_languages(hints: &[String]) -> Result<Vec<String>, String> {
         let mut languages = Vec::new();
-        for value in &self.languages {
+        for value in hints {
             let code = value.trim().to_ascii_lowercase();
             if code.is_empty() || code == "auto" {
                 continue;
@@ -211,7 +278,7 @@ impl Config {
             if !matches!(code.as_str(), "zh-cn" | "zh-hk" | "zh-tw")
                 && !((2..=3).contains(&code.len()) && code.bytes().all(|b| b.is_ascii_lowercase()))
             {
-                return Err("Bitte Sprachkürzel wie de oder en wählen.".into());
+                return Err(LANGUAGE.into());
             }
             if !languages.contains(&code) {
                 if languages.len() == 64 {
@@ -254,7 +321,7 @@ fn auth(key: &str) -> Result<HeaderValue, String> {
 fn validate_model(id: &str) -> Result<(), String> {
     if id.len() > 200
         // A model ID becomes part of the GET path and may also appear in history.
-        || id.split([':', '.']).any(|part| whisperless_credentials::classify(part).is_some())
+        || id.split([':', '.']).any(|part| spokello_credentials::classify(part).is_some())
         || !id.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
         || !id
             .bytes()
@@ -280,25 +347,38 @@ fn matches_model(actual: &str, requested: &str) -> bool {
         })
 }
 
+pub const EXPIRED_KEY: &str = "API-Schlüssel abgelaufen. Unter „Anbieter“ ersetzen.";
+pub const KEY_PERMISSIONS: &str = "Zugriff verweigert. Prüfe die Rechte des API-Schlüssels.";
+pub const LANGUAGE: &str = "Ungültige Sprache. Wähle „Automatisch“.";
+
+fn language_error(error: &serde_json::Value) -> bool {
+    matches!(
+        error["code"].as_str(),
+        Some("invalid_language" | "unsupported_language")
+    ) || error["param"].as_str().is_some_and(language_field)
+}
+
+fn language_field(param: &str) -> bool {
+    let field = param.rsplit('.').next().unwrap_or_default();
+    matches!(field, "language" | "languages") || field.starts_with("languages[")
+}
+
 fn api_error(provider: Provider, status: u16, code: Option<&str>) -> String {
     let name = provider.label();
     match (status, code) {
+        (_, Some("expired_secret_key" | "expired_api_key")) => EXPIRED_KEY.into(),
         (402, _)
         | (_, Some("insufficient_quota" | "billing_hard_limit_reached" | "quota_exceeded")) => {
             format!("Das Kontingent bei {name} ist ausgeschöpft. Bitte die Abrechnung prüfen.")
         }
-        (_, Some("missing_permissions" | "insufficient_permissions")) => {
-            format!("Der Schlüssel hat bei {name} nicht die erforderlichen Rechte.")
-        }
+        (_, Some("missing_permissions" | "insufficient_permissions")) => KEY_PERMISSIONS.into(),
         (_, Some("workspace_not_found")) => {
             format!("Prüfe den Arbeitsbereich und den Schlüssel bei {name}.")
         }
         (401, _) | (_, Some("invalid_api_key")) => {
             format!("{name} hat den API-Schlüssel abgelehnt.")
         }
-        (403, _) => format!(
-            "Keine Berechtigung für diesen Zugriff bei {name}. Bitte die Projekt- und Schlüsselrechte prüfen."
-        ),
+        (403, _) => format!("Keine Berechtigung bei {name}. Prüfe die Zugriffsrechte."),
         (404, _) | (_, Some("model_not_found")) => MODEL.into(),
         (408 | 504, _) => TIMEOUT.into(),
         (413, _) => "Die Aufnahme ist für das gewählte Modell zu groß.".into(),
@@ -306,15 +386,12 @@ fn api_error(provider: Provider, status: u16, code: Option<&str>) -> String {
             format!("{name} begrenzt gerade die Anfragen. Bitte kurz warten.")
         }
         (500..=599, _) => format!("{name} ist vorübergehend nicht verfügbar."),
-        (400 | 422, _) => {
-            format!("{name} hat die Anfrage abgelehnt. Bitte Modell und Sprachhinweise prüfen.")
-        }
+        (400 | 422, _) => "Anfrage abgelehnt. Prüfe Modell und Sprache.".into(),
         _ => INVALID.into(),
     }
 }
 
-pub const KEY_WAIT: &str =
-    "Der Schlüsselbund antwortet noch. Prüfe die Freigabe und versuche es erneut.";
+pub const KEY_WAIT: &str = "Der Schlüsselbund wartet. Prüfe die Freigabe.";
 
 /// Only map messages created here. Unknown inputs never become part of a report.
 pub fn failure_code(reason: &str) -> Option<&'static str> {
@@ -322,19 +399,22 @@ pub fn failure_code(reason: &str) -> Option<&'static str> {
         return Some(code);
     }
     match reason {
-        "Das Mikrofon hat unvollständige Audiodaten geliefert." => Some("WL-MIC-02"),
-        EMPTY => Some("WL-STT-01"),
-        KEY_WAIT => Some("WL-KEY-02"),
-        NETWORK | TIMEOUT => Some("WL-API-05"),
-        WRONG_MODEL | MODEL => Some("WL-API-03"),
+        "Das Mikrofon hat unvollständige Audiodaten geliefert." => Some("SP-MIC-02"),
+        EMPTY => Some("SP-STT-01"),
+        KEY_WAIT => Some("SP-KEY-02"),
+        EXPIRED_KEY => Some("SP-KEY-03"),
+        KEY_PERMISSIONS => Some("SP-KEY-04"),
+        LANGUAGE | "Bitte höchstens 64 Sprachkürzel wählen." => Some("SP-STT-04"),
+        NETWORK | TIMEOUT => Some("SP-API-05"),
+        WRONG_MODEL | MODEL => Some("SP-API-03"),
         _ if reason.ends_with("begrenzt gerade die Anfragen. Bitte kurz warten.") => {
-            Some("WL-API-01")
+            Some("SP-API-01")
         }
-        _ if reason.starts_with("Das Kontingent bei ") => Some("WL-API-02"),
-        _ if reason.ends_with("Bitte Modell und Sprachhinweise prüfen.") => Some("WL-API-04"),
-        _ if reason.ends_with("ist vorübergehend nicht verfügbar.") => Some("WL-API-06"),
+        _ if reason.starts_with("Das Kontingent bei ") => Some("SP-API-02"),
+        "Anfrage abgelehnt. Prüfe Modell und Sprache." => Some("SP-API-04"),
+        _ if reason.ends_with("ist vorübergehend nicht verfügbar.") => Some("SP-API-06"),
         _ if reason.contains("Schlüssel") || reason.starts_with("Keine Berechtigung") => {
-            Some("WL-KEY-01")
+            Some("SP-KEY-01")
         }
         _ => None,
     }

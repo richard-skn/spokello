@@ -13,8 +13,8 @@ extension AppModel {
             }
             shortcutError = ""
         } catch {
-            shortcutError = error.localizedDescription
-            refreshIssue("WL-SHORTCUT-01")
+            shortcutError = error.spokelloMessage
+            refreshIssue("SP-SHORTCUT-01")
         }
     }
 
@@ -57,8 +57,8 @@ extension AppModel {
             clearPractice()
             return true
         } catch {
-            refreshIssue("WL-SHORTCUT-01")
-            report(error.localizedDescription, error: true, issue: true)
+            refreshIssue("SP-SHORTCUT-01")
+            report(error.spokelloMessage, error: true, issue: true)
             return false
         }
     }
@@ -160,7 +160,7 @@ extension AppModel {
     }
 
     func prepareForWindowClose() {
-        accessHelper.close()
+        stopPermissionSetup()
         overlay.endPreview()
         keyFieldID = UUID()
         endEditingKey()
@@ -259,6 +259,13 @@ extension AppModel {
     }
 
     func microphoneAccess(test: Bool) {
+        #if SPOKELLO_DEV
+            if isolated {
+                micPermission = .authorized
+                if test { devMeter() }
+                return
+            }
+        #endif
         guard !busy, !isolated, !closing, !isLocked else { return }
         if MacMicrophone.permission == .authorized {
             updateSystem()
@@ -283,18 +290,95 @@ extension AppModel {
         }
     }
 
-    func askInputAccess() {
-        guard !isolated, !busy, !closing, !isLocked else { return }
-        if !CGRequestListenEventAccess() { openPrivacy("ListenEvent") }
-        refreshPermissions()
+    func stopPermissionSetup() {
+        guard let permissionTask else { return }
+        permissionTask.cancel()
+        self.permissionTask = nil
+        accessHelper.close()
     }
 
-    func askAccessibility() {
-        guard !isolated, !busy, !closing, !isLocked else { return }
+    private var canContinueSetup: Bool {
+        !Task.isCancelled && !isolated && !busy && !closing && !isLocked && !keyBusy
+            && (setup ? prefs.step == 1 : selected == .general)
+    }
+
+    func setUpDictation() {
+        #if SPOKELLO_DEV
+            if isolated {
+                devAccess(true)
+                return
+            }
+        #endif
+        guard !isolated, !busy, !closing, !isLocked, !keyBusy, permissionTask == nil else { return }
+        if setup && prefs.step != 1 {
+            goToStep(1)
+        } else if !setup && selected != .general {
+            navigate(.general)
+        }
         refreshPermissions()
-        guard !granted else { return }
-        if !openPrivacy("Accessibility") { MacTextTarget.requestPermission() }
-        accessHelper.show { [weak self] in self?.updateSystem() }
+        guard !permissionsReady else {
+            if setup { goToStep(2) }
+            return
+        }
+        stopMeter()
+        permissionTask = Task { @MainActor [weak self] in
+            guard let self, !Task.isCancelled else { return }
+            defer { if !Task.isCancelled { self.stopPermissionSetup() } }
+            await self.requestDictationAccess()
+        }
+    }
+
+    private func requestDictationAccess() async {
+        guard canContinueSetup else { return }
+        switch micPermission {
+        case .authorized: break
+        case .notDetermined:
+            let allowed = await withCheckedContinuation { reply in
+                MacMicrophone.requestPermission { reply.resume(returning: $0) }
+            }
+            guard canContinueSetup else { return }
+            updateSystem()
+            guard allowed, hasMic else { return }
+        case .denied:
+            guard openPrivacy("Microphone"), await waitForAccess({ hasMic }) else { return }
+        default:
+            report(tr("Mikrofonzugriff auf diesem Mac eingeschränkt"), error: true)
+            return
+        }
+        guard canContinueSetup else { return }
+        if !insertionReady {
+            if let target = blockedInsertionApp, MacTextTarget.supportsAppSelection {
+                MacTextTarget.canAccess(target, prompt: true)
+            } else {
+                MacTextTarget.requestPermission()
+            }
+            // Give macOS time to register the request before opening the list.
+            try? await Task.sleep(for: .milliseconds(350))
+            guard canContinueSetup else { return }
+            refreshPermissions()
+            if !insertionReady {
+                guard openPrivacy("Accessibility") else { return }
+                accessHelper.show(selectingApps: granted && blockedInsertionApp != nil)
+                guard await waitForAccess({ insertionReady }) else { return }
+                accessHelper.close()
+            }
+        }
+        if needsInputAccess && !inputAccess {
+            guard CGRequestListenEventAccess() || openPrivacy("ListenEvent") else { return }
+            guard await waitForAccess({ inputAccess || !needsInputAccess }) else { return }
+        }
+        guard canContinueSetup, permissionsReady else { return }
+        if setup { goToStep(2) }
+    }
+
+    private func waitForAccess(_ allowed: () -> Bool) async -> Bool {
+        let deadline = ContinuousClock.now + .seconds(120)
+        while canContinueSetup && ContinuousClock.now < deadline {
+            refreshPermissions()
+            if allowed() { return true }
+            try? await Task.sleep(for: .milliseconds(750))
+        }
+        return false
     }
 
     @discardableResult
@@ -302,10 +386,7 @@ extension AppModel {
         guard !isolated, !closing, !isLocked, ["Accessibility", "Microphone", "ListenEvent"].contains(pane) else {
             return false
         }
-        // On 27.3, Accessibility is a separate list for assistive technology.
-        // Open Privacy & Security and let the card identify the app-specific list.
-        let overview = pane == "Accessibility" && InsertionGuide.current == .selectedApps
-        let section = overview ? "" : "?Privacy_\(pane)"
+        let section = "?Privacy_\(pane)"
         guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security" + section) else {
             return false
         }
@@ -348,9 +429,9 @@ extension AppModel {
         // A failed provider start can precede the first mic packet.
         if providerFailed {
             refreshIssue()
-            if lastIssue == nil { refreshIssue("WL-LIVE-07") }
+            if lastIssue == nil { refreshIssue("SP-LIVE-07") }
         } else {
-            refreshIssue(hasMic ? "WL-MIC-02" : "WL-MIC-03")
+            refreshIssue(hasMic ? "SP-MIC-02" : "SP-MIC-03")
         }
         report(message, error: true, probe: probe, issue: true)
     }

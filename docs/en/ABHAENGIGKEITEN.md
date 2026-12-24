@@ -29,7 +29,7 @@ The [macOS release build](../../scripts/build.sh) runs [dependency-report.py](..
 ./scripts/dependency-report.py --arch --notices
 ```
 
-Omit `--notices` for the JSON inventory alone. The default starts from `whisperless-core` for Apple Silicon. `--arch` starts from `whisperless-arch` for x86_64 Linux and uses the system Cargo on Arch. The standalone Arch report excludes GTK.
+Omit `--notices` for the JSON inventory alone. The default starts from `spokello-core` for Apple Silicon. `--arch` starts from `spokello-arch` for x86_64 Linux and uses the system Cargo on Arch. The standalone Arch report excludes GTK.
 
 For the complete Linux desktop or Windows build, run [desktop-notices.py](../../scripts/desktop-notices.py). Give each target its own output file.
 
@@ -53,8 +53,8 @@ The report uses `cargo metadata --format-version 1 --offline --locked --filter-p
 To inspect the selected dependencies directly, use the target and manifest corresponding to the program.
 
 ```sh
-cargo tree --locked --offline --target aarch64-apple-darwin -p whisperless-core --edges normal,build
-cargo tree --locked --offline --target x86_64-unknown-linux-gnu -p whisperless-arch --edges normal,build
+cargo tree --locked --offline --target aarch64-apple-darwin -p spokello-core --edges normal,build
+cargo tree --locked --offline --target x86_64-unknown-linux-gnu -p spokello-arch --edges normal,build
 cargo tree --locked --offline --manifest-path linux/Cargo.toml --target x86_64-unknown-linux-gnu --edges normal,build
 cargo tree --locked --offline --manifest-path linux/Cargo.toml --target x86_64-pc-windows-gnu --edges normal,build
 ```

@@ -1,19 +1,19 @@
 use crate::{diagnostics::Diagnostics, gestures::Gestures, layout, models, safety, vault, wording};
 use serde::Deserialize;
 use serde_json::{Value, from_value, json};
+use spokello_credentials::sensitive_for_transfer as sensitive;
+use spokello_library::Library;
+use spokello_speech::{self as speech, Config};
 use std::{
     path::Path,
     sync::{Arc, Mutex, MutexGuard, mpsc},
     time::{Duration, Instant},
 };
-use whisperless_credentials::sensitive_for_transfer as sensitive;
-use whisperless_library::Library;
-use whisperless_speech::{self as speech, Config};
 use zeroize::{Zeroize, Zeroizing};
 
 use {
     crate::vault::with_model_key as with_dictation_key,
-    whisperless_speech::{Cancellation, Live, Session},
+    spokello_speech::{Cancellation, Live, Session},
 };
 
 type Reply = Result<Value, String>;
@@ -171,13 +171,54 @@ struct Recording {
     prepared: Option<mpsc::Receiver<speech::PreparedLocal>>,
     keeps_failed_audio: bool,
     connect_requested: bool,
+    start_failure_logged: bool,
+    signal_warning: Option<&'static str>,
     http: Option<Session>,
     stream: Option<Live>,
+    recognized: Option<(Result<String, String>, Duration)>,
     live_failure: Option<String>,
     fault: Option<String>,
 }
 
 impl Recording {
+    fn diagnostic(
+        &self,
+        job: &Cancellation,
+        code: Option<&str>,
+        phase: &'static str,
+        ms: u128,
+        audio_ms: usize,
+        rewrite_ms: Option<u64>,
+    ) -> Option<String> {
+        let q = &self.request;
+        if q.private_mode || q.meeting || (q.test && code.is_none()) {
+            return None;
+        }
+        let route = if q.live {
+            "live"
+        } else if q.model.starts_with("local/") {
+            "local"
+        } else {
+            "file"
+        };
+        let provider = speech::provider_for_model(&q.model).unwrap_or("local");
+        let label = code
+            .map(Diagnostics::local_label)
+            .unwrap_or_else(|| format!("OK v{}", crate::display_version()));
+        let mut detail = format!("{label} {route}/{provider} {phase}={ms}ms audio={audio_ms}ms");
+        if let Some(warning) = self.signal_warning {
+            detail.push_str(&format!(" warning={warning}"));
+        }
+        if let Some(duration) = rewrite_ms {
+            let provider = speech::text_credential_model(&q.text_model)
+                .and_then(speech::credential_provider)
+                .unwrap_or("unknown");
+            detail.push_str(&format!(" rewrite/{provider}={duration}ms"));
+        }
+        detail.push_str(&job.network_steps());
+        Some(detail)
+    }
+
     // Only already finished acknowledgements. Length alone is never a reason to skip correction.
     fn finished_reply(&self, text: &str) -> bool {
         let q = &self.request;
@@ -226,7 +267,7 @@ impl Recording {
     }
 
     fn append(&mut self, bytes: &[u8]) -> i32 {
-        if self.stream.as_ref().is_some_and(Live::is_sealed) {
+        if self.recognized.is_some() || self.stream.as_ref().is_some_and(Live::is_sealed) {
             return 0;
         }
         let (pairs, remainder) = bytes.as_chunks::<2>();
@@ -536,6 +577,8 @@ impl Engine {
             // never travel over a speech upload or a realtime connection.
             context: String::new(),
         };
+        // Reject malformed speech hints before a session or upload can start.
+        config.language_codes()?;
         // A dictionary is permission to spell words locally. Neither the list
         // nor the result of applying it is a hint for a speech or text service.
         let aliases = if q.use_dictionary
@@ -579,8 +622,11 @@ impl Engine {
             prepared: None,
             keeps_failed_audio,
             connect_requested: false,
+            start_failure_logged: false,
+            signal_warning: None,
             http: None,
             stream: None,
+            recognized: None,
             live_failure: None,
             fault: None,
         });
@@ -588,11 +634,16 @@ impl Engine {
     }
 
     fn connect(&self, id: &str) -> Reply {
-        let (mut config, live, cancel) = {
+        let start = Instant::now();
+        let (mut config, live, prepare_text, cancel) = {
             let mut s = lock(&self.slot)?;
             let cancel = s.check(id)?.clone();
             let rec = s.audio.as_mut().ok_or(STOPPED)?;
-            if !rec.request.checks_openai() || rec.connect_requested {
+            if rec.request.retry
+                || rec.request.meeting
+                || rec.request.model.starts_with("local/")
+                || rec.connect_requested
+            {
                 return Err(INVALID.into());
             }
             if let Some(reason) = &rec.fault {
@@ -600,7 +651,12 @@ impl Engine {
             }
             // Reserve one check per recording before leaving the lock for the keychain.
             rec.connect_requested = true;
-            (rec.config.clone(), rec.request.live, cancel)
+            let prepare_text = rec.request.allow_text
+                && matches!(
+                    rec.request.mode.as_str(),
+                    "standard" | "corrected" | "prompt"
+                );
+            (rec.config.clone(), rec.request.live, prepare_text, cancel)
         };
         // Keep DNS, authentication and the session acknowledgement off the audio lock.
         let session = cancel.session();
@@ -609,7 +665,12 @@ impl Engine {
                 lock(&self.slot)?.dispatch(&cancel, &mut config)?;
                 Live::start_with_cancel(key, &config, &cancel)
             })
-            .and_then(Live::wait_ready)
+            .and_then(|stream| {
+                if prepare_text {
+                    session.prepare();
+                }
+                stream.wait_ready()
+            })
             .map(Some)
         } else {
             with_dictation_key(&config.model, |key| {
@@ -639,14 +700,29 @@ impl Engine {
                 }
                 rec.fault = Some(error.clone());
                 if !rec.request.private_mode {
-                    let _ = self.issues.set_for(
-                        speech::failure_code(&error).unwrap_or(if live {
-                            "WL-LIVE-07"
-                        } else {
-                            "WL-STT-02"
-                        }),
-                        Some(id),
+                    let code = speech::failure_code(&error).unwrap_or(if live {
+                        "SP-LIVE-07"
+                    } else {
+                        "SP-STT-02"
+                    });
+                    let _ = self.issues.set_for(code, Some(id));
+                    // This may fail before the microphone has delivered its first packet.
+                    // In that case the native client cancels instead of calling finish.
+                    rec.start_failure_logged = true;
+                    let detail = rec.diagnostic(
+                        &cancel,
+                        Some(code),
+                        "start",
+                        start.elapsed().as_millis(),
+                        rec.duration(),
+                        None,
                     );
+                    drop(s);
+                    if let Some(detail) = detail
+                        && let Ok(db) = self.library.lock()
+                    {
+                        db.log_diagnostic(&detail, false);
+                    }
                 }
                 return Err(error);
             }
@@ -658,13 +734,74 @@ impl Engine {
         Ok(json!(true))
     }
 
+    // Called on the same serial worker as finish, after the last microphone packet.
+    // Only the sound may be processed before the editor confirms its identity.
+    fn recognize_buffered(&self, id: &str) -> Reply {
+        let (mut rec, cancel) = {
+            let mut slot = lock(&self.slot)?;
+            let cancel = slot.check(id)?.clone();
+            let rec = slot.audio.as_ref().ok_or(STOPPED)?;
+            if rec.request.live
+                || rec.request.retry
+                || rec.request.meeting
+                || rec.recognized.is_some()
+                || rec.fault.is_some()
+                || !rec.config.context.is_empty()
+                || !rec.config.keywords.is_empty()
+                || safety::sound_check(&rec.pcm).is_err()
+            {
+                return Ok(json!(false));
+            }
+            (slot.audio.take().ok_or(STOPPED)?, cancel)
+        };
+        let start = Instant::now();
+        let result = self.recognize(&mut rec, &cancel);
+        let mut slot = lock(&self.slot)?;
+        slot.current(&cancel)?;
+        if slot.target_changed {
+            rec.forget_target();
+        }
+        rec.recognized = Some((result, start.elapsed()));
+        slot.audio = Some(rec);
+        Ok(json!(true))
+    }
+
     fn finish(&self, id: &str) -> Reply {
         let (mut rec, cancel) = {
             let mut slot = lock(&self.slot)?;
             let cancel = slot.check(id)?.clone();
             (slot.audio.take().ok_or(STOPPED)?, cancel)
         };
-        self.process(&mut rec, &cancel)
+        // A recoverable failure moves the PCM into the temporary retry slot.
+        let audio_ms = rec.duration();
+        let early = rec.recognized.as_ref().map(|(_, elapsed)| *elapsed);
+        let start = Instant::now();
+        let result = self.process(&mut rec, &cancel);
+        if !rec.start_failure_logged && !rec.request.private_mode {
+            let code = match &result {
+                Ok(reply) => reply["failureCode"].as_str(),
+                Err(_) => self.issues.job_code(id),
+            };
+            if result.is_ok() || code.is_some() {
+                let reply = result.as_ref().ok();
+                let ms = reply
+                    .and_then(|r| r["transcriptionMs"].as_u64())
+                    .map(u128::from)
+                    .unwrap_or_else(|| early.unwrap_or_else(|| start.elapsed()).as_millis());
+                if let Some(detail) = rec.diagnostic(
+                    &cancel,
+                    code,
+                    "recognize",
+                    ms,
+                    audio_ms,
+                    reply.and_then(|r| r["rewriteMs"].as_u64()),
+                ) && let Ok(db) = self.library.lock()
+                {
+                    db.log_diagnostic(&detail, code.is_none());
+                }
+            }
+        }
+        result
     }
 
     fn recognize(&self, rec: &mut Recording, cancel: &Cancellation) -> Result<String, String> {
@@ -692,7 +829,7 @@ impl Engine {
                 .take()
                 .ok_or_else(|| "Die Live-Verbindung war nicht bereit.".to_string())
                 .and_then(Live::finish)
-        } else if q.checks_openai() && rec.http.is_none() {
+        } else if (q.checks_openai() || rec.connect_requested) && rec.http.is_none() {
             // An early release must never bypass the model check.
             Err(speech::NETWORK.into())
         } else {
@@ -715,13 +852,13 @@ impl Engine {
             return Ok(json!({"id": q.id, "text": "", "noSpeech": true}));
         }
         let code = speech::failure_code(&reason).unwrap_or(if q.live {
-            "WL-LIVE-07"
+            "SP-LIVE-07"
         } else if q.model.starts_with("local/") {
-            "WL-STT-03"
+            "SP-STT-03"
         } else if q.recover_live {
-            "WL-LIVE-08"
+            "SP-LIVE-08"
         } else {
-            "WL-STT-02"
+            "SP-STT-02"
         });
         if !q.private_mode {
             let _ = self.issues.set_for(code, Some(&q.job));
@@ -778,9 +915,9 @@ impl Engine {
             if !rec.request.private_mode {
                 let code = failure.as_deref().and_then(speech::failure_code).unwrap_or(
                     if rec.pcm.len() < safety::HZ / 6 {
-                        "WL-MIC-04"
+                        "SP-MIC-04"
                     } else {
-                        "WL-MIC-05"
+                        "SP-MIC-05"
                     },
                 );
                 let _ = self.issues.set_for(code, Some(&job));
@@ -788,16 +925,21 @@ impl Engine {
             return Err(failure.unwrap_or(sound));
         }
         lock(&self.slot)?.current(cancel)?;
-        let raw = match self.recognize(rec, cancel) {
+        let (result, elapsed, prior) = match rec.recognized.take() {
+            Some((result, elapsed)) => (result, elapsed, elapsed),
+            None => (self.recognize(rec, cancel), timer.elapsed(), Duration::ZERO),
+        };
+        let raw = match result {
             Ok(text) => text,
             Err(reason) => {
                 let mut slot = settle()?;
                 return self.recognition_failure(rec, &mut slot, reason);
             }
         };
-        let transcription_ms = timer.elapsed().as_millis();
+        let transcription_ms = elapsed.as_millis();
         let q = &rec.request;
-        if !rec.aliases.is_empty() && sensitive(&raw) {
+        let raw_sensitive = sensitive(&raw);
+        if raw_sensitive {
             rec.aliases.clear();
         }
         let mut dictated = wording::replace(&raw, &rec.aliases);
@@ -809,7 +951,7 @@ impl Engine {
         let mut warning = None;
         let mut rewrite = None;
         let mut rewrite_spelled = false;
-        let private_content = sensitive(&raw) || (dictated != raw && sensitive(&dictated));
+        let private_content = raw_sensitive || (dictated != raw && sensitive(&dictated));
         if polish && q.allow_text && profile != Some("terminal") && !private_content {
             let started = Instant::now();
             lock(&self.slot)?.current(cancel)?;
@@ -874,7 +1016,7 @@ impl Engine {
                     }
                 }
                 Err(e) => {
-                    failure_code = Some(speech::failure_code(&e).unwrap_or("WL-TEXT-01"));
+                    failure_code = Some(speech::failure_code(&e).unwrap_or("SP-TEXT-01"));
                     warning = Some(format!("Nur die Transkription liegt vor. {e}"));
                 }
             }
@@ -952,7 +1094,7 @@ impl Engine {
         let saved = match saved {
             Ok(info) => info,
             Err(e) => {
-                failure_code = Some("WL-STORE-01");
+                failure_code = Some("SP-STORE-01");
                 let failure = format!("Das Diktat konnte nicht lokal gespeichert werden. {e}");
                 warning = Some(match warning {
                     Some(review) => format!("{review} {failure}"),
@@ -961,6 +1103,11 @@ impl Engine {
                 Value::Null
             }
         };
+        if let Some(code) = failure_code
+            && !q.private_mode
+        {
+            let _ = self.issues.set_for(code, Some(&job));
+        }
         Ok(json!({
             "id": q.id,
             "rawText": raw,
@@ -969,7 +1116,7 @@ impl Engine {
             "textModel": if rewrite_ms.is_some() { q.text_model.as_str() } else { "" },
             "mode": q.mode,
             "durationMs": rec.duration(),
-            "latencyMs": timer.elapsed().as_millis() as u64,
+            "latencyMs": (prior + timer.elapsed()).as_millis() as u64,
             "transcriptionMs": transcription_ms,
             "rewriteMs": rewrite_ms,
             "finishedReply": finished,
@@ -995,7 +1142,7 @@ impl Engine {
                 if original.len().max(text.len()) > 512 * 1024 {
                     return Err(INVALID.into());
                 }
-                Ok(whisperless_library::correction_changes(original, text))
+                Ok(spokello_library::correction_changes(original, text))
             }
             "dictionaryTest" => {
                 let text = field(&data, "text")?;
@@ -1036,8 +1183,8 @@ impl Engine {
                         .extension()
                         .is_some_and(|s| s.eq_ignore_ascii_case("json"))
                         || path.to_string_lossy().chars().any(char::is_control)
-                        || whisperless_library::wordlist::read_file(path)
-                            .and_then(|s| whisperless_library::wordlist::read_dictionary(&s))
+                        || spokello_library::wordlist::read_file(path)
+                            .and_then(|s| spokello_library::wordlist::read_dictionary(&s))
                             .is_none()
                     {
                         return Err("Bitte wähle eine exportierte Spokello-Wortliste.".into());
@@ -1062,7 +1209,7 @@ impl Engine {
                 {
                     return Err(INVALID.into());
                 }
-                let source = whisperless_library::wordlist::read_file(path).ok_or(
+                let source = spokello_library::wordlist::read_file(path).ok_or(
                     "Wähle eine UTF-8-Wortliste mit 1 bis 500 Einträgen und höchstens 256 KiB.",
                 )?;
                 let mut db = lock(&self.library)?;
@@ -1129,14 +1276,45 @@ impl Engine {
                 if op == "issueReport" {
                     return Ok(self.issues.report());
                 }
-                if data.as_object().is_none_or(|values| values.len() != 1) {
-                    return Err(INVALID.into());
-                }
+                let fields = data.as_object().ok_or(INVALID)?;
                 let code = field(&data, "code")?;
+                let mut detail = Diagnostics::local_label(code);
+                if fields.len() != 1 {
+                    if op != "recordIssue"
+                        || !matches!(code, "SP-PASTE-01" | "SP-PASTE-02" | "SP-PASTE-03")
+                    {
+                        return Err(INVALID.into());
+                    }
+                    // Only these fixed labels may enter the local log. The public
+                    // single-issue report continues to be derived from the code alone.
+                    let clipboard = field(&data, "clipboard")?;
+                    if !matches!(clipboard, "copied" | "changed" | "skipped" | "failed") {
+                        return Err(INVALID.into());
+                    }
+                    if fields.len() == 3 && code == "SP-PASTE-02" {
+                        let check = field(&data, "check")?;
+                        if !matches!(
+                            check,
+                            "no_reply"
+                                | "input_changed"
+                                | "target_unverified"
+                                | "unreadable"
+                                | "text_mismatch"
+                                | "cursor_unverified"
+                        ) {
+                            return Err(INVALID.into());
+                        }
+                        detail.push_str(&format!(" check={check}"));
+                    } else if fields.len() != 2 {
+                        return Err(INVALID.into());
+                    }
+                    detail.push_str(&format!(" clipboard={clipboard}"));
+                }
                 if op == "historyIssue" {
                     return Diagnostics::history_report(code);
                 }
                 self.issues.set(code)?;
+                library.log_diagnostic(&detail, false);
                 Ok(json!(true))
             }
             "clearIssue" => {
@@ -1190,6 +1368,18 @@ impl Engine {
                 Ok(json!(!slot.scoped_sent))
             }
             "connect" => self.connect(field(&data, "id")?),
+            "signalWarning" => {
+                let mut slot = lock(&self.slot)?;
+                slot.check(field(&data, "id")?)?;
+                let rec = slot.audio.as_mut().ok_or(STOPPED)?;
+                rec.signal_warning = Some(match field(&data, "code")? {
+                    "SP-MIC-05" => "SP-MIC-05",
+                    "SP-STT-01" => "SP-STT-01",
+                    _ => return Err(INVALID.into()),
+                });
+                Ok(json!(true))
+            }
+            "recognizeBuffered" => self.recognize_buffered(field(&data, "id")?),
             "sealLive" => {
                 let mut slot = lock(&self.slot)?;
                 slot.check(field(&data, "id")?)?;
@@ -1247,6 +1437,12 @@ impl Engine {
             "batchModels" => Ok(json!(speech::BATCH_MODELS)),
             "textModels" => Ok(json!(speech::TEXT_MODELS)),
             "chatModels" => Ok(json!(speech::CHAT_MODELS)),
+            "checkSpeechLanguages" => {
+                let hints: Vec<String> =
+                    from_value(data["languages"].clone()).map_err(|_| INVALID)?;
+                Config::normalize_languages(&hints)?;
+                Ok(json!(true))
+            }
             "checkModelChoice" => {
                 speech::check_openai_choice(
                     field(&data, "model")?,

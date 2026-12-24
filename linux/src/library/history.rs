@@ -76,7 +76,7 @@ pub fn history(app: &App) -> gtk::Box {
         page.append(&filter);
     }
     let rail = column(2);
-    rail.add_css_class("wl-months");
+    rail.add_css_class("sp-months");
     let timeline = scroll(&rail);
     timeline.set_hexpand(false);
     timeline.set_width_request(87);
@@ -537,7 +537,7 @@ impl History {
             }
         });
         if on {
-            b.add_css_class("wl-accent")
+            b.add_css_class("sp-accent")
         }
         b
     }
@@ -618,7 +618,7 @@ impl History {
         let item = record.as_ref();
         let list = self;
         let card = panel();
-        card.add_css_class("wl-history-card");
+        card.add_css_class("sp-history-card");
         let content = column(8);
         pad(&content, 15, 11);
         let top = row(5);
@@ -629,7 +629,7 @@ impl History {
             _ => (tr!("Diktat"), "audio-input-microphone-symbolic"),
         };
         let glyph = gtk::Image::from_icon_name(symbol);
-        glyph.add_css_class("wl-accent");
+        glyph.add_css_class("sp-accent");
         glyph.set_tooltip_text(Some(mode));
         top.append(&glyph);
         let origin = match field(item, "assistant") {
@@ -687,7 +687,7 @@ impl History {
             text.to_owned()
         };
         let transcript = label(&preview);
-        transcript.add_css_class("wl-history-body");
+        transcript.add_css_class("sp-history-body");
         transcript.set_wrap(true);
         transcript.set_wrap_mode(pango::WrapMode::WordChar);
         transcript.set_xalign(0.);
@@ -700,7 +700,7 @@ impl History {
         let details = column(7);
         if !raw.is_empty() && raw != text {
             let original = column(4);
-            original.add_css_class("wl-history-original");
+            original.add_css_class("sp-history-original");
             if !text.is_empty() {
                 original.append(&changes::view(&self.app, raw, text));
             }
@@ -942,9 +942,6 @@ impl History {
         if crate::issue::valid_code(code) {
             // Separate from playback and recovery so actions fit narrow windows.
             let report = row(8);
-            let badge = hint(code);
-            badge.set_wrap(false);
-            report.append(&badge);
             let code = code.to_owned();
             let preview = button(
                 tr!("Fehler melden …"),
@@ -970,7 +967,7 @@ impl History {
         let note = self
             .app
             .call("saveNote", fields)
-            .inspect_err(|_| self.app.refresh_issue(Some("WL-STORE-01")))?;
+            .inspect_err(|_| self.app.refresh_issue(Some("SP-STORE-01")))?;
         open_note(field(&note, "id"));
         self.app.go(crate::Page::Notes);
         self.app.notice(tr!("Als Notiz gesichert."));
@@ -1155,8 +1152,8 @@ impl History {
                 list.reload();
                 match result {
                     Ok(answer) => {
-                        if let Some(code) = answer["failureCode"].as_str() {
-                            list.app.refresh_issue(Some(code));
+                        if answer["failureCode"].is_string() {
+                            list.app.refresh_issue(None);
                         }
                         let text = field(&answer, "text").to_string();
                         let info = &crate::i18n::error(field(&answer, "warning").to_owned());
@@ -1205,9 +1202,9 @@ impl History {
                             && list.app.0.audio.live_recovery.borrow().as_deref()
                                 == Some(field(&item, "id"))
                         {
-                            Some(if local { "WL-STT-03" } else { "WL-KEY-01" })
+                            Some(if local { "SP-STT-03" } else { "SP-KEY-01" })
                         } else {
-                            recovering.then_some("WL-LIVE-08")
+                            recovering.then_some("SP-LIVE-08")
                         };
                         list.app.refresh_capture_issue(code);
                         status.set_text(&msg);

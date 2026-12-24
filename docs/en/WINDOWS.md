@@ -2,13 +2,13 @@
 
 [Documentation](../README.md) · [Getting started](../GETTING-STARTED.md) · [Inside Spokello](../INSIDE.md) · [Project](../../README.md) · [Deutsch](../WINDOWS.md)
 
-[Download the 0.1.2 installer](https://github.com/richard-skn/spokello/releases/download/v0.1.2/Spokello-0.1.2-windows-x86_64.exe) · [Download the Windows ZIP](https://github.com/richard-skn/spokello/releases/download/v0.1.2/Spokello-0.1.2-Windows.zip)
+[Download the 0.1.3 installer](https://github.com/richard-skn/spokello/releases/download/v0.1.3/Spokello-0.1.3-windows-x86_64.exe) · [Download the Windows ZIP](https://github.com/richard-skn/spokello/releases/download/v0.1.3/Spokello-0.1.3-Windows.zip)
 
 Both downloads are public. You need **Windows 10 or 11 on x64**. Setup includes the GTK runtime and installs Spokello for the current user in `%LOCALAPPDATA%\Programs\Whisperless`. It adds a Start menu shortcut and requires no administrator rights. The installer follows your system language. Change the app language in General.
 
 ## Install and start
 
-**0.1.2 has no Windows Authenticode signature.** Get your first installer from a source you trust. Compare the SHA-256 digest of your download with an independently trusted value. A checksum bundled with the file cannot establish the publisher's identity.
+**0.1.3 has no Windows Authenticode signature.** Get your first installer from a source you trust. Compare the SHA-256 digest of your download with an independently trusted value. A checksum bundled with the file cannot establish the publisher's identity.
 
 Save your work and choose **Quit Spokello** if an earlier copy is running, including in the background. Use one of the following methods.
 
@@ -17,14 +17,14 @@ Save your work and choose **Quit Spokello** if an earlier copy is running, inclu
 Open PowerShell in the download directory to calculate the file digest.
 
 ```powershell
-Get-FileHash .\Spokello-0.1.2-windows-x86_64.exe -Algorithm SHA256
+Get-FileHash .\Spokello-0.1.3-windows-x86_64.exe -Algorithm SHA256
 ```
 
 After verifying the file, double-click the EXE. Follow the wizard and select **Open Spokello** to launch the app. You can also open **Spokello** from the Start menu.
 
 ### Install from the ZIP
 
-Check the ZIP digest with `Get-FileHash .\Spokello-0.1.2-Windows.zip -Algorithm SHA256`. Use **Extract All** and open PowerShell in the extracted folder containing both `install.cmd` and the EXE.
+Check the ZIP digest with `Get-FileHash .\Spokello-0.1.3-Windows.zip -Algorithm SHA256`. Use **Extract All** and open PowerShell in the extracted folder containing both `install.cmd` and the EXE.
 
 ```powershell
 .\install.cmd
@@ -41,7 +41,7 @@ The script checks the EXE with [Get-FileHash](https://learn.microsoft.com/en-us/
 - In supported Unicode Edit and RichEdit controls, Spokello checks text and caret at the start, stop and just before [insertion](https://learn.microsoft.com/en-us/windows/win32/controls/em-replacesel). Existing text is fine. A selection, a protected field or a late initial check prevents direct entry.
 - Recognized UI Automation chat composers must be empty because [SetValue](https://learn.microsoft.com/en-us/windows/win32/api/uiautomationclient/nf-uiautomationclient-iuiautomationvaluepattern-setvalue) replaces the entire value. When retaining the original field, Spokello checks this at the start as well. It keeps the original object and also checks its [runtime ID](https://learn.microsoft.com/en-us/windows/win32/api/uiautomationclient/nf-uiautomationclient-iuiautomationelement-getruntimeid). Switching windows within the same app or a changed window caption can prevent delivery.
 
-For a foreground destination, the final check also compares the [last input tick](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getlastinputinfo). For a background destination, changes to the target matter. A reported session interruption blocks direct entry. No key values or coordinates are needed. UI Automation [batches](https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-cachingforclients) metadata without caching text or history. Changes between the final check and the write may go undetected. Direct entry leaves the clipboard alone.
+For a foreground destination, the final check also compares the [last input tick](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getlastinputinfo). For a background destination, changes to the target matter. A reported session interruption blocks direct entry. No key values or coordinates are needed. UI Automation [batches](https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-cachingforclients) metadata without caching text or history. Changes between the final check and the write may go undetected. The direct write itself does not use the clipboard. If it fails or cannot be confirmed, Spokello may then [copy the text automatically](DATEN.md#drafts-and-clipboard).
 
 After insertion, Spokello checks the entire dictation and the surrounding text in the same field. If the insertion point is unambiguous, moving the caret or selecting text afterwards is fine. Some multiline RichEdit controls can count line breaks in two different ways. In that case, the final caret position also needs to match the result.
 
@@ -98,13 +98,13 @@ The uninstaller removes the registered installation, its Start menu shortcut and
 
 ## Build the installer
 
-Build the [GTK app](../../linux/Cargo.toml) in release mode for `x86_64-pc-windows-gnu`. Use [GTK for Windows](https://www.gtk.org/docs/installations/windows/) and a matching [MSYS2 UCRT64 runtime](https://packages.msys2.org/packages/mingw-w64-ucrt-x86_64-gtk4). The 0.1.2 configuration uses GTK 4.24.2, GLib 2.90.3, Adwaita and hicolor icons, Fontconfig, libthai and the MSYS2 message catalogs. Include the runtime license files under `share/licenses`.
+Build the [GTK app](../../linux/Cargo.toml) in release mode for `x86_64-pc-windows-gnu`. Use [GTK for Windows](https://www.gtk.org/docs/installations/windows/) and a matching [MSYS2 UCRT64 runtime](https://packages.msys2.org/packages/mingw-w64-ucrt-x86_64-gtk4). The 0.1.3 configuration uses GTK 4.24.2, GLib 2.90.3, Adwaita and hicolor icons, Fontconfig, libthai and the MSYS2 message catalogs. Include the runtime license files under `share/licenses`.
 
 Install Python 3, Cargo for the local license report, `objdump` with PE support, `glib-compile-schemas`, `7zz` or `7z` and `rsvg-convert`. On macOS the packager uses `sips` for the icons.
 
-The update notice uses the Adwaita icon `share/icons/Adwaita/symbolic/ui/window-close-symbolic.svg` from the GTK runtime. Setup only cleans this path from backups of build 12 or later.
+The update notice uses the Adwaita icon `share/icons/Adwaita/symbolic/ui/window-close-symbolic.svg` from the GTK runtime. Setup only cleans this path from backups of build 12 or later. From build 13 the same rule applies to the log icon `share/icons/Adwaita/symbolic/status/dialog-information-symbolic.svg`.
 
-**Match the NSIS compiler and x64 modules.** Use the same [MSYS2 NSIS package](https://packages.msys2.org/packages/mingw-w64-ucrt-x86_64-nsis) for both. 0.1.2 uses NSIS 3.13-2 with `amd64-unicode`, `NSIS_MAX_STRLEN=8192` and `NSIS_CONFIG_LOG=yes`. A mismatch in buffer sizes can produce an installer that builds successfully but crashes on launch. When cross-compiling, build the host compiler with the same settings and point `NSISDIR` to the matching NSIS resources.
+**Match the NSIS compiler and x64 modules.** Use the same [MSYS2 NSIS package](https://packages.msys2.org/packages/mingw-w64-ucrt-x86_64-nsis) for both. 0.1.3 uses NSIS 3.13-2 with `amd64-unicode`, `NSIS_MAX_STRLEN=8192` and `NSIS_CONFIG_LOG=yes`. A mismatch in buffer sizes can produce an installer that builds successfully but crashes on launch. When cross-compiling, build the host compiler with the same settings and point `NSISDIR` to the matching NSIS resources.
 
 Before compiling, point `WINDRES` at the MinGW resource compiler and `SPOKELLO_ICON` at the absolute path of a regular `Spokello.ico`. The resource script in [build.rs](../../linux/build.rs) embeds the file description and build number. The packager checks them before it builds the installer. Generate the same seven icon sizes as the installer with [the icon exporter](../../scripts/package-desktop-windows.py).
 
@@ -114,12 +114,12 @@ The following example assumes a configured UCRT64 development shell at the repos
 export CARGO_TARGET_DIR="$PWD/target/windows-build"
 export RUSTFLAGS="--remap-path-prefix=$HOME=~ --remap-path-prefix=$PWD=."
 cargo build --locked --release --manifest-path linux/Cargo.toml \
-  --target x86_64-pc-windows-gnu --bin whisperless-gtk
+  --target x86_64-pc-windows-gnu --bin spokello-gtk
 cargo build --locked --release --manifest-path crates/library/Cargo.toml \
-  --target x86_64-pc-windows-gnu --bin whisperless-mcp
+  --target x86_64-pc-windows-gnu --bin spokello-mcp
 python3 scripts/package-desktop-windows.py \
-  --gtk "$CARGO_TARGET_DIR/x86_64-pc-windows-gnu/release/whisperless-gtk.exe" \
-  --mcp "$CARGO_TARGET_DIR/x86_64-pc-windows-gnu/release/whisperless-mcp.exe" \
+  --gtk "$CARGO_TARGET_DIR/x86_64-pc-windows-gnu/release/spokello-gtk.exe" \
+  --mcp "$CARGO_TARGET_DIR/x86_64-pc-windows-gnu/release/spokello-mcp.exe" \
   --local-whisper target/windows-whisper \
   --runtime /ucrt64 --out target/windows-desktop
 ```

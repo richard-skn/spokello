@@ -8,21 +8,24 @@ Look for the seven white bars in the menu bar. During dictation, the Mac recordi
 
 ## Set up your Mac
 
-Move through setup with **Continue** and **Back**. Choose **Skip** to go straight to Overview. Reopen the guide from **General → Open setup**.
+Use **Continue**, the back arrow or a horizontal swipe. **Set up later** opens Overview and preserves your place. A shortcut returns you to unfinished setup. Open **General → Open setup** to start again. If you have already finished, you can leave at any time and keep using dictation.
 
-1. **Dictate with a shortcut**. Press the displayed combination or click the pictured keys. The feedback identifies the shortcut and its gesture. The microphone stays off. Expand **Shortcuts and controls** to change the keys.
-2. **Permissions**. Allow the microphone for recording and Accessibility for inserting text into other apps. Expand **Microphone and languages** to choose a device and spoken languages. **System default** follows the current system input. Refresh the list after connecting a new device.
-3. **Choose speech recognition**. Choose **API** for a [cloud provider](ANBIETER.md) or **Local · Open source** for a [downloadable model](LOKAL.md). A successful account check confirms access. Use actual dictation to check recognition. Cloud processing may incur charges.
-4. **Your first dictation**. Hold **Hold to speak**, read “Do you have time for coffee tomorrow?” or say your own sentence, then release. The result appears below the example and stays in setup. The chosen recognition service still processes your audio.
-5. **In your menu bar**. Review text and audio retention. Set **Private mode** and **Open at login** (launch at login) as needed. Choose **Open Spokello**. After closing the window, use the waveform in the menu bar to reopen it or change settings.
+1. Choose the app language.
+2. Select on-device recognition or a provider, then set the dictation language. New profiles use automatic language detection.
+3. Choose **Allow microphone access** and, if needed, **Allow text insertion**. Follow the [Mac permission guide](MAC-SYSTEM.md) if a target app needs separate permission.
+4. Choose a [local model](LOKAL.md), check its size and click **Download & use**. For a [cloud provider](ANBIETER.md), choose a model, enter your API key and connect.
+5. Try your shortcut or press the displayed keys. Your practice text stays in the window and out of History. A cloud provider receives the audio if selected. Expand the microphone and shortcut options to adjust the controls.
+6. Review private mode and login settings. **Open Spokello** takes you to Overview. The waveform in the menu bar remains available when you close the window.
 
 ## Choose what happens to your voice
+
+Mac startup checks run silently. A weak signal or no detected voice in the first five seconds triggers a single brief warning. Recording continues until you stop. Successful insertion stays quiet, including when Spokello uses the original transcript. Your setting for reviewing uncertain corrections still applies.
 
 | Control | Effect |
 | --- | --- |
 | **Audio & Language → Test level** | Displays local microphone levels for up to 12 seconds. The app neither stores nor sends audio. |
 | **General → Recording bar → Preview** | Shows the recording strip for three seconds with simulated levels. The microphone stays off. |
-| **Permissions** | Shows microphone, Accessibility and optional Input Monitoring access. Returning to the window refreshes the status. The visible page also refreshes periodically. |
+| **General → Permissions** | **Set up dictation** requests the permissions needed by your enabled shortcuts. The status refreshes automatically. |
 | **Providers** | Manages provider access and downloaded models. |
 | **Audio & Language → Task** | Configures dictation, notes and meetings independently. Notes and meetings can use **Same as dictation** to follow dictation settings. |
 
@@ -50,17 +53,17 @@ Switching **Advanced** on or off preserves your bindings. Without a text model, 
 
 The recording strip shows the destination app. **General → Dictations → Insert in the original text field** is on by default. The first field remains the destination when you switch apps. When Spokello can confirm the target field, it inserts the text there. If the destination changes or writing is uncertain, open the draft from the menu bar. **General → Show insertion window** opens the destination picker when needed while the target app is in front. [Mac integration](MAC-SYSTEM.md) explains how selection, focus and application-specific limits affect insertion.
 
-**General → Copy automatically** replaces your clipboard after a regular dictation. It starts off. Setup dictation, repeat transcriptions, direct notes, results held for review, detected secrets and private mode are excluded. Other apps can read clipboard contents.
+**General → Copy after successful insertion too** starts off. Spokello automatically copies eligible dictations when insertion fails or cannot be confirmed. Check the notice and look at the field before pasting. Your text may already be there. You can also open the draft. [Clipboard exceptions](DATEN.md#drafts-and-clipboard) still apply.
 
 ## Use the GTK app on Windows and Linux
 
 Enable **General → Run in the background** to keep Spokello running without a window. **Start at login** controls launch at login separately. Open the app again to show the window. **Quit Spokello** quits the background process too.
 
-Select your microphone and per-task routes in **Audio & Language**, and manage credentials and local models in **Providers**. Enable **Shortcuts → Quick note** for **Ctrl+Alt+4**. **General → Copy automatically** controls automatic clipboard copies of regular dictations.
+Select your microphone and per-task routes in **Audio & Language**, and manage credentials and local models in **Providers**. Enable **Shortcuts → Quick note** for **Ctrl+Alt+4**. If insertion fails or cannot be confirmed, Spokello copies eligible text automatically. **General → Copy after successful insertion too** enables additional copies on success.
 
 The GTK app checks session and field for shortcut dictation. Linux checks caret and text length without reading the draft. On Windows, **Insert in the original text field** keeps the initial destination across app switches. Spokello checks it again at release, compares text in supported standard controls and verifies the result. A clearly identified, empty chat composer may also support UI Automation. If verification fails, review the draft in **Overview**. [Insertion and recovery](UEBERGABE.md)
 
-On Hyprland, complete setup in the window first. Then use `whisperless-gtk --background` to start hidden. Choose one launch mechanism. The in-app setting requires a session that honors XDG autostart. See [Arch and Hyprland](ARCH-PAKET.md), [Linux](LINUX.md) and [Windows](WINDOWS.md).
+On Hyprland, complete setup in the window first. Then use `spokello --background` to start hidden. Choose one launch mechanism. The in-app setting requires a session that honors XDG autostart. See [Arch and Hyprland](ARCH-PAKET.md), [Linux](LINUX.md) and [Windows](WINDOWS.md).
 
 ## Find and reuse dictations
 

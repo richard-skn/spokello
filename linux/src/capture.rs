@@ -56,6 +56,14 @@ struct Active {
     #[cfg(target_os = "linux")]
     pending: bool,
     auto_copy: bool,
+    clipboard: Option<ClipboardWatch>,
+}
+
+// Only observe changes during an external dictation. Never read clipboard contents.
+struct ClipboardWatch {
+    board: gtk::gdk::Clipboard,
+    changed: Rc<Cell<bool>>,
+    handler: glib::SignalHandlerId,
 }
 const DRAFT_LIFETIME: Duration = Duration::from_secs(90);
 
@@ -143,7 +151,9 @@ impl Controller {
         #[cfg(windows)]
         instance::tray::recording(None);
         self.serial.set(self.serial.get().wrapping_add(1));
-        self.session.take();
+        if let Some(watch) = self.session.take().and_then(|s| s.clipboard) {
+            watch.board.disconnect(watch.handler);
+        }
         self.meetings.automatic.set(None);
         #[cfg(windows)]
         self.hud.take();
@@ -409,7 +419,7 @@ impl App {
         let view =
             gtk::prelude::GtkWindowExt::focus(&self.window()).and_downcast::<gtk::TextView>()?;
         let buffer = view.buffer();
-        (view.has_css_class("wl-editor-body")
+        (view.has_css_class("sp-editor-body")
             && view.is_editable()
             && view.is_sensitive()
             && !buffer.has_selection())
@@ -559,9 +569,9 @@ impl App {
             Err(e) => {
                 self.reset_keys();
                 self.refresh_issue(Some(if purpose == Purpose::Meeting {
-                    "WL-MEET-01"
+                    "SP-MEET-01"
                 } else {
-                    "WL-MIC-01"
+                    "SP-MIC-01"
                 }));
                 self.explain(&i18n::error(e));
                 return;
@@ -569,6 +579,18 @@ impl App {
         };
         let a = &self.0.audio;
         a.close();
+        let clipboard = (purpose == Purpose::Dictation(Destination::External) && !self.private())
+            .then(|| {
+                let board = self.window().clipboard();
+                let changed = Rc::new(Cell::new(false));
+                let mark = changed.clone();
+                let handler = board.connect_changed(move |_| mark.set(true));
+                ClipboardWatch {
+                    board,
+                    changed,
+                    handler,
+                }
+            });
         a.session.replace(Some(Active {
             task,
             purpose,
@@ -587,6 +609,7 @@ impl App {
             #[cfg(target_os = "linux")]
             pending: false,
             auto_copy,
+            clipboard,
         }));
         if prefs.overlay && matches!(purpose, Purpose::Dictation(_)) && !self.window().is_active() {
             self.show_hud(
@@ -631,7 +654,7 @@ impl App {
                 app.audio_event(
                     Event::Error(
                         tr!("Aufnahme unterbrochen.").into(),
-                        Some("WL-MIC-02"),
+                        Some("SP-MIC-02"),
                         None,
                     ),
                     serial,
@@ -667,7 +690,7 @@ impl App {
             let info = gio::Notification::new("Spokello");
             info.set_body(Some(message));
             info.set_default_action(action);
-            a.send_notification(Some("whisperless-state"), &info)
+            a.send_notification(Some("spokello-state"), &info)
         }
     }
 }
@@ -731,7 +754,7 @@ impl App {
                 s.partial.push_str(&text)
             }),
             Event::Retry(reason) => {
-                self.refresh_issue(Some("WL-MEET-01"));
+                self.refresh_issue(Some("SP-MEET-01"));
                 a.change(|s| {
                     s.phase = Phase::Review;
                     s.warning = i18n::error(reason)
@@ -739,8 +762,8 @@ impl App {
                 self.capture_redraw()
             }
             Event::Finished(value) => {
-                if let Some(code) = value["failureCode"].as_str() {
-                    self.refresh_issue(Some(code));
+                if value["failureCode"].is_string() {
+                    self.refresh_issue(None);
                 }
                 self.captured(value, serial);
                 return;
@@ -895,7 +918,7 @@ impl App {
             }
         }
         if let Err(error) = self.call("recordDelivery", data) {
-            self.refresh_issue(Some("WL-STORE-01"));
+            self.refresh_issue(Some("SP-STORE-01"));
             self.notice(&error)
         }
         self.refresh_delivery_history();
@@ -915,13 +938,13 @@ impl App {
                 .unwrap_or_default()
                 .to_owned(),
         );
-        if a.session.borrow().as_ref().is_some_and(|s| s.auto_copy)
+        let auto_copy = a.session.borrow().as_ref().is_some_and(|s| s.auto_copy)
             && safe_to_copy(&result)
             && !self.locked()
             && !self.private()
             && self.prefs().copy_dictations
-            && !text.trim().is_empty()
-        {
+            && !text.trim().is_empty();
+        if auto_copy && kind != Purpose::Dictation(Destination::External) {
             self.window().clipboard().set_text(&text);
         }
         match kind {
@@ -969,7 +992,7 @@ impl App {
                     buffer.insert_at_cursor(&text);
                     self.record_delivery(record, "note", None);
                 } else {
-                    self.refresh_issue(Some("WL-PASTE-01"));
+                    self.refresh_issue(Some("SP-PASTE-01"));
                     self.keep_draft(
                         record,
                         "prepared",
@@ -983,6 +1006,7 @@ impl App {
                 }
             }
             Purpose::Dictation(Destination::External) if !review && !text.trim().is_empty() => {
+                let recover = result["needsReview"] == false && result["sensitive"] == false;
                 let recipient = a
                     .session
                     .borrow_mut()
@@ -996,19 +1020,19 @@ impl App {
                     }
                     prefs.insert && !self.window().is_active()
                 }) else {
-                    a.close();
-                    self.reset_keys();
-                    self.refresh_issue(Some("WL-PASTE-01"));
-                    self.keep_draft(
+                    self.missed_insertion(
                         record,
-                        "draft",
+                        false,
                         text,
+                        recover,
                         if warning.is_empty() {
                             tr!("Kein eindeutiges Textfeld. Du kannst das Diktat kopieren.")
                         } else {
                             warning
                         },
                     );
+                    a.close();
+                    self.reset_keys();
                     self.capture_redraw();
                     return;
                 };
@@ -1034,21 +1058,18 @@ impl App {
                         match result {
                             Ok(()) => {
                                 app.record_delivery(&id, "confirmed", timing);
-                                if !caution.is_empty() {
+                                if auto_copy && app.copy_external(&draft, true) == "failed" {
+                                    app.notice(tr!("Kopieren fehlgeschlagen."));
+                                } else if !caution.is_empty() {
                                     app.notice(&caution)
                                 }
                             }
                             Err(e) => {
-                                let (status, code) = if e == desktop::UNCERTAIN {
-                                    ("uncertain", "WL-PASTE-02")
-                                } else {
-                                    ("draft", "WL-PASTE-01")
-                                };
-                                app.refresh_issue(Some(code));
-                                app.keep_draft(
+                                app.missed_insertion(
                                     &id,
-                                    status,
+                                    e == desktop::UNCERTAIN,
                                     Arc::unwrap_or_clone(draft),
+                                    recover,
                                     &i18n::error(e),
                                 );
                             }
@@ -1083,6 +1104,55 @@ impl App {
             self.notice(warning)
         }
     }
+    fn copy_external(&self, text: &str, allowed: bool) -> &'static str {
+        if !allowed || self.locked() || self.private() || self.0.terminating.get() {
+            return "skipped";
+        }
+        let session = self.0.audio.session.borrow();
+        let Some(watch) = session.as_ref().and_then(|s| s.clipboard.as_ref()) else {
+            return "skipped";
+        };
+        if watch.changed.get() {
+            return "changed";
+        }
+        let content = gtk::gdk::ContentProvider::for_value(&text.to_value());
+        if watch.board.set_content(Some(&content)).is_ok() {
+            "copied"
+        } else {
+            "failed"
+        }
+    }
+
+    fn missed_insertion(
+        &self,
+        record: &str,
+        attempted: bool,
+        text: Zeroizing<String>,
+        recover: bool,
+        reason: &str,
+    ) {
+        let (status, code) = if attempted {
+            ("uncertain", "SP-PASTE-02")
+        } else {
+            ("draft", "SP-PASTE-01")
+        };
+        let copied = self.copy_external(&text, recover);
+        self.record_issue(Some(json!({"code":code, "clipboard":copied})));
+        let hint = match copied {
+            "copied" if attempted => {
+                tr!("Text in die Zwischenablage kopiert. Prüfe, ob er schon im Feld steht.")
+            }
+            "copied" => tr!("Nicht eingefügt. Text in die Zwischenablage kopiert."),
+            "changed" => tr!("Zwischenablage inzwischen geändert. Diktat als Entwurf verfügbar."),
+            "failed" => tr!("Kopieren fehlgeschlagen. Diktat als Entwurf verfügbar."),
+            _ => reason,
+        };
+        self.keep_draft(record, status, text, hint);
+        if copied != "skipped" {
+            self.explain(hint);
+        }
+    }
+
     fn keep_draft(&self, record: &str, status: &str, text: Zeroizing<String>, reason: &str) {
         if self.locked() || text.is_empty() {
             return;
@@ -1296,7 +1366,7 @@ impl App {
                 self.go(Page::Notes)
             }
             Err(e) => {
-                self.refresh_issue(Some("WL-STORE-01"));
+                self.refresh_issue(Some("SP-STORE-01"));
                 self.notice(&e);
             }
         }
@@ -1390,7 +1460,7 @@ impl App {
             hud.set_keyboard_mode(KeyboardMode::None);
             hud.set_exclusive_zone(0);
         }
-        hud.add_css_class("whisperless-hud");
+        hud.add_css_class("spokello-hud");
         hud.set_default_size(164, 58);
         let pill = row(7);
         pad(&pill, 12, 4);

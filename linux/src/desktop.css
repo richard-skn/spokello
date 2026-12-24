@@ -1,94 +1,94 @@
 /* Iris uses a filled selection. A separate indicator follows keyboard focus. */
-window.whisperless, .whisperless .canvas {background:@wl_bg; color:@wl_text; font-size:14px;}
-.whisperless headerbar {background:@wl_bg; border:0; box-shadow:none; color:@wl_text; min-height:32px; padding:0 8px;}
+window.spokello, .spokello .canvas {background:@sp_bg; color:@sp_text; font-size:14px;}
+.spokello headerbar {background:@sp_bg; border:0; box-shadow:none; color:@sp_text; min-height:32px; padding:0 8px;}
 /* GtkAlertDialog owns a separate window without the main application class. */
-window.dialog.message, window.dialog.message headerbar {background:@wl_panel;color:@wl_text;box-shadow:none;}
-window.dialog.message headerbar button {color:@wl_text;background:transparent;box-shadow:none;}
-window.dialog.message .dialog-action-area button {background:@wl_subtle;color:@wl_text;border-color:@wl_line;box-shadow:none;text-shadow:none;}
-window.dialog.message button:hover {background:@wl_selected;}
-window.dialog.message button:focus-visible {outline:2px solid @wl_accent;outline-offset:-3px;}
-.whisperless .sidebar { background:@wl_nav;border-right:1px solid @wl_line; }
-.whisperless .wordmark {font-size:17px;font-weight:800;letter-spacing:-.5px;}
-.whisperless .heading {font-size:16px;font-weight:700;}
-.whisperless .label-strong {font-weight:600;}
-.whisperless .hint {font-size:12.5px;color:@wl_muted;}
-.whisperless .section {font-size:12px;color:@wl_muted;font-weight:600;}
-.whisperless .accent {color:@wl_accent;}
-.whisperless .panel {background:@wl_panel;border:1px solid @wl_line; border-radius:14px;box-shadow:0 2px 8px rgba(17,16,35,.055);}
-.whisperless .callout {background:alpha(@wl_accent,.068);padding:15px;border-radius:14px;}
-.whisperless separator {background:@wl_line;color:@wl_line;min-height:1px;min-width:1px;}
-.whisperless button {background:@wl_subtle;color:@wl_text;border:1px solid @wl_line;min-height:32px;border-radius:9px;box-shadow:none;text-shadow:none;font-weight:500;font-size:13px;padding:0 13px;}
-.whisperless button {transition: background-color 135ms ease-out, color 110ms ease-out, opacity 90ms ease-out;}
-.whisperless button.primary {color:@wl_inverse;background:@wl_text;border:1px solid @wl_text;font-weight:600;}
-.whisperless button.flat,.whisperless button.nav {background:transparent; border:1px solid transparent;box-shadow:none;padding:0 8px;}
-.whisperless button.nav {font-size:13.5px;min-height:33px;font-weight:500;padding:0 11px;}
-.whisperless .compact button.nav {min-height:28px;}
-.whisperless button:hover {background:alpha(@wl_accent,.11);}
-.whisperless button.primary:hover {background:alpha(@wl_text,.85);}
-.whisperless button:active {opacity:.72;}
-.whisperless button.nav.current {background:@wl_selected;color:@wl_accent;box-shadow:none;}
-.whisperless button.nav.current image,.whisperless button.text-action {color:@wl_accent;}
-.whisperless button:disabled {opacity:.46;}
-.whisperless entry, .whisperless passwordentry,.whisperless searchentry {color:@wl_text; background:@wl_subtle;min-height:32px;border:1px solid @wl_line;border-radius:9px; box-shadow:none;caret-color:@wl_accent;}
-.whisperless entry,.whisperless passwordentry {padding:0 9px;}
-.whisperless entry text {background:transparent;}
-.whisperless selection,.wl-library-dialog selection {background:@wl_accent;color:@wl_inverse;}
-.whisperless textview,.whisperless textview text {background:transparent; color:@wl_text;caret-color:@wl_accent;}
-.whisperless .segments {border-radius:10px;background:alpha(@wl_text,.075);padding:3px;}
-.whisperless .segments button {border:1px solid transparent;background:transparent;border-radius:8px;padding:0 9px;min-height:27px;color:@wl_muted;font-weight:600;}
-.whisperless .segments button:checked {background:@wl_selected; border:1px solid transparent;color:@wl_accent;box-shadow:none;}
-.whisperless .segments button:not(:checked):hover {background:alpha(@wl_accent,.10);}
-.whisperless dropdown > button {min-height:30px; padding:0 10px; border:1px solid transparent;}
-.whisperless button:focus-visible,.whisperless spinbutton:focus-within,.whisperless entry:focus-within,.whisperless passwordentry:focus-within,.whisperless switch:focus-visible {outline:2px solid @wl_muted;outline-offset:1px;}
-.whisperless spinbutton {color:@wl_text;background:@wl_subtle;border:1px solid @wl_line;border-radius:9px;box-shadow:none;}
-.whisperless spinbutton text {color:@wl_text;background:transparent;padding:0 8px;caret-color:@wl_accent;}
-.whisperless spinbutton button {background:transparent;border:0;border-left:1px solid @wl_line;border-radius:0;padding:0 8px;}
-.whisperless spinbutton button:hover {background:alpha(@wl_accent,.12);}
-.whisperless switch {transition:background-color 150ms ease-out;background:alpha(@wl_text,.18);border-color:transparent;box-shadow:none;}
-.whisperless switch slider {transition:background-color 135ms ease-out;background:white;box-shadow:0 1px 3px rgba(0,0,0,.2);border-color:alpha(black,.10);}
-.whisperless switch:checked,.whisperless check:checked {background:@wl_accent; border-color:transparent; color:@wl_inverse;}
-.whisperless switch:checked slider {background:@wl_inverse;}
-.whisperless .cap {background:@wl_panel; border:1px solid @wl_line;border-radius:7px;min-height:28px;min-width:22px;padding:0 6px;box-shadow:0 1px 0 alpha(@wl_text,.22);font-weight:600;font-size:13px;}
-.whisperless .practice .cap {min-width:48px;min-height:46px;font-size:20px;border-radius:11px;}
-.whisperless .practice.active .cap {background:@wl_selected;color:@wl_accent;}
-.whisperless .total {font-size:54px;font-weight:800;letter-spacing:-1.6px;font-feature-settings:"tnum";}
-.whisperless .figure {font-weight:700;font-size:19px;font-feature-settings:"tnum";}
-.whisperless .track {border-radius:10px;background:alpha(@wl_text,.057);min-width:15px;}
-.whisperless .bar {border-radius:9px;background:alpha(@wl_text,.40);min-width:15px;}
-.whisperless .bar.last {background:@wl_accent;}
-.whisperless .muted {color:@wl_muted;}
-.whisperless .toast {color:@wl_inverse;background:@wl_text;padding:12px 16px;border-radius:12px;box-shadow:0 2px 10px rgba(0,0,0,.2);}
-.whisperless .recording {background:@wl_selected;border-radius:14px;padding:12px 14px;}
-.whisperless .preview {font-size:16px; line-height:1.35;}
-.whisperless .setup-title {font-size:30px;font-weight:800;letter-spacing:-.9px;}
-.whisperless .status {font-size:12px;}
-.whisperless .warn {color:#cd7421;}
-.whisperless .ok {color:#399659;}
-.whisperless .danger {color:#d84f4a;}
-.whisperless .subtle {background:@wl_subtle;border-radius:10px;padding:11px;}
-.whisperless .ready {background:alpha(@wl_accent,.11);border-radius:9px;color:@wl_accent;font-weight:600;padding:6px 9px;}
-.whisperless popover contents,.whisperless popover listview {background:@wl_panel; color:@wl_text;}
-.whisperless popover row:selected {background:@wl_selected;color:@wl_text;}
-.whisperless .control-pad {min-height:42px;min-width:148px;}
-.whisperless .note-actions button {background:@wl_panel;}
-.whisperless .note-actions button:hover {background:@wl_selected;}
-.whisperless .surface {background:@wl_panel;}
+window.dialog.message, window.dialog.message headerbar {background:@sp_panel;color:@sp_text;box-shadow:none;}
+window.dialog.message headerbar button {color:@sp_text;background:transparent;box-shadow:none;}
+window.dialog.message .dialog-action-area button {background:@sp_subtle;color:@sp_text;border-color:@sp_line;box-shadow:none;text-shadow:none;}
+window.dialog.message button:hover {background:@sp_selected;}
+window.dialog.message button:focus-visible {outline:2px solid @sp_accent;outline-offset:-3px;}
+.spokello .sidebar { background:@sp_nav;border-right:1px solid @sp_line; }
+.spokello .wordmark {font-size:17px;font-weight:800;letter-spacing:-.5px;}
+.spokello .heading {font-size:16px;font-weight:700;}
+.spokello .label-strong {font-weight:600;}
+.spokello .hint {font-size:12.5px;color:@sp_muted;}
+.spokello .section {font-size:12px;color:@sp_muted;font-weight:600;}
+.spokello .accent {color:@sp_accent;}
+.spokello .panel {background:@sp_panel;border:1px solid @sp_line; border-radius:14px;box-shadow:0 2px 8px rgba(17,16,35,.055);}
+.spokello .callout {background:alpha(@sp_accent,.068);padding:15px;border-radius:14px;}
+.spokello separator {background:@sp_line;color:@sp_line;min-height:1px;min-width:1px;}
+.spokello button {background:@sp_subtle;color:@sp_text;border:1px solid @sp_line;min-height:32px;border-radius:9px;box-shadow:none;text-shadow:none;font-weight:500;font-size:13px;padding:0 13px;}
+.spokello button {transition: background-color 135ms ease-out, color 110ms ease-out, opacity 90ms ease-out;}
+.spokello button.primary {color:@sp_inverse;background:@sp_text;border:1px solid @sp_text;font-weight:600;}
+.spokello button.flat,.spokello button.nav {background:transparent; border:1px solid transparent;box-shadow:none;padding:0 8px;}
+.spokello button.nav {font-size:13.5px;min-height:33px;font-weight:500;padding:0 11px;}
+.spokello .compact button.nav {min-height:28px;}
+.spokello button:hover {background:alpha(@sp_accent,.11);}
+.spokello button.primary:hover {background:alpha(@sp_text,.85);}
+.spokello button:active {opacity:.72;}
+.spokello button.nav.current {background:@sp_selected;color:@sp_accent;box-shadow:none;}
+.spokello button.nav.current image,.spokello button.text-action {color:@sp_accent;}
+.spokello button:disabled {opacity:.46;}
+.spokello entry, .spokello passwordentry,.spokello searchentry {color:@sp_text; background:@sp_subtle;min-height:32px;border:1px solid @sp_line;border-radius:9px; box-shadow:none;caret-color:@sp_accent;}
+.spokello entry,.spokello passwordentry {padding:0 9px;}
+.spokello entry text {background:transparent;}
+.spokello selection,.sp-library-dialog selection {background:@sp_accent;color:@sp_inverse;}
+.spokello textview,.spokello textview text {background:transparent; color:@sp_text;caret-color:@sp_accent;}
+.spokello .segments {border-radius:10px;background:alpha(@sp_text,.075);padding:3px;}
+.spokello .segments button {border:1px solid transparent;background:transparent;border-radius:8px;padding:0 9px;min-height:27px;color:@sp_muted;font-weight:600;}
+.spokello .segments button:checked {background:@sp_selected; border:1px solid transparent;color:@sp_accent;box-shadow:none;}
+.spokello .segments button:not(:checked):hover {background:alpha(@sp_accent,.10);}
+.spokello dropdown > button {min-height:30px; padding:0 10px; border:1px solid transparent;}
+.spokello button:focus-visible,.spokello spinbutton:focus-within,.spokello entry:focus-within,.spokello passwordentry:focus-within,.spokello switch:focus-visible {outline:2px solid @sp_muted;outline-offset:1px;}
+.spokello spinbutton {color:@sp_text;background:@sp_subtle;border:1px solid @sp_line;border-radius:9px;box-shadow:none;}
+.spokello spinbutton text {color:@sp_text;background:transparent;padding:0 8px;caret-color:@sp_accent;}
+.spokello spinbutton button {background:transparent;border:0;border-left:1px solid @sp_line;border-radius:0;padding:0 8px;}
+.spokello spinbutton button:hover {background:alpha(@sp_accent,.12);}
+.spokello switch {transition:background-color 150ms ease-out;background:alpha(@sp_text,.18);border-color:transparent;box-shadow:none;}
+.spokello switch slider {transition:background-color 135ms ease-out;background:white;box-shadow:0 1px 3px rgba(0,0,0,.2);border-color:alpha(black,.10);}
+.spokello switch:checked,.spokello check:checked {background:@sp_accent; border-color:transparent; color:@sp_inverse;}
+.spokello switch:checked slider {background:@sp_inverse;}
+.spokello .cap {background:@sp_panel; border:1px solid @sp_line;border-radius:7px;min-height:28px;min-width:22px;padding:0 6px;box-shadow:0 1px 0 alpha(@sp_text,.22);font-weight:600;font-size:13px;}
+.spokello .practice .cap {min-width:48px;min-height:46px;font-size:20px;border-radius:11px;}
+.spokello .practice.active .cap {background:@sp_selected;color:@sp_accent;}
+.spokello .total {font-size:54px;font-weight:800;letter-spacing:-1.6px;font-feature-settings:"tnum";}
+.spokello .figure {font-weight:700;font-size:19px;font-feature-settings:"tnum";}
+.spokello .track {border-radius:10px;background:alpha(@sp_text,.057);min-width:15px;}
+.spokello .bar {border-radius:9px;background:alpha(@sp_text,.40);min-width:15px;}
+.spokello .bar.last {background:@sp_accent;}
+.spokello .muted {color:@sp_muted;}
+.spokello .toast {color:@sp_inverse;background:@sp_text;padding:12px 16px;border-radius:12px;box-shadow:0 2px 10px rgba(0,0,0,.2);}
+.spokello .recording {background:@sp_selected;border-radius:14px;padding:12px 14px;}
+.spokello .preview {font-size:16px; line-height:1.35;}
+.spokello .setup-title {font-size:30px;font-weight:800;letter-spacing:-.9px;}
+.spokello .status {font-size:12px;}
+.spokello .warn {color:#cd7421;}
+.spokello .ok {color:#399659;}
+.spokello .danger {color:#d84f4a;}
+.spokello .subtle {background:@sp_subtle;border-radius:10px;padding:11px;}
+.spokello .ready {background:alpha(@sp_accent,.11);border-radius:9px;color:@sp_accent;font-weight:600;padding:6px 9px;}
+.spokello popover contents,.spokello popover listview {background:@sp_panel; color:@sp_text;}
+.spokello popover row:selected {background:@sp_selected;color:@sp_text;}
+.spokello .control-pad {min-height:42px;min-width:148px;}
+.spokello .note-actions button {background:@sp_panel;}
+.spokello .note-actions button:hover {background:@sp_selected;}
+.spokello .surface {background:@sp_panel;}
 
-.whisperless-hud {background:transparent;color:@wl_text;border:0;box-shadow:none;}
-.whisperless-hud image {background:@wl_panel;color:@wl_text;border-radius:8px;}
+.spokello-hud {background:transparent;color:@sp_text;border:0;box-shadow:none;}
+.spokello-hud image {background:@sp_panel;color:@sp_text;border-radius:8px;}
 
-.whisperless headerbar button {padding:0 5px;min-height:25px;min-width:25px;border-radius:8px;background:transparent;border-color:transparent;}
-.whisperless headerbar windowcontrols button {border-radius:18px;padding:0 2px;min-width:22px;}
-.whisperless headerbar button:hover {background:alpha(@wl_text,.08);}
-.whisperless headerbar windowcontrols button.close:hover {background:#c33540;color:white;}
-.whisperless button.text-action {font-weight:600;}
-.whisperless .practice {padding:3px;}
-.whisperless button.provider {background:@wl_panel; border-color:@wl_line; padding:12px 11px; border-radius:13px;}
-.whisperless button.provider:hover,.whisperless button.provider.selected {background:@wl_selected; border-color:transparent;}
-.whisperless .brand {background:#f7f6fc;color:#272332;border-radius:8px;padding:3px;}
-.whisperless .call-icon {min-width:34px;min-height:34px;background:@wl_subtle;color:@wl_text;border-radius:10px;}
-.whisperless .call-icon.zoom {color:white;background:#1765cf;}
-.whisperless .call-icon.teams {color:white;background:#5656b5;}
-.whisperless .call-icon.webex {color:white;background:#06736f;}
-.whisperless .call-icon.jitsi {color:white;background:#16436b;}
-.whisperless .call-icon.gotomeeting {color:white;background:#ae4e14;}
+.spokello headerbar button {padding:0 5px;min-height:25px;min-width:25px;border-radius:8px;background:transparent;border-color:transparent;}
+.spokello headerbar windowcontrols button {border-radius:18px;padding:0 2px;min-width:22px;}
+.spokello headerbar button:hover {background:alpha(@sp_text,.08);}
+.spokello headerbar windowcontrols button.close:hover {background:#c33540;color:white;}
+.spokello button.text-action {font-weight:600;}
+.spokello .practice {padding:3px;}
+.spokello button.provider {background:@sp_panel; border-color:@sp_line; padding:12px 11px; border-radius:13px;}
+.spokello button.provider:hover,.spokello button.provider.selected {background:@sp_selected; border-color:transparent;}
+.spokello .brand {background:#f7f6fc;color:#272332;border-radius:8px;padding:3px;}
+.spokello .call-icon {min-width:34px;min-height:34px;background:@sp_subtle;color:@sp_text;border-radius:10px;}
+.spokello .call-icon.zoom {color:white;background:#1765cf;}
+.spokello .call-icon.teams {color:white;background:#5656b5;}
+.spokello .call-icon.webex {color:white;background:#06736f;}
+.spokello .call-icon.jitsi {color:white;background:#16436b;}
+.spokello .call-icon.gotomeeting {color:white;background:#ae4e14;}

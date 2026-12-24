@@ -264,6 +264,6 @@ struct SavedMeeting: View {
             model.noteToOpen = saved.string("id")
             dismiss()
             model.navigate(.notes)
-        } catch { issue = model.failureText(error, fallback: "WL-STORE-01") }
+        } catch { issue = model.failureText(error, fallback: "SP-STORE-01") }
     }
 }

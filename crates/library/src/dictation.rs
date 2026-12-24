@@ -15,6 +15,16 @@ fn clear_text(db: &Connection, through: i64) -> DbResult<()> {
 }
 
 pub(super) fn purge(db: &Connection, s: &Settings, at: i64) -> DbResult<()> {
+    let days = if s.history_days < 0 {
+        7
+    } else {
+        s.history_days.min(7)
+    };
+    db.prepare_cached("DELETE FROM diagnostic_log WHERE at<=?1 OR (success AND NOT ?2)")?
+        .execute(params![
+            if days == 0 { i64::MAX } else { at - days * DAY },
+            s.stats
+        ])?;
     if s.history_days >= 0 {
         clear_text(
             db,
@@ -407,7 +417,7 @@ pub(super) fn record(
                 && save_text
                 && let Some(code) = optional(v, "failureCode", 22)?
             {
-                if !code.starts_with("WL-")
+                if !code.starts_with("SP-")
                     || !code
                         .bytes()
                         .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'-')
@@ -550,7 +560,7 @@ fn history(db: &Connection, v: &Value, months: bool, s: &Settings) -> DbResult<V
         LEFT JOIN assistant_handoffs a ON a.id=h.id
         WHERE (?1 IS NULL OR coalesce(h.project_id,'')=?1)
         AND coalesce(f.archived,0)=?3 AND (?4 IS NULL OR a.app=?4) AND matched_original IS NOT NULL";
-    let matched = "CASE WHEN ?2='' THEN 0 ELSE wl_history_match(?2,body,raw_text,source_app || ' ' || coalesce(a.app,'')) END";
+    let matched = "CASE WHEN ?2='' THEN 0 ELSE sp_history_match(?2,body,raw_text,source_app || ' ' || coalesce(a.app,'')) END";
     if months {
         // Count across all matches so jumping years never requires reading all intervening texts.
         return list(
@@ -613,7 +623,11 @@ fn history(db: &Connection, v: &Value, months: bool, s: &Settings) -> DbResult<V
             "model":r.get::<_,String>(6)?,"sourceApp":r.get::<_,String>(7)?,"projectId":r.get::<_,Option<String>>(8)?,
             "failed":r.get::<_,bool>(9)?,"hasAudio":r.get::<_,bool>(10)?,"sampleRate":r.get::<_,i64>(11)?,
             "favorite":r.get::<_,bool>(13)?, "archived":r.get::<_,bool>(14)?,"assistant":r.get::<_,String>(15)?});
-        if let Some(code)=r.get::<_,Option<String>>(16)? {
+        if let Some(mut code)=r.get::<_,Option<String>>(16)? {
+            // Earlier clients may have written a category since the upgrade.
+            if code.starts_with("WL-") {
+                code.replace_range(..2, "SP");
+            }
             item["failureCode"]=json!(code);
         }
         if let Some(status)=r.get::<_,Option<String>>(17)? {
@@ -737,20 +751,24 @@ pub(super) fn call(db: &Connection, op: &str, v: &Value, s: &Settings, at: i64) 
                 .filter(|r| !r.is_empty())
                 .ok_or(INVALID)?;
             return Ok(Value::String(serde_json::to_string_pretty(&json!({
-                "whisperless":"usage/1","typingWpm":s.typing_wpm,"assistants":rows
+                "spokello":"usage/1","typingWpm":s.typing_wpm,"assistants":rows
             }))?));
         }
         "stats" => return stats(db, s, at),
-        "resetStats" => db.execute_batch("DELETE FROM totals; DELETE FROM counted;")?,
+        "resetStats" => db.execute_batch(
+            "DELETE FROM totals; DELETE FROM counted; DELETE FROM diagnostic_log WHERE success;",
+        )?,
         "clearAudio" => {
             db.execute("DELETE FROM audio", [])?;
             drop_empty(db)?;
         }
         "clearText" => {
+            db.execute("DELETE FROM diagnostic_log", [])?;
             clear_text(db, i64::MAX)?;
             drop_empty(db)?;
         }
         "clearHistory" => {
+            db.execute("DELETE FROM diagnostic_log", [])?;
             db.execute("DELETE FROM history", [])?;
         }
         "deleteHistory" => {

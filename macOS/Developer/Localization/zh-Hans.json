@@ -1,0 +1,15 @@
+{
+  "In der Vorschau bleiben deine Mac-Einstellungen unverändert.": "预览不会更改 Mac 的设置。",
+  "Das Modell bleibt auf deinem Mac. Die Vorschau lädt keine Datei.": "模型保留在 Mac 上。预览不会下载文件。",
+  "Die Vorschau sucht nur im lokalen Katalog und lädt keine Dateien.": "预览仅搜索本地目录，不会下载任何文件。",
+  "Hugging Face · Vorschau": "Hugging Face · 预览",
+  "Die Vorschau verwendet einen Beispielschlüssel.": "预览使用示例密钥。",
+  "Probiere die Tasten im Fenster aus. Dein Mikrofon bleibt aus.": "试试窗口中的按键。麦克风保持关闭。",
+  "Jetzt loslassen": "现在松开",
+  "Zum Beenden erneut klicken": "再点按一次以结束",
+  "Gedrückt halten und loslassen, um den Satz einzufügen.": "按住后松开即可插入句子。",
+  "Einmal klicken zum Starten, noch einmal für den Satz.": "点按一次开始，再次点按即可插入句子。",
+  "Gedrückt halten oder doppelklicken und zum Beenden erneut klicken.": "按住或连按两次，再点按一次即可结束。",
+  "Hier klicken oder mit der Leertaste testen. Das Mikrofon bleibt aus.": "点按这里或按空格键进行测试。麦克风保持关闭。",
+  "Der Pegel ist simuliert. Dein Mikrofon bleibt aus.": "这是模拟音量。麦克风保持关闭。"
+}

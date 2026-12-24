@@ -505,7 +505,6 @@ struct HistoryView: View {
                 }
                 Spacer()
                 if value.flag("failed"), let code = value["failureCode"] as? String, !model.privateMode {
-                    Text(code).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
                     Button(tr("Fehler melden …")) { model.previewIssue(code: code) }
                         .disabled(!model.canPreviewIssue)
                 }
@@ -663,7 +662,7 @@ private struct HistoryEditor: View {
                         try Core.call("editHistory", fields)
                         model.refreshAfterWrite(model.reload)
                         dismiss()
-                    } catch { self.error = error.localizedDescription }
+                    } catch { self.error = error.spokelloMessage }
                 }.keyboardShortcut(.defaultAction)
                     .disabled(model.busy || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }

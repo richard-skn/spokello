@@ -3,6 +3,7 @@
 use super::normalized;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use spokello_credentials::sensitive_for_transfer;
 use std::{
     collections::{HashMap, HashSet},
     fs::OpenOptions,
@@ -10,7 +11,6 @@ use std::{
     path::Path,
 };
 use unicode_normalization::UnicodeNormalization;
-use whisperless_credentials::sensitive_for_transfer;
 
 pub const MAX_BYTES: usize = 256 * 1024;
 pub const MAX_ENTRIES: usize = 500;
@@ -27,7 +27,8 @@ pub struct Word {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct List {
-    whisperless: String,
+    #[serde(alias = "whisperless")]
+    spokello: String,
     entries: Vec<Word>,
 }
 
@@ -109,12 +110,12 @@ impl Word {
 }
 
 pub fn snapshot(entries: &[Word]) -> Value {
-    json!({"whisperless":"dictionary/1","entries":entries})
+    json!({"spokello":"dictionary/1","entries":entries})
 }
 
 fn json_words(source: &str) -> Option<Vec<Word>> {
     let list: List = serde_json::from_str(source).ok()?;
-    (list.whisperless == "dictionary/1" && (1..=MAX_ENTRIES).contains(&list.entries.len()))
+    (list.spokello == "dictionary/1" && (1..=MAX_ENTRIES).contains(&list.entries.len()))
         .then_some(list.entries)
 }
 

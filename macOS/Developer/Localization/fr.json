@@ -1,0 +1,15 @@
+{
+  "In der Vorschau bleiben deine Mac-Einstellungen unverändert.": "L’aperçu ne modifie pas les réglages de votre Mac.",
+  "Das Modell bleibt auf deinem Mac. Die Vorschau lädt keine Datei.": "Le modèle reste sur votre Mac. L’aperçu ne télécharge aucun fichier.",
+  "Die Vorschau sucht nur im lokalen Katalog und lädt keine Dateien.": "L’aperçu recherche uniquement dans le catalogue local et ne télécharge aucun fichier.",
+  "Hugging Face · Vorschau": "Hugging Face · Aperçu",
+  "Die Vorschau verwendet einen Beispielschlüssel.": "L’aperçu utilise une clé d’exemple.",
+  "Probiere die Tasten im Fenster aus. Dein Mikrofon bleibt aus.": "Essayez les touches de cette fenêtre. Le micro reste désactivé.",
+  "Jetzt loslassen": "Relâchez maintenant",
+  "Zum Beenden erneut klicken": "Cliquez à nouveau pour terminer",
+  "Gedrückt halten und loslassen, um den Satz einzufügen.": "Maintenez la touche enfoncée et relâchez-la pour insérer la phrase.",
+  "Einmal klicken zum Starten, noch einmal für den Satz.": "Cliquez une fois pour commencer, puis à nouveau pour insérer la phrase.",
+  "Gedrückt halten oder doppelklicken und zum Beenden erneut klicken.": "Maintenez la touche enfoncée ou double-cliquez, puis cliquez à nouveau pour terminer.",
+  "Hier klicken oder mit der Leertaste testen. Das Mikrofon bleibt aus.": "Cliquez ici ou appuyez sur la barre d’espace pour essayer. Le micro reste désactivé.",
+  "Der Pegel ist simuliert. Dein Mikrofon bleibt aus.": "Le niveau est simulé. Votre micro reste désactivé."
+}

@@ -47,7 +47,10 @@ struct LocalModelsPanel: View {
                             Text(tr("Suchen"))
                         }
                     }.buttonStyle(SecondaryButton()).disabled(term.count < 2 || lookup != nil)
-                        .help(tr("Nur beim Suchen wird der Modellname an Hugging Face übermittelt."))
+                        .help(
+                            model.isolated
+                                ? tr("Die Vorschau sucht nur im lokalen Katalog und lädt keine Dateien.")
+                                : tr("Nur beim Suchen wird der Modellname an Hugging Face übermittelt."))
                 }
                 HStack(spacing: 6) {
                     Text(tr("{0} GB RAM · {1} Kerne", capacity.memory / 1024, capacity.cores))
@@ -137,22 +140,22 @@ struct LocalModelsPanel: View {
         let ready = model.local.ready(item.id)
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                Image(systemName: ready ? "checkmark.circle.fill" : "waveform").foregroundStyle(Color.whisper)
+                Image(systemName: ready ? "checkmark.circle.fill" : "waveform")
+                    .foregroundStyle(downloading ? Color.supportingText : Color.whisper)
                     .accessibilityHidden(true)
                 Text(item.displayName).font(.system(size: 14, weight: .semibold))
                 Spacer(minLength: 1)
                 Text(item.size).font(.caption.monospacedDigit()).foregroundStyle(Color.supportingText)
             }
             if downloading {
-                ProgressView(value: model.local.progress).progressViewStyle(.linear).tint(Color.whisper)
+                ProgressView(value: model.local.progress).progressViewStyle(.linear).tint(Color.supportingText)
             } else {
                 Text(ready && !uses.isEmpty ? uses.map(\.title).joined(separator: " · ") : capacity.advice(item))
                     .font(.system(size: 12)).foregroundStyle(Color.supportingText).lineLimit(2)
             }
             HStack(spacing: 9) {
                 if downloading {
-                    Text(model.local.progress, format: .percent.precision(.fractionLength(0))).font(
-                        .caption.monospacedDigit())
+                    Text(model.local.downloadStatus).font(.caption.monospacedDigit()).lineLimit(1)
                     Spacer()
                     Button(tr("Abbrechen")) { model.stopDownload() }.disabled(model.local.shouldStop)
                 } else if item.installed {
@@ -184,7 +187,7 @@ struct LocalModelsPanel: View {
                     Text("Whisper").font(.caption).foregroundStyle(Color.supportingText)
                     Spacer()
                     Button(setup ? tr("Laden & nutzen") : tr("Laden")) {
-                        model.changeLocalModel(item, remove: false, useAfterDownload: setup)
+                        model.changeLocalModel(item, remove: false)
                     }.disabled(locked || !model.local.runtime || !capacity.fits(item))
                         .accessibilityLabel(tr("{0} laden, {1}", item.name, item.size))
                 }
@@ -198,7 +201,7 @@ struct LocalModelsPanel: View {
 
     private func hubCards(_ results: [LocalItem]) -> some View {
         DisclosureGroup(
-            tr("Hugging Face · {0} Treffer", results.count),
+            model.isolated ? tr("Hugging Face · Vorschau") : tr("Hugging Face · {0} Treffer", results.count),
             isExpanded: $hubExpanded
         ) {
             VStack(spacing: 10) {
@@ -210,7 +213,10 @@ struct LocalModelsPanel: View {
                             if let item = model.local.rows.first(where: {
                                 "openai/whisper-" + $0.family == row.id && $0.featured
                             }) {
-                                if item.installed {
+                                if model.local.downloading == item.id {
+                                    Text(model.local.downloadStatus).monospacedDigit().foregroundStyle(
+                                        Color.supportingText)
+                                } else if item.installed {
                                     Text(tr("Installiert"))
                                 } else {
                                     Button(tr("GGML laden · ") + item.size) {
@@ -230,7 +236,17 @@ struct LocalModelsPanel: View {
     }
 
     private func search() {
-        guard term.count >= 2, !model.isLocked, !model.isolated, lookup == nil else { return }
+        guard term.count >= 2, !model.isLocked, lookup == nil else { return }
+        #if SPOKELLO_DEV
+            if model.isolated {
+                let matches = model.local.rows.filter { $0.featured && $0.matches(term) }
+                hubResults = matches.map { LocalItem(["id": "openai/whisper-" + $0.family]) }
+                hubExpanded = true
+                failure = matches.isEmpty ? tr("Keine weiteren Treffer auf Hugging Face.") : ""
+                return
+            }
+        #endif
+        guard !model.isolated else { return }
         let request = UUID()
         lookup = request
         let name = term
@@ -245,7 +261,7 @@ struct LocalModelsPanel: View {
                     hubResults = matches
                     hubExpanded = true
                     if matches.isEmpty { failure = tr("Keine weiteren Treffer auf Hugging Face.") }
-                case .failure(let error): failure = error.localizedDescription
+                case .failure(let error): failure = error.spokelloMessage
                 }
             }
         }

@@ -1,11 +1,11 @@
 use crate::{Engine, Result, desktop::Shortcut};
 use serde::{Deserialize, Serialize};
+use spokello_core::{BATCH_MODELS, CHAT_MODELS, LOCAL_MODELS, TEXT_MODELS};
 use std::{
     fs,
     io::{Read, Write},
     path::{Path, PathBuf},
 };
-use whisperless_core::{BATCH_MODELS, CHAT_MODELS, LOCAL_MODELS, TEXT_MODELS};
 pub const LIVE: &str = "gpt-live-transcribe";
 pub const MODES: [(&str, &str); 5] = [
     ("standard", "Diktieren"),

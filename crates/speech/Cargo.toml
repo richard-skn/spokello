@@ -1,11 +1,11 @@
 [package]
-name = "whisperless-speech"
-version = "0.1.2"
+name = "spokello-speech"
+version = "0.1.3"
 edition = "2024"
 publish = false
 
 [dependencies]
-whisperless-credentials = { path = "../credentials" }
+spokello-credentials = { path = "../credentials" }
 base64 = { version = "0.23", default-features = false, features = ["std"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
 reqwest = { version = "0.13", default-features = false, features = ["native-tls-no-alpn", "json", "multipart"] }
@@ -18,5 +18,5 @@ zeroize = "1"
 socket2 = { version = "0.6.7", features = ["all"] }
 
 [target.'cfg(windows)'.dependencies]
-whisperless-library = { path = "../library" }
+spokello-library = { path = "../library" }
 windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem", "Win32_Foundation", "Win32_System_Threading"] }

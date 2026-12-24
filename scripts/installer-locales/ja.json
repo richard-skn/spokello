@@ -1,10 +1,10 @@
 {
   "Ziehe Spokello in den Ordner „Programme“.": "Spokelloを「アプリケーション」フォルダにドラッグします。",
   "Spokello aktualisieren?": "Spokelloをアップデートしますか？",
-  "Whisperless durch Spokello ersetzen?": "Whisperless を Spokello に置き換えますか？",
-  "Spokello (Build {1}) ersetzt Whisperless (Build {0}). Einstellungen, Diktate und Notizen bleiben erhalten. macOS kann erneut nach Freigaben fragen.": "Whisperless（ビルド {0}）を Spokello（ビルド {1}）に置き換えます。設定、音声入力の履歴、メモは保持されます。macOS で再度許可を求められることがあります。",
+  "Bisherige Version durch Spokello ersetzen?": "旧バージョン を Spokello に置き換えますか？",
+  "Spokello (Build {1}) ersetzt die bisherige Version (Build {0}). Einstellungen, Diktate und Notizen bleiben erhalten. macOS kann erneut nach Freigaben fragen.": "旧バージョン（ビルド {0}）を Spokello（ビルド {1}）に置き換えます。設定、音声入力の履歴、メモは保持されます。macOS で再度許可を求められることがあります。",
   "Ersetzen": "置き換える",
-  "Ziehe Spokello auf „Programme“, um Whisperless zu ersetzen.": "Spokello を「アプリケーション」にドラッグして Whisperless を置き換えます。",
+  "Ziehe Spokello auf „Programme“, um die bisherige Version zu ersetzen.": "Spokello を「アプリケーション」にドラッグして 旧バージョン を置き換えます。",
   "Build {0} wird durch Build {1} ersetzt. Die Einstellungen und deine Diktate bleiben erhalten.": "ビルド{0}をビルド{1}に置き換えます。設定と音声入力は保持されます。",
   "Aktualisieren": "アップデート",
   "Abbrechen": "キャンセル",

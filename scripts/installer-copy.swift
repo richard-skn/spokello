@@ -4,6 +4,8 @@ import Security
 
 enum InstallerCopy {
     static let name = "Spokello.app"
+    // Older updaters verify this key in the signed bundle before installing.
+    static let versionKey = "WhisperlessVersion"
     private static let legacyName = "Whisperless.app"
     private static let directoryFlags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC
 
@@ -102,7 +104,7 @@ enum InstallerCopy {
             let number = info["CFBundleVersion"] as? String, let build = Int(number),
             build > 0, String(build) == number,
             let short = info["CFBundleShortVersionString"] as? String, !short.isEmpty,
-            let version = info["WhisperlessVersion"] as? String,
+            let version = info[versionKey] as? String,
             version == short || version.hasPrefix(short + "-") || version.hasPrefix(short + "+"),
             let stamp = try? String(contentsOf: buildInfo, encoding: .utf8),
             stamp.hasPrefix("\(product) \(version) (release)\n"),

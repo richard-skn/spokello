@@ -200,7 +200,7 @@ pub fn start(
                 id: None,
                 job: None,
                 checked: Instant::now(),
-                failure: Some("WL-MIC-01"),
+                failure: Some("SP-MIC-01"),
             };
             let result = session.run(engine.clone(), &input, kind);
             let cancelled = session.state() == CANCEL;
@@ -216,10 +216,10 @@ pub fn start(
                     Ok(value) => Event::Finished(value),
                     Err(error) => {
                         let code = match error.as_str() {
-                            _ if meeting => Some("WL-MEET-01"),
-                            SHORT => Some("WL-MIC-04"),
-                            NO_SIGNAL => Some("WL-MIC-05"),
-                            platform::SESSION => Some("WL-APP-01"),
+                            _ if meeting => Some("SP-MEET-01"),
+                            SHORT => Some("SP-MIC-04"),
+                            NO_SIGNAL => Some("SP-MIC-05"),
+                            platform::SESSION => Some("SP-APP-01"),
                             _ => session.failure,
                         };
                         Event::Error(error, code, session.job)
@@ -320,9 +320,9 @@ impl Session {
                         .as_str()
                         .is_some_and(|m| m.starts_with("local/"))
                     {
-                        "WL-STT-03"
+                        "SP-STT-03"
                     } else {
-                        "WL-KEY-01"
+                        "SP-KEY-01"
                     },
                 );
                 self.check_model(&engine, &request)?;
@@ -340,7 +340,7 @@ impl Session {
                 } else {
                     request
                 };
-                self.failure = Some("WL-APP-01");
+                self.failure = Some("SP-APP-01");
                 let job = Job::begin(
                     self,
                     engine.clone(),
@@ -352,7 +352,7 @@ impl Session {
                 self.job = Some(job.id.clone());
                 let _ = engine.call("clearIssue", json!({}));
                 self.emit(Event::Begun)?;
-                self.failure = Some("WL-MIC-01");
+                self.failure = Some("SP-MIC-01");
                 Take::Dictation(job)
             }
             Kind::Meeting {
@@ -481,7 +481,7 @@ impl Session {
         let local = model.starts_with("local/");
         let secondary = if !local && request["mode"] != "raw" && request["skipRewrite"] != true {
             let id = request["textModel"].as_str().unwrap_or_default();
-            let key = whisperless_core::text_credential_model(id)?;
+            let key = spokello_core::text_credential_model(id)?;
             (crate::preferences::provider(key) != crate::preferences::provider(model))
                 .then_some(key)
         } else {
@@ -572,7 +572,7 @@ impl Session {
                                 // Finish owns the startup error and any eligible buffered audio.
                                 return Ok(channel.peak);
                             }
-                            self.failure = Some(if job.live { "WL-LIVE-07" } else { "WL-MIC-02" });
+                            self.failure = Some(if job.live { "SP-LIVE-07" } else { "SP-MIC-02" });
                             return Err(tr!("Ton oder Live-Verbindung unterbrochen.").into());
                         }
                     }
@@ -580,7 +580,7 @@ impl Session {
                 }
             }
             if started.is_none() && channels.iter().all(|c| c.total > 0) {
-                self.failure = Some("WL-MIC-02");
+                self.failure = Some("SP-MIC-02");
                 self.emit(Event::Started)?;
                 started = Some(channels[0].last);
             }
@@ -693,7 +693,7 @@ impl Job {
         let live = request["live"] == true;
         let openai = request["model"]
             .as_str()
-            .is_some_and(whisperless_core::openai_speech);
+            .is_some_and(spokello_core::openai_speech);
         // Focus lookup can block. A revoked or already released shortcut must
         // not start a late job and evict the next dictation's recovery.
         session.check(false)?;
@@ -745,7 +745,7 @@ impl Job {
         self.await_connection(session)?;
         self.update_profile();
         session.check(true)?;
-        session.failure = Some("WL-APP-01");
+        session.failure = Some("SP-APP-01");
         let pending = worker(&self.engine, "finish", json!({"id": self.id}))?;
         while !pending.is_finished() {
             session.check(false)?;

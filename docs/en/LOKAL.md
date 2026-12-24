@@ -11,9 +11,11 @@ If **Tiny** mishears words, compare the same sentence with **Whisper Base** (abo
 For a quick download or limited memory, try **Tiny**. With more memory and processing time available, also try **Small**. A model’s file size is different from its memory use while running.
 
 1. Open **Providers** (`Anbieter`) and select **Local & Open Source**. Browsing leaves your active model unchanged.
-2. Download a model and wait for verification. Select **Use** or **Use for** and choose dictation, notes or meetings. On Mac, **Download & use** in setup combines both steps for dictation.
+2. Download a model and wait for verification. Select **Use** or **Use for** and choose dictation, notes or meetings. During Mac setup, **Download & use** selects the verified model for the first dictation automatically. Wait for **Active** before continuing. Cancellation or a failed download keeps the previous selection.
 3. In **Audio & Language**, confirm the model for each task. Set the language of the recording or choose automatic detection. Begin a new recording to use a changed selection.
 4. Keep summaries local too if you want the transcript to stay on the device. [Cloud text processing](ANBIETER.md#text-processing) can receive a note or meeting transcript that you recognized offline.
+
+On Mac, a neutral ring around the arrow at the bottom of the sidebar shows download progress. The model card shows the percentage. Once verification succeeds, a green checkmark and a short confirmation appear for four seconds. Then the regular status dot returns.
 
 ## Featured multilingual models
 
@@ -77,7 +79,7 @@ Below 30 seconds the helper uses its short recording mode. For 30 seconds or mor
 For the separate [command-line client](ARCH-LINUX.md), select a local model explicitly with each dictation. Without a model argument the CLI uses its cloud default.
 
 ```sh
-whisperless-cli models
-whisperless-cli models download local/small
-whisperless-cli dictate --copy --model local/small
+spokello models
+spokello models download local/small
+spokello dictate --copy --model local/small
 ```

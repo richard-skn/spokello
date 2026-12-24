@@ -1,55 +1,50 @@
 {
-  "version": "0.1.2",
-  "build": 12,
+  "version": "0.1.3",
+  "build": 13,
   "changes": [
     {
-      "platforms": ["macos", "windows"],
-      "de": "Sobald das Update geprüft ist, kannst du es unten links mit „Jetzt neu starten“ installieren.",
-      "en": "Once the update is verified, choose “Restart now” at the bottom left to install it.",
-      "es": "Cuando se verifique la actualización, selecciona «Reiniciar ahora» abajo a la izquierda para instalarla.",
-      "fr": "Une fois la mise à jour vérifiée, sélectionnez « Redémarrer » en bas à gauche pour l’installer.",
-      "it": "Dopo la verifica, seleziona «Riavvia ora» in basso a sinistra per installare l’aggiornamento.",
-      "pt": "Após a verificação, selecione “Reiniciar agora” no canto inferior esquerdo para instalar a atualização.",
-      "ja": "アップデートの確認が終わったら、左下の「今すぐ再起動」からインストールできます。",
-      "zh-Hans": "更新验证通过后，点击左下角的“立即重启”即可安装。"
+      "platforms": ["macos", "windows", "linux"],
+      "de": "Live-Diktate starten zuverlässiger. Auch bei langsamer Verbindung bleibt mehr Zeit für den Aufbau.",
+      "en": "Live dictation starts more reliably and allows more time for slow connections.",
+      "es": "El dictado en directo se inicia con mayor fiabilidad y da más tiempo a las conexiones lentas.",
+      "fr": "La dictée en direct démarre de façon plus fiable et laisse plus de temps aux connexions lentes.",
+      "it": "La dettatura in tempo reale si avvia in modo più affidabile e concede più tempo alle connessioni lente.",
+      "pt": "O ditado ao vivo inicia com mais fiabilidade e dá mais tempo às ligações lentas.",
+      "ja": "ライブ音声入力の開始がより安定し、接続が遅い場合も余裕を持って待てるようになりました。",
+      "zh-Hans": "实时听写启动更稳定，连接较慢时会留出更多等待时间。"
     },
     {
-      "platforms": ["linux"],
-      "de": "Das Linux-Paket heißt jetzt spokello. Installiere es einmal über die Paketverwaltung.",
-      "en": "The Linux package is now called spokello. Install it once through your package manager.",
-      "es": "El paquete para Linux ahora se llama spokello. Instálalo una vez con tu gestor de paquetes.",
-      "fr": "Le paquet Linux s’appelle désormais spokello. Installez-le une fois avec votre gestionnaire de paquets.",
-      "it": "Il pacchetto Linux ora si chiama spokello. Installalo una volta con il gestore dei pacchetti.",
-      "pt": "O pacote Linux agora se chama spokello. Instale-o uma vez pelo gerenciador de pacotes.",
-      "ja": "Linux パッケージの名前が spokello に変わりました。初回のみパッケージマネージャーからインストールしてください。",
-      "zh-Hans": "Linux 软件包现已更名为 spokello。首次升级请使用软件包管理器安装。"
+      "platforms": ["macos", "windows", "linux"],
+      "de": "Wenn das Einfügen scheitert oder unklar bleibt, kopiert Spokello das Diktat automatisch. Prüfe zuerst das Textfeld.",
+      "en": "If pasting fails or cannot be confirmed, Spokello copies the dictation automatically. Check the text field first.",
+      "es": "Si no se puede pegar el dictado o confirmarlo, Spokello lo copia automáticamente. Comprueba primero el campo de texto.",
+      "fr": "Si le collage échoue ou reste incertain, Spokello copie la dictée automatiquement. Vérifiez d’abord le champ de texte.",
+      "it": "Se l’inserimento non riesce o rimane incerto, Spokello copia la dettatura. Controlla prima il campo di testo.",
+      "pt": "Se a inserção falhar ou não for confirmada, o Spokello copia o ditado automaticamente. Verifique primeiro o campo de texto.",
+      "ja": "貼り付けに失敗した場合や確認できない場合は、音声入力したテキストを自動でコピーします。先に入力欄を確認してください。",
+      "zh-Hans": "如果粘贴失败或无法确认，Spokello 会自动复制听写内容。请先检查文本框。"
     },
     {
-      "platforms": ["linux"],
-      "de": "Künftige Updates kannst du unten links installieren und Spokello anschließend direkt neu starten.",
-      "en": "For future updates, choose Install at the bottom left, then restart Spokello from the same spot.",
-      "es": "Podrás instalar las próximas actualizaciones abajo a la izquierda y reiniciar Spokello desde allí.",
-      "fr": "Vous pourrez installer les prochaines mises à jour en bas à gauche, puis y redémarrer Spokello.",
-      "it": "Potrai installare i prossimi aggiornamenti in basso a sinistra e riavviare Spokello dallo stesso punto.",
-      "pt": "Nas próximas atualizações, escolha Instalar no canto inferior esquerdo e reinicie o Spokello no mesmo lugar.",
-      "ja": "今後は左下からアップデートをインストールし、そのまま Spokello を再起動できます。",
-      "zh-Hans": "今后可在左下角安装更新，随后从同一位置重启 Spokello。"
+      "platforms": ["macos", "windows", "linux"],
+      "de": "Fehlerhinweise sind kürzer. Technische Details findest du im lokalen Protokoll unter „Allgemein“.",
+      "en": "Error messages are shorter. Find technical details in the local log under General.",
+      "es": "Los mensajes de error son más breves. Consulta los detalles técnicos en el registro local de General.",
+      "fr": "Les messages d’erreur sont plus courts. Les détails techniques figurent dans le journal local sous Général.",
+      "it": "I messaggi di errore sono più brevi. Trovi i dettagli tecnici nel registro locale in Generali.",
+      "pt": "As mensagens de erro são mais curtas. Consulte os detalhes técnicos no registo local em Geral.",
+      "ja": "エラー表示が短くなりました。技術的な詳細は「一般」のローカルログで確認できます。",
+      "zh-Hans": "错误提示更简短。你可以在“通用”下的本地日志中查看技术详情。"
     },
     {
-      "platforms": ["macos", "windows", "linux", "android"],
-      "de": "Nach einem Update siehst du beim ersten Öffnen die installierte Version und die wichtigsten Änderungen.",
-      "en": "The first time you open Spokello after an update, you’ll see the installed version and what changed.",
-      "es": "Al abrir Spokello por primera vez tras actualizar, verás la versión instalada y las novedades.",
-      "fr": "À la première ouverture après une mise à jour, Spokello affiche la version installée et les principales nouveautés.",
-      "it": "Al primo avvio dopo un aggiornamento, Spokello mostra la versione installata e le novità principali.",
-      "pt": "Ao abrir o Spokello pela primeira vez após uma atualização, você verá a versão instalada e as principais mudanças.",
-      "ja": "アップデート後に初めて Spokello を開くと、インストールされたバージョンと主な変更点が表示されます。",
-      "zh-Hans": "更新后首次打开 Spokello 时，会显示已安装的版本和主要变化。"
-    },
-    {
-      "platforms": ["android"],
-      "de": "Die Update-Suche auf Android überspringt Versionen, die nur für den Desktop erschienen sind.",
-      "en": "Android update checks now skip desktop-only releases."
+      "platforms": ["macos"],
+      "de": "Die neue Einrichtung führt dich durch Spracherkennung, Freigaben und dein erstes Diktat. Die Seitenleiste hat ein neues Design.",
+      "en": "The new setup guides you through speech recognition, permissions and your first dictation. The sidebar has a new look.",
+      "es": "La nueva configuración te guía por el reconocimiento, los permisos y tu primer dictado. La barra lateral se ha renovado.",
+      "fr": "La nouvelle configuration vous guide de la reconnaissance vocale à la première dictée. La barre latérale change de style.",
+      "it": "La nuova configurazione ti guida dal riconoscimento vocale alla prima dettatura. La barra laterale ha un nuovo aspetto.",
+      "pt": "A nova configuração ajuda com o reconhecimento de voz, as permissões e o primeiro ditado. A barra lateral foi renovada.",
+      "ja": "新しい設定画面が音声認識、アクセス権の設定から最初の音声入力まで案内します。サイドバーのデザインも一新しました。",
+      "zh-Hans": "新的设置流程会引导你配置语音识别、授予权限并完成首次听写。侧边栏也焕然一新。"
     }
   ]
 }

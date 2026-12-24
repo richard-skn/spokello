@@ -86,8 +86,11 @@ struct MenuSummary: View {
         if !model.microphoneAvailable {
             return (tr("Kein Mikrofon"), "mic.slash.fill", .orange, tr("Mikrofon verbinden oder wechseln."))
         }
-        if !model.granted {
+        if !model.insertionReady {
             return (tr("Einfügen fehlt"), "lock.fill", .orange, tr("Unter „Allgemein → Berechtigungen“ freigeben."))
+        }
+        if model.needsInputAccess && !model.inputAccess {
+            return (tr("Zugriff fehlt"), "keyboard", .orange, tr("Eingabeüberwachung"))
         }
         if !model.shortcutsReady {
             let detail =

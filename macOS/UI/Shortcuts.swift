@@ -142,7 +142,7 @@ struct KeyboardList: View {
                             Toggle(
                                 tr("Aktiv"),
                                 isOn: field(key, \.enabled)
-                            ).labelsHidden().toggleStyle(WhisperSwitch()).controlSize(.small).disabled(model.busy)
+                            ).labelsHidden().toggleStyle(SpokelloSwitch()).controlSize(.small).disabled(model.busy)
                         }
                     }
                     if !compact && key.enabled {
@@ -187,7 +187,7 @@ struct ShortcutSettings: View {
                     Text(tr("Standardbedienung")).font(.headline)
                     Spacer()
                     Toggle(tr("Erweitert"), isOn: Binding(get: { model.prefs.advancedModes }, set: model.setAdvanced))
-                        .toggleStyle(WhisperSwitch()).controlSize(.small).disabled(model.busy)
+                        .toggleStyle(SpokelloSwitch()).controlSize(.small).disabled(model.busy)
                 }
                 ModeChooser().help(model.prefs.activeStyle.hint)
                 if !model.practiceLabel.isEmpty {

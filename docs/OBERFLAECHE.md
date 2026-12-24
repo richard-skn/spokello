@@ -16,21 +16,22 @@ Neue Profile übernehmen die erste unterstützte Systemsprache, sonst Englisch. 
 
 Die GTK-App für [Linux](LINUX.md) und [Windows](WINDOWS.md) kann ohne offenes Fenster laufen. Aktiviere dazu **Allgemein → Im Hintergrund aktiv**. Für den automatischen Start gibt es den eigenen Schalter **Bei Anmeldung starten**. Öffne Spokello erneut, um das Fenster wieder einzublenden. **Spokello beenden** beendet auch den Hintergrundbetrieb.
 
-Unter **Audio & Sprache** prüfst du den Pegel und wählst für Diktate, Notizen und Meetings getrennte Einstellungen. **Anbieter** verwaltet die Zugänge und die [lokalen Modelle](LOKAL.md). Unter **Tastenkürzel** kannst du **Schnelle Notiz** aktivieren. Die Standardkombination dafür ist Strg+Alt+4. Mit **Allgemein → Automatisch kopieren** legst du fest, ob reguläre Diktate zusätzlich in die Zwischenablage gelangen.
+Unter **Audio & Sprache** prüfst du den Pegel und wählst für Diktate, Notizen und Meetings getrennte Einstellungen. **Anbieter** verwaltet die Zugänge und die [lokalen Modelle](LOKAL.md). Unter **Tastenkürzel** kannst du **Schnelle Notiz** aktivieren. Die Standardkombination dafür ist Strg+Alt+4. Bei Einfügeproblemen wird der fertige Text automatisch kopiert. Unter **Allgemein → Auch nach erfolgreichem Einfügen kopieren** kannst du die Kopie für erfolgreiche Diktate einschalten.
 
 **Direktes Einfügen.** Bei globalen Kürzeln prüft die GTK-App Sitzung und Zielfeld. Unter Linux vergleicht sie Cursor und Textlänge ohne Inhaltsabfrage. Unter Windows hält sie mit **Im ursprünglichen Textfeld einfügen** das beim Start erfasste Feld auch beim Wechsel der App fest, prüft bei unterstützten klassischen Feldern auch den Text und vergleicht das Ergebnis nach dem Schreiben. Eindeutige, leere Chatfelder können über UI Automation erreichbar sein. Bleibt die Zuordnung offen, kannst du den Entwurf in der Übersicht prüfen. [Ziele und Grenzen](UEBERGABE.md)
 
-Unter [Hyprland](ARCH-PAKET.md) kannst du nach der ersten Einrichtung im Fenster mit `whisperless-gtk --background` direkt im Hintergrund starten. Wähle nur einen Autostartweg. Der Schalter in der App setzt voraus, dass deine Sitzung XDG-Autostart verarbeitet.
+Unter [Hyprland](ARCH-PAKET.md) kannst du nach der ersten Einrichtung im Fenster mit `spokello --background` direkt im Hintergrund starten. Wähle nur einen Autostartweg. Der Schalter in der App setzt voraus, dass deine Sitzung XDG-Autostart verarbeitet.
 
 ## Der erste Start auf dem Mac
 
-Die [Einrichtung](../macOS/UI/Setup.swift) führt durch fünf Schritte. Mit **Zurück** und **Weiter** wechselst du zwischen ihnen. **Überspringen** öffnet die Übersicht. Über **Allgemein → Einrichtung öffnen** kannst du jederzeit zurückkehren.
+In der [Einrichtung](../macOS/UI/GuidedSetup.swift) wechselst du mit **Weiter**, dem Zurückpfeil oder durch horizontales Wischen die Seite. **Später einrichten** öffnet die Übersicht und merkt sich deinen Fortschritt. Dein Kürzel bringt dich zur offenen Einrichtung zurück. Über **Allgemein → Einrichtung öffnen** kannst du von vorne beginnen. Ein bereits eingerichtetes Profil bleibt beim Verlassen einsatzbereit.
 
-1. **Diktieren per Tastendruck** zeigt die belegten Tasten. Drücke die Kombination oder klicke auf die abgebildeten Tasten. Die App erkennt das Kürzel und die Bedienart. Das Mikrofon bleibt aus. Unter **Tastenkürzel und Bedienung** kannst du die Belegung ändern.
-2. **Berechtigungen** führt zur Mikrofonfreigabe für die Aufnahme und zu den Bedienungshilfen für die Texteingabe. Klappe **Mikrofon und Sprachen** auf, um das Gerät und die gesprochenen Sprachen zu wählen. **Systemstandard** folgt der aktuellen Eingabequelle. Nach dem Anschließen eines Mikrofons kannst du die Liste aktualisieren.
-3. **Spracherkennung wählen** trennt **API** und **Lokal · Open Source**. Bei [Cloud-Anbietern](ANBIETER.md) prüfst du den Zugang mit einem eigenen Schlüssel. Wie gut die Erkennung funktioniert, siehst du beim ersten Diktat. [Lokale Modelle](LOKAL.md) lädst du einmal herunter und kannst sie danach ohne Internet verwenden.
-4. **Dein erstes Diktat** bietet den Satz „Hast du morgen Zeit für einen Kaffee?“ an. Halte **Zum Sprechen halten** gedrückt, lies den Satz vor oder sage etwas Eigenes und lass los. Das Ergebnis bleibt in der Einrichtung. Ein gewählter Cloud-Dienst erhält auch bei diesem Diktat den Ton.
-5. **In deiner Menüleiste** zeigt die aktuelle Speicherung von Text und Ton. Hier kannst du **Privatmodus** und **Beim Anmelden starten** einstellen. Klicke auf **Spokello öffnen**. Auch bei geschlossenem Fenster erreichst du die App über das Wellensymbol in der Menüleiste.
+1. Wähle die Sprache der App.
+2. Entscheide dich für **Auf diesem Mac** oder **Bei einem Anbieter**. Für die Diktatsprache ist bei neuen Profilen **Automatisch** voreingestellt.
+3. Klicke auf **Mikrofon erlauben** und bei Bedarf **Einfügen erlauben**. Bestätige die Zugriffe in macOS. Die [Mac-Anleitung](MAC-SYSTEM.md#wenn-das-einfügen-gesperrt-bleibt) erklärt die Freigabe einzelner Ziel-Apps.
+4. Wähle ein [lokales Modell](LOKAL.md), prüfe die Dateigröße und klicke auf **Laden & nutzen**. Bei einem [Cloud-Anbieter](ANBIETER.md) wählst du ein Modell, gibst deinen API-Schlüssel ein und klickst auf **Verbinden**.
+5. Probiere dein Kürzel aus oder drücke die abgebildeten Tasten. Der erkannte Text erscheint nur im Fenster und kommt nicht in den Verlauf. Ein gewählter Cloud-Dienst erhält bei der Probe den Ton. Unter **Tastenkürzel und Mikrofon** kannst du die Belegung und das Gerät anpassen.
+6. Prüfe **Privatmodus** und **Beim Anmelden starten**. **Spokello öffnen** führt in die Übersicht. Das Wellensymbol in der Menüleiste bleibt erreichbar, wenn du das Fenster schließt.
 
 ## Eigene Wörter und Zeitvergleich
 
@@ -40,9 +41,11 @@ Unter [Wörterbuch](WOERTERBUCH.md) hinterlegst du Schreibweisen und testest sie
 
 Unter **Audio & Sprache** wählst du das Mikrofon und für jede Aufgabe das Modell. **Pegel testen** zeigt bis zu zwölf Sekunden lang den lokalen Eingang. Die App legt dafür keine Aufnahme an und sendet keinen Ton. **Allgemein → Aufnahmeleiste → Vorschau** zeigt die Leiste drei Sekunden lang mit einem künstlichen Pegel.
 
-Unter **Allgemein → Berechtigungen** zeigt die Mac-App drei Zeilen für Mikrofon, Text einfügen und die optionale Eingabeüberwachung. Der Status aktualisiert sich automatisch. Für das Diktieren in andere Apps braucht Spokello Zugriff auf die Bedienungshilfen. Unter **Eingabeüberwachung** kann bei Bedarf eine einzelne Sondertaste freigegeben werden. Hinweise zur [Fehlersuche](MAC-SYSTEM.md#wenn-das-einfügen-gesperrt-bleibt).
+Unter **Allgemein → Berechtigungen** zeigt Spokello die für deine Kürzel benötigten Freigaben. **Diktat einrichten** fragt fehlende Rechte der Reihe nach an. Der Status aktualisiert sich automatisch. Hinweise zur [Fehlersuche](MAC-SYSTEM.md#wenn-das-einfügen-gesperrt-bleibt).
 
 ### Wann die Erkennung beginnt
+
+Auf dem Mac bleiben die Startprüfungen im Hintergrund. Erkennt Spokello in den ersten fünf Sekunden kaum ein Mikrofonsignal oder keine Stimme, erscheint einmal kurz ein Hinweis in Worten. Technische Kürzel stehen im [lokalen Protokoll](UEBERGABE.md#lokales-protokoll). Du kannst direkt weitersprechen. Beim Loslassen verschwindet der Hinweis. Ein erfolgreich eingefügtes Diktat braucht keine Bestätigung, auch wenn die App auf den erkannten Wortlaut zurückgreift. Die gewählte Prüfung unsicherer Korrekturen bleibt aktiv.
 
 - Ein [lokales Modell](LOKAL.md) verarbeitet die fertige Aufnahme auf deinem Mac.
 - **Nach dem Diktat** überträgt den Ton erst nach dem Loslassen an den gewählten Dienst. **Esc** bricht vor dem Versand ab.
@@ -66,7 +69,7 @@ Unter **Tastenkürzel** wählst du die Bedienart. Bei **Halten** sprichst du bis
 
 **Zielwahl.** Das Symbol in der Aufnahmeleiste zeigt die Ziel-App. **Allgemein → Diktate → Im ursprünglichen Textfeld einfügen** ist standardmäßig aktiv. So bleibt das anfangs gewählte Feld auch bei einem App-Wechsel das Ziel. Bei einem eindeutig bestätigten Feld setzt Spokello den Text ein. Wenn sich das Ziel ändert oder das Schreiben unsicher ist, findest du den Entwurf über die Menüleiste. Über **Allgemein → Einfügefenster anzeigen** öffnet sich bei Bedarf die Zielwahl, solange du im Zielprogramm bleibst. [Details zur Zielprüfung](MAC-SYSTEM.md#text-am-richtigen-ort-einfügen).
 
-**Automatisch kopieren** ersetzt auf Wunsch die Zwischenablage nach einem Diktat. Der Schalter ist zunächst aus. Ausgenommen sind Diktate aus der Einrichtung, erneute Transkriptionen, direkte Notizen, zur Prüfung zurückgehaltene Texte, erkannte sensible Inhalte und der Privatmodus. Andere Apps können die Zwischenablage lesen.
+**Auch nach erfolgreichem Einfügen kopieren** ist zunächst aus. Bei fehlgeschlagener oder unbestätigter Übergabe kopiert Spokello den Text automatisch. Achte auf den Hinweis und prüfe zuerst das Zielfeld. Der Text kann dort bereits stehen. Du findest das Diktat auch als Entwurf. Die [Ausnahmen für die Zwischenablage](DATEN.md) gelten weiterhin.
 
 ## Verlauf
 

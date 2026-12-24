@@ -1,5 +1,14 @@
 # Release notes
 
+## [Spokello 0.1.3 · 24 December 2026](https://github.com/richard-skn/spokello/releases/tag/v0.1.3)
+
+- **macOS, Windows, Linux** · Live dictation starts more reliably and allows more time for slow connections.
+- **macOS, Windows, Linux** · If pasting fails or cannot be confirmed, Spokello copies the dictation automatically. Check the text field first.
+- **macOS, Windows, Linux** · Error messages are shorter. Find technical details in the local log under General.
+- **macOS** · The new setup guides you through speech recognition, permissions and your first dictation. The sidebar has a new look.
+
+The recovery copy replaces the previous clipboard contents. A newer copy takes priority. Private mode and detected credentials are excluded. [Clipboard details](docs/en/DATEN.md) · [Update guide](docs/en/UPDATES.md)
+
 ## [Spokello 0.1.2 · 22 December 2026](https://github.com/richard-skn/spokello/releases/tag/v0.1.2)
 
 - **macOS, Windows** · Once the update is verified, choose “Restart now” at the bottom left to install it.
@@ -26,7 +35,7 @@ Spokello reports a failed OpenAI connection early. Local Whisper still works off
 
 ## [Spokello 0.1.0 · 20 December 2026](https://github.com/richard-skn/spokello/releases/tag/v0.1.0)
 
-This is the first stable release of Spokello, previously called Whisperless. [Install this version manually](docs/en/UPDATES.md) to switch from the Alpha. Keep your data folders. On Mac, use the installer inside the disk image to replace the previous app.
+This is the first stable release of Spokello. [Install this version manually](docs/en/UPDATES.md) to switch from the Alpha. Keep your data folders. On Mac, use the installer inside the disk image to replace the previous app.
 
 - **Dictation.** Copy the last finished dictation from Overview, recover an unconfirmed insertion and check its status in History. The processing indicator keeps moving after you release the shortcut, with a still version for reduced motion. The Windows recording bar follows the target display.
 - **[Dictionary](docs/en/WOERTERBUCH.md).** Save spellings for all dictations or just one project. Try a sentence, compare it with the original, import a list or review suggestions from an MCP client.

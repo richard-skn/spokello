@@ -29,12 +29,14 @@ These are the built-in file transcription identifiers in the [Rust catalog](../.
 
 ## Connection check at the start of dictation
 
-Spokello checks each new OpenAI dictation on the desktop, including dictated notes and test recordings. You can speak right away. The app buffers the first words in memory while it waits for a response. After retrieving the credential, it allows up to **2.5 seconds** for the check. A rejection or connection failure stops recording as soon as the error is known.
+Spokello checks each new OpenAI dictation on the desktop, including dictated notes and test recordings. You can speak right away. The app buffers the first words in memory while it waits for a response. After retrieving the credential, it allows up to **6 seconds** to connect and confirm a live session. The model check for file transcription has a **2.5 second** limit. A rejection or connection failure stops recording as soon as the error is known.
 
 - **Live** waits for confirmation of the selected session before sending the buffered audio and the rest of the dictation. It needs no separate model lookup.
 - **After dictation** looks up the [selected model](https://developers.openai.com/api/reference/resources/models/methods/retrieve) at startup. This requires model read access and sends no audio or dictation text. The check confirms connectivity at that moment. The later upload can still fail.
 
-Local Whisper, other speech providers, meetings and retries of existing recordings skip this startup check.
+On Mac, each new cloud dictation also checks the selected provider using its existing read-only check. The check runs silently. A short message at the bottom explains a failure. The [local log](UEBERGABE.md#local-log) contains technical details. An expired key stays flagged until a successful check. The app validates the format of language hints at startup. Speech detection needs audio and the provider can still reject a hint during transcription.
+
+Local Whisper checks model availability on the Mac without contacting a provider. Meetings and retries skip these startup requests. On Windows and Linux the online startup check applies to OpenAI only.
 
 ## Text processing
 

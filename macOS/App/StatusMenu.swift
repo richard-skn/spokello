@@ -51,8 +51,8 @@ extension MacDelegate {
                         ? tr("Lokales Modell wählen …") : tr("{0} einrichten …", model.prefs.providerName),
                     model.prefs.isLocal ? "internaldrive" : "key")
             }
-            if !model.hasMic || !model.granted {
-                add(menu, "permissions", tr("Zugriff einrichten …"), "lock.shield")
+            if !model.permissionsReady {
+                add(menu, "permissions", tr("Diktat einrichten"), "lock.shield", enabled: canChangeStatus)
             }
             let now = Date()
             let drafts = model.pending.filter { $0.expires > now }
@@ -112,7 +112,7 @@ extension MacDelegate {
             if !model.privateMode, let issue = model.lastIssue {
                 add(
                     menu, "issue", tr("Fehler melden …"), "stethoscope", value: issue.id,
-                    enabled: canChangeStatus && model.canPreviewIssue, detail: issue.code)
+                    enabled: canChangeStatus && model.canPreviewIssue)
             }
             add(menu, "settings", tr("Einstellungen …"), "gearshape")
         } else {
@@ -298,7 +298,10 @@ extension MacDelegate {
             else { return }
             model.draftAction(.insert)
         case "status.account": model.navigate(.account)
-        case "status.permissions": model.navigate(.general)
+        case "status.permissions":
+            guard !model.permissionsReady, canChangeStatus, !model.isolated else { return }
+            show()
+            model.setUpDictation()
         case "status.microphone.settings": model.navigate(.audio)
         case "status.settings": settings()
         case "status.shortcuts.settings": model.navigate(.shortcuts)

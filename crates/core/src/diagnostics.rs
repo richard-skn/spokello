@@ -8,109 +8,131 @@ const NEW_ISSUE: &str = "https://github.com/richard-skn/spokello/issues/new";
 type Entry = (&'static str, &'static str, &'static str);
 const CATALOG: &[Entry] = &[
     (
-        "WL-MIC-01",
+        "SP-MIC-01",
         "microphone.start",
         "Microphone could not start",
     ),
     (
-        "WL-MIC-02",
+        "SP-MIC-02",
         "microphone.capture",
         "Audio stream interrupted",
     ),
     (
-        "WL-MIC-03",
+        "SP-MIC-03",
         "microphone.permission",
         "Microphone permission unavailable",
     ),
-    ("WL-MIC-04", "microphone.duration", "Recording too short"),
+    ("SP-MIC-04", "microphone.duration", "Recording too short"),
     (
-        "WL-MIC-05",
+        "SP-MIC-05",
         "microphone.signal",
         "No usable microphone signal",
     ),
     (
-        "WL-LIVE-01",
+        "SP-LIVE-01",
         "realtime.connect",
         "Realtime connection failed",
     ),
     (
-        "WL-LIVE-02",
+        "SP-LIVE-02",
         "realtime.stream",
         "Connection lost during audio transfer",
     ),
     (
-        "WL-LIVE-03",
+        "SP-LIVE-03",
         "realtime.finish",
         "Connection lost during finalization",
     ),
     (
-        "WL-LIVE-04",
+        "SP-LIVE-04",
         "realtime.confirm",
         "Live completion not confirmed in time",
     ),
     (
-        "WL-LIVE-05",
+        "SP-LIVE-05",
         "realtime.protocol",
         "Invalid or ambiguous transcription event",
     ),
     (
-        "WL-LIVE-06",
+        "SP-LIVE-06",
         "realtime.provider",
         "Temporary realtime service error",
     ),
     (
-        "WL-LIVE-07",
+        "SP-LIVE-07",
         "realtime.session",
         "Realtime session unavailable",
     ),
     (
-        "WL-LIVE-08",
+        "SP-LIVE-08",
         "realtime.recover",
         "Recovery could not complete",
     ),
     (
-        "WL-KEY-01",
+        "SP-LIVE-09",
+        "realtime.start_timeout",
+        "Live connection timed out before audio",
+    ),
+    (
+        "SP-KEY-01",
         "provider.credentials",
         "API credentials or permission error",
     ),
     (
-        "WL-KEY-02",
+        "SP-KEY-02",
         "provider.keychain",
         "Keychain interaction pending",
     ),
-    ("WL-API-01", "provider.limit", "Request limit reached"),
-    ("WL-API-02", "provider.quota", "Provider quota exhausted"),
+    ("SP-KEY-03", "provider.expired", "API key expired"),
     (
-        "WL-API-03",
+        "SP-KEY-04",
+        "provider.permissions",
+        "Insufficient API key permissions",
+    ),
+    ("SP-KEY-05", "provider.busy", "Credential check in progress"),
+    ("SP-API-01", "provider.limit", "Request limit reached"),
+    ("SP-API-02", "provider.quota", "Provider quota exhausted"),
+    (
+        "SP-API-03",
         "provider.model",
         "Model unavailable or mismatch",
     ),
-    ("WL-API-04", "provider.request", "Request rejected"),
+    ("SP-API-04", "provider.request", "Request rejected"),
     (
-        "WL-API-05",
+        "SP-API-05",
         "provider.transport",
         "Connection failed or timed out",
     ),
-    ("WL-API-06", "provider.service", "Temporary provider outage"),
+    ("SP-API-06", "provider.service", "Temporary provider outage"),
     (
-        "WL-STT-01",
+        "SP-STT-01",
         "recognition.result",
         "Transcript has no speech",
     ),
-    ("WL-STT-02", "recognition.file", "File transcription failed"),
-    ("WL-STT-03", "recognition.local", "Local recognition failed"),
-    ("WL-TEXT-01", "text.processing", "Text processing failed"),
-    ("WL-PASTE-01", "handoff.target", "Target not verified"),
-    ("WL-PASTE-02", "handoff.confirm", "Insertion not confirmed"),
-    ("WL-STORE-01", "library.write", "Local storage error"),
-    ("WL-MEET-01", "meeting.capture", "Meeting capture failed"),
-    ("WL-CAL-01", "calendar.export", "Calendar export failed"),
+    ("SP-STT-02", "recognition.file", "File transcription failed"),
     (
-        "WL-SHORTCUT-01",
+        "SP-STT-04",
+        "recognition.language",
+        "Invalid or unsupported language hint",
+    ),
+    ("SP-STT-03", "recognition.local", "Local recognition failed"),
+    ("SP-TEXT-01", "text.processing", "Text processing failed"),
+    ("SP-PASTE-01", "handoff.target", "Target not verified"),
+    ("SP-PASTE-02", "handoff.confirm", "Insertion not confirmed"),
+    (
+        "SP-PASTE-03",
+        "handoff.permission",
+        "Insertion access missing for target app",
+    ),
+    ("SP-STORE-01", "library.write", "Local storage error"),
+    ("SP-MEET-01", "meeting.capture", "Meeting capture failed"),
+    ("SP-CAL-01", "calendar.export", "Calendar export failed"),
+    (
+        "SP-SHORTCUT-01",
         "shortcut.setup",
         "Unable to register shortcut",
     ),
-    ("WL-APP-01", "desktop", "Desktop operation failed"),
+    ("SP-APP-01", "desktop", "Desktop operation failed"),
 ];
 
 // Keep one local owner so late cleanup cannot erase another job's report.
@@ -127,28 +149,25 @@ impl Diagnostics {
     /// A historical failure has a code, never the response or error string.
     /// Give all desktops the same localizable explanation without changing the DB.
     pub fn history_message(code: &str) -> Option<&'static str> {
-        use whisperless_speech::{self as speech, Live};
+        use spokello_speech::{self as speech, Live};
         Some(match code {
-            "WL-MIC-02" => "Das Mikrofon hat unvollständige Audiodaten geliefert.",
-            "WL-LIVE-07" => "Die Live-Verbindung war nicht bereit.",
-            "WL-LIVE-08" => "Die vorübergehende Aufnahme ist nicht mehr verfügbar.",
-            "WL-KEY-02" => speech::KEY_WAIT,
-            "WL-KEY-01" => "Prüfe den API-Schlüssel und seine Zugriffsrechte.",
-            "WL-API-01" => "Der Anbieter begrenzt gerade die Anfragen. Bitte kurz warten.",
-            "WL-API-02" => "Das Kontingent beim Anbieter ist ausgeschöpft.",
-            "WL-API-03" => {
-                "Das ausgewählte Modell ist nicht verfügbar oder für dieses Projekt gesperrt."
-            }
-            "WL-API-04" => {
-                "Der Anbieter hat die Anfrage abgelehnt. Bitte Modell und Sprachhinweise prüfen."
-            }
-            "WL-API-05" => {
-                "Die Verbindung zum Anbieter ist fehlgeschlagen. Bitte das Netzwerk prüfen."
-            }
-            "WL-API-06" => "Der Dienst ist vorübergehend nicht verfügbar.",
-            "WL-STT-01" => speech::EMPTY,
-            "WL-STT-02" => "Die Spracherkennung der Aufnahme ist fehlgeschlagen.",
-            "WL-STT-03" => {
+            "SP-MIC-02" => "Das Mikrofon hat unvollständige Audiodaten geliefert.",
+            "SP-LIVE-07" => "Die Live-Verbindung war nicht bereit.",
+            "SP-LIVE-08" => "Die vorübergehende Aufnahme ist nicht mehr verfügbar.",
+            "SP-KEY-02" => speech::KEY_WAIT,
+            "SP-KEY-03" => speech::EXPIRED_KEY,
+            "SP-KEY-04" => speech::KEY_PERMISSIONS,
+            "SP-STT-04" => speech::LANGUAGE,
+            "SP-KEY-01" => "Prüfe den API-Schlüssel und seine Zugriffsrechte.",
+            "SP-API-01" => "Der Anbieter begrenzt gerade die Anfragen. Bitte kurz warten.",
+            "SP-API-02" => "Das Kontingent beim Anbieter ist ausgeschöpft.",
+            "SP-API-03" => "Modell nicht verfügbar. Prüfe den Zugriff.",
+            "SP-API-04" => "Anfrage abgelehnt. Prüfe Modell und Sprache.",
+            "SP-API-05" => speech::NETWORK,
+            "SP-API-06" => "Der Dienst ist vorübergehend nicht verfügbar.",
+            "SP-STT-01" => speech::EMPTY,
+            "SP-STT-02" => "Die Spracherkennung der Aufnahme ist fehlgeschlagen.",
+            "SP-STT-03" => {
                 "Die lokale Spracherkennung ist fehlgeschlagen. Prüfe das Whisper-Modell."
             }
             _ => return Live::failure_message(code),
@@ -180,6 +199,17 @@ impl Diagnostics {
             job: job.map(str::to_owned),
         });
         Ok(())
+    }
+    pub fn job_code(&self, job: &str) -> Option<&'static str> {
+        let last = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        last.as_ref()
+            .filter(|v| v.job.as_deref() == Some(job))
+            .map(|v| v.entry.0)
+    }
+
+    pub fn local_label(code: &str) -> String {
+        let &(code, stage, _) = Self::entry(code).unwrap_or(&("SP-APP-01", "desktop", ""));
+        format!("{code} {stage} v{}", crate::display_version())
     }
     pub fn report(&self) -> Value {
         let entry = self

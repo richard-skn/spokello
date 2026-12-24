@@ -195,14 +195,14 @@ extension AppModel {
         let needsAccess = !isolated && currentCandidate == nil && draft.message.isEmpty && !MacTextTarget.trusted
         let missing =
             draft.sample
-            ? tr("Erlaube „Text einfügen“ unter „Allgemein → Berechtigungen“ und starte den Test erneut.")
-            : tr("Kopiere den Text oder erlaube „Text einfügen“ unter „Allgemein → Berechtigungen“.")
+            ? tr("Wähle „Diktat einrichten“ unter „Allgemein“ und starte den Test erneut.")
+            : tr("Kopiere den Text oder wähle „Diktat einrichten“ unter „Allgemein“.")
         let menuHint =
             currentCandidate?.needsMenuConfirmation == true
             ? tr("Verwendet bei Bedarf kurz die Zwischenablage. Andere Apps können den Text mitlesen.") : nil
         overlay.prompt(
             draft, app: currentCandidate?.appName,
-            hint: needsAccess ? missing : hint ?? menuHint ?? missingFieldHint(draft))
+            hint: hint ?? (needsAccess ? missing : menuHint ?? missingFieldHint(draft)))
     }
 
     private func missingFieldHint(_ draft: Draft) -> String? {
@@ -283,12 +283,12 @@ extension AppModel {
                 }
             }
             if insertionCheck == nil { completion(nil) }
-        } catch { completion(error.localizedDescription) }
+        } catch { completion(error.spokelloMessage) }
     }
 
     func checkInsertion(_ read: @escaping () -> Bool, completion: @escaping (String?) -> Void) {
         let start = ContinuousClock.now
-        let limit = start + .milliseconds(650)
+        let limit = start + .milliseconds(950)
         let (responses, sender) = AsyncStream<Void>.makeStream()
         insertionCheck = Task { @MainActor [weak self] in
             guard !Task.isCancelled, self?.isLocked == false, self?.closing == false else { return }
@@ -296,7 +296,8 @@ extension AppModel {
             // Use a single reader. Never enqueue more reads behind a blocked one.
             let worker = Task.detached(priority: .userInitiated) {
                 defer { sender.finish() }
-                for delay in [0, 20, 50, 90, 140, 230, 360, 510] {
+                // Some editors publish the new value after half a second. Only read again.
+                for delay in [0, 20, 50, 90, 140, 230, 360, 510, 640, 810] {
                     let instant = start + .milliseconds(delay)
                     if delay != 0 {
                         if ContinuousClock.now >= instant { continue }
@@ -370,7 +371,7 @@ extension AppModel {
                 refresh()
                 report(tr("Notiz gesichert."))
             } catch {
-                overlay.prompt(draft, app: nil, hint: error.localizedDescription)
+                overlay.prompt(draft, app: nil, hint: error.spokelloMessage)
             }
         case .insert:
             guard !draft.sample || granted else {
@@ -396,7 +397,7 @@ extension AppModel {
                         pending[0].unconfirmed = true
                         recordDelivery(draft.recordID, "manualUncertain")
                     }
-                    offerDestination(pending[0], hint: error.localizedDescription)
+                    offerDestination(pending[0], hint: error.spokelloMessage)
                     scheduleCollapse(draft.id)
                 }
                 return

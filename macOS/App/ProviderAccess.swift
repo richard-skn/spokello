@@ -66,6 +66,7 @@ extension AppModel {
                 guard !self.closing, !self.isLocked else { return }
                 switch result {
                 case .success:
+                    if self.expiredProvider == provider { self.expiredProvider = nil }
                     self.updateConnections(self.storedProviders.union([provider]))
                     if candidate != nil { self.clearProbe() }
                     self.keyProblem = false
@@ -77,12 +78,12 @@ extension AppModel {
                     self.keyResult = "\(success) · \(ms) ms"
                 case .failure(let error):
                     self.keyProblem = true
-                    let code = self.recordFailure(error, fallback: "WL-KEY-01")
+                    let code = self.recordFailure(error, fallback: "SP-KEY-01")
+                    if candidate == nil && code == "SP-KEY-03" { self.expiredProvider = provider }
                     self.keyResult =
-                        error.localizedDescription
+                        error.spokelloMessage
                         + (candidate != nil && self.connected(provider)
                             ? tr(" Dein bisheriger Schlüssel bleibt erhalten.") : "")
-                        + (code.map { " · " + $0 } ?? "")
                 }
                 self.refreshKeyStatus(catalog: self.selected == .account)
             }
@@ -105,6 +106,6 @@ extension AppModel {
             keyResult = ""
             keyProblem = false
             report(tr("Der Schlüssel für {0} wurde von diesem Mac entfernt.", SpeechCatalog.name(provider)))
-        } catch { showError(error, issue: recordFailure(error, fallback: "WL-KEY-01") != nil) }
+        } catch { showError(error, issue: recordFailure(error, fallback: "SP-KEY-01") != nil) }
     }
 }

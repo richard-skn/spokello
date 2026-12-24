@@ -18,10 +18,10 @@ The GTK client can include system output in a manual meeting. That may include o
 
 On macOS, the app links the Rust library directly. [Swift](../../macOS/App/Bridge.swift) calls a small [C interface](../../macOS/Bridge.h) in the same process. The interface needs no local web server.
 
-- `wl_call` carries an operation and JSON parameters. Swift decodes the returned value or error and releases the Rust allocation with `wl_free`.
-- `wl_append` borrows the recording ID and a block of PCM bytes for the duration of the call. The audio bypasses JSON. Desktop dictation uses mono, signed 16-bit little-endian samples at 24 kHz.
-- `wl_samples` returns saved audio for playback. Swift builds a WAV in memory, then releases the samples with `wl_free_samples`.
-- `wl_validate_key` accepts a provider credential and a model separately from ordinary settings.
+- `sp_call` carries an operation and JSON parameters. Swift decodes the returned value or error and releases the Rust allocation with `sp_free`.
+- `sp_append` borrows the recording ID and a block of PCM bytes for the duration of the call. The audio bypasses JSON. Desktop dictation uses mono, signed 16-bit little-endian samples at 24 kHz.
+- `sp_samples` returns saved audio for playback. Swift builds a WAV in memory, then releases the samples with `sp_free_samples`.
+- `sp_validate_key` accepts a provider credential and a model separately from ordinary settings.
 
 The [GTK client](../../linux/src/capture.rs) and [Linux command line](ARCH-LINUX.md) call Rust directly. [Android](ANDROID.md) has its own implementation and release cycle.
 

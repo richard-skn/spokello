@@ -2,32 +2,41 @@ import SwiftUI
 
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
-    @Environment(\.accessibilityReduceMotion) private var reduced
 
     var body: some View {
+        WindowContent(session: SetupSession(model: model))
+    }
+}
+
+struct WindowContent: View {
+    @StateObject var session: SetupSession
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.reduceEffectsMotion) private var reduced
+
+    var body: some View {
+        let guided = model.setup && !session.original && model.startupError.isEmpty
+        let opening = session.openingOverview
+        let immediate = reduced || model.isLocked || session.original || (ControlMotion.keyboard && !opening)
+        let transition = opening ? Animation.timingCurve(0.32, 0.12, 0.2, 1, duration: 0.38) : ControlMotion.reveal
         ZStack(alignment: .bottom) {
-            if !model.startupError.isEmpty {
-                VStack(spacing: 16) {
-                    Wordmark()
-                    EmptyMessage(
-                        icon: "exclamationmark.triangle", title: tr("Der lokale Speicher ist nicht erreichbar"),
-                        hint: model.startupError)
-                    Button(tr("Spokello beenden")) { NSApp.terminate(nil) }.controlSize(.large)
-                }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.page)
-            } else if model.setup {
-                SetupView()
+            if guided {
+                SetupFrame(session: session, step: session.step)
+                    .transition(.opacity).zIndex(1)
+                GuidedSetup(session: session, step: session.step)
+                    .transition(SetupExit(session: session)).zIndex(1)
             } else {
-                HStack(spacing: 0) {
-                    Sidebar()
-                    Rectangle().fill(Color.edge).frame(width: 1).background(Color.page).accessibilityHidden(true)
-                    VStack(spacing: 0) {
-                        page.accessibilityElement(children: .contain).accessibilityLabel(
-                            AppLanguage.localized(model.selected.rawValue)
-                        )
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                        .incomingContent(model.selected)
-                    }.padding(.top, 36).background(WorkspaceMaterial(role: .content))
-                }
+                workspace
+                    .transition(
+                        .asymmetric(insertion: opening ? .move(edge: .bottom) : .identity, removal: .identity)
+                    )
+                    .zIndex(opening ? 2 : 0)
+                    #if SPOKELLO_DEV
+                        .overlay(alignment: .topTrailing) {
+                            Text("Spokello Dev · " + tr("Vorschau")).font(.caption.weight(.medium))
+                            .foregroundStyle(Color.supportingText)
+                            .padding(.trailing, 22).padding(.top, 10).allowsHitTesting(false)
+                        }
+                    #endif
             }
             if let notice = model.notice {
                 HStack(spacing: 11) {
@@ -40,8 +49,6 @@ struct RootView: View {
                         message.fixedSize(horizontal: false, vertical: true).frame(maxWidth: 440, alignment: .leading)
                     }
                     if let issue = model.lastIssue, notice.issueID == issue.id {
-                        Text(verbatim: issue.code).font(.system(size: 11.5, design: .monospaced))
-                            .foregroundStyle(Color.supportingText).fixedSize()
                         Button(tr("Fehler melden …")) {
                             guard model.lastIssue?.id == issue.id else { return }
                             model.previewIssue()
@@ -60,11 +67,13 @@ struct RootView: View {
                 .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous).stroke(Color.edge))
                 .shadow(color: .black.opacity(0.12), radius: 15, y: 4)
                 .frame(maxWidth: 760)
-                .padding(.bottom, model.setup ? 78 : 22)
-                .transition(.opacity)
+                .padding(.bottom, model.setup ? 112 : 22)
+                .transition(.opacity).zIndex(3)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.page)
+        .animation(immediate ? nil : transition, value: guided)
         .protectedWhileLocked(model.isLocked)
         .environment(\.locale, AppLanguage.locale)
         .tint(Color.whisper).ignoresSafeArea()
@@ -72,10 +81,40 @@ struct RootView: View {
         .sheet(item: $model.issuePreview) { issue in
             IssueReportView(issue: issue)
         }
+        .sheet(isPresented: $model.showingDiagnosticLog) {
+            DiagnosticLogView()
+        }
         .sheet(item: $model.reviewDraft) { draft in
             DraftReview(draft: draft)
                 .protectedWhileLocked(model.isLocked)
                 .interactiveDismissDisabled()
+        }
+    }
+
+    @ViewBuilder private var workspace: some View {
+        if !model.startupError.isEmpty {
+            VStack(spacing: 16) {
+                Wordmark()
+                EmptyMessage(
+                    icon: "exclamationmark.triangle", title: tr("Der lokale Speicher ist nicht erreichbar"),
+                    hint: model.startupError)
+                Button(tr("Spokello beenden")) { NSApp.terminate(nil) }.controlSize(.large)
+            }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.page)
+        } else if model.setup {
+            #if SPOKELLO_DEV
+                SetupView()
+            #endif
+        } else {
+            HStack(spacing: 0) {
+                Sidebar()
+                page.accessibilityElement(children: .contain).accessibilityLabel(
+                    AppLanguage.localized(model.selected.rawValue)
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .incomingContent(model.selected)
+                .padding(.top, 36)
+            }
+            .background(Color.page)
         }
     }
 
@@ -98,19 +137,26 @@ struct RootView: View {
 private struct Sidebar: View {
     @EnvironmentObject private var model: AppModel
     @UIState private var hover: SectionID?
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.reduceEffectsMotion) private var reduced
     @Namespace private var highlight
 
     var body: some View {
         GeometryReader { bounds in
             navigation(compact: bounds.size.height < 650)
-        }.frame(width: 206).background(WorkspaceMaterial(role: .sidebar))
+        }
+        .frame(width: 196).modifier(NavigationSurface()).padding(5)
+    }
+
+    private func brand(compact: Bool) -> some View {
+        // 28 pt for the native controls inside the glass, then 25 pt to the wordmark.
+        Wordmark(size: 16.5, continuous: true).padding(.top, 53)
     }
 
     private func navigation(compact: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Wordmark(size: 16.5, animated: true).padding(.horizontal, 10)
-                .padding(.top, compact ? 36 : 45).padding(.bottom, compact ? 16 : 25)
+        let downloading = !model.busy && model.local.downloading != nil
+        let completed = !model.busy && model.notice?.downloadedModel != nil
+        return VStack(alignment: .leading, spacing: 0) {
+            brand(compact: compact).padding(.horizontal, 10).padding(.bottom, compact ? 16 : 25)
             ScrollView {
                 VStack(alignment: .leading, spacing: compact ? 2 : 3) {
                     ForEach(SectionID.allCases) { item in
@@ -132,16 +178,14 @@ private struct Sidebar: View {
                     model.navigate(.meetings)
                 } else if !model.prefs.complete {
                     model.resumeSetup()
+                } else if !model.permissionsReady {
+                    model.navigate(.general)
                 } else if !model.shortcutsReady {
                     model.navigate(.shortcuts)
-                } else if !model.speechReady {
+                } else if !model.speechReady || model.expiredProvider == model.prefs.provider {
                     model.navigate(.account)
-                } else if !model.hasMic {
-                    model.navigate(.general)
                 } else if !model.microphoneAvailable {
                     model.navigate(.audio)
-                } else if !model.granted {
-                    model.navigate(.general)
                 } else if model.privateMode {
                     model.navigate(.privacy)
                 } else {
@@ -149,8 +193,7 @@ private struct Sidebar: View {
                 }
             } label: {
                 HStack(spacing: 10) {
-                    Circle().fill(model.busy ? Color.whisper : model.ready ? Color.green : Color.orange)
-                        .frame(width: 8, height: 8)
+                    statusMark(downloading: downloading, completed: completed)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(model.status).font(.system(size: 12.5, weight: .medium))
                         Text(
@@ -160,10 +203,42 @@ private struct Sidebar: View {
                         )
                         .font(.system(size: 11)).foregroundStyle(Color.supportingText)
                     }
-                    Spacer()
-                }.contentShape(Rectangle()).padding(.horizontal, 12).padding(.vertical, 15)
-            }.buttonStyle(.plain).help(tr("Status und zugehörige Einstellungen")).padding(.bottom, 5)
+                    .lineLimit(1).minimumScaleFactor(0.85)
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle()).padding(.leading, 7).padding(.trailing, 12).padding(.vertical, 15)
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(downloading ? tr("Download · {0}", model.local.downloadStatus) : "")
+            .help(tr("Status und zugehörige Einstellungen")).padding(.bottom, 5)
         }.padding(.horizontal, 11)
+    }
+
+    private func statusMark(downloading: Bool, completed: Bool) -> some View {
+        ZStack {
+            if downloading {
+                Circle().stroke(Color.supportingText.opacity(0.32), lineWidth: 1.5)
+                Circle().trim(from: 0, to: model.local.progress)
+                    .stroke(style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .animation(reduced ? nil : .linear(duration: 0.32), value: model.local.progress)
+                Image(systemName: "arrow.down").font(.system(size: 10, weight: .semibold))
+            } else if completed {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 17, weight: .medium)).foregroundStyle(.green)
+                    .transition(.scale(scale: 0.55).combined(with: .opacity))
+            } else {
+                Circle().fill(model.busy ? Color.whisper : model.ready ? Color.green : Color.orange)
+                    .frame(width: 8, height: 8)
+            }
+        }
+        .foregroundStyle(Color.supportingText)
+        .frame(width: 16, height: 16)
+        .frame(width: 18, height: 18)
+        .animation(
+            reduced ? nil : completed ? .spring(duration: 0.34, bounce: 0.22) : ControlMotion.reveal, value: completed
+        )
+        .accessibilityHidden(true)
     }
 
     private func spokenLabel(_ item: SectionID) -> String {
@@ -235,9 +310,10 @@ private struct SidebarUpdate: View {
                 }
                 .buttonStyle(PrimaryButton())
                 .disabled(!model.canRestartForUpdate)
-                .help(model.canRestartForUpdate
-                    ? tr("Update installieren und Spokello neu starten")
-                    : tr("Bitte schließe die laufende Arbeit zuerst ab."))
+                .help(
+                    model.canRestartForUpdate
+                        ? tr("Update installieren und Spokello neu starten")
+                        : tr("Bitte schließe die laufende Arbeit zuerst ab."))
             }
             .padding(.horizontal, 5).padding(.top, 8)
         }
@@ -267,7 +343,8 @@ private struct DraftReview: View {
                     VStack(alignment: .leading, spacing: 10) {
                         WordingChanges(original: draft.raw, text: text, editing: true)
                         DisclosureGroup(tr("Vollständiges Original")) {
-                            Text(verbatim: draft.raw).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                            Text(verbatim: draft.raw).textSelection(.enabled).frame(
+                                maxWidth: .infinity, alignment: .leading)
                         }.disclosureGroupStyle(DetailButton())
                     }
                 }.frame(maxHeight: 132).padding(10).panelSurface(radius: 10)

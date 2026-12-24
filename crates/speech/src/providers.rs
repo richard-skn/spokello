@@ -54,7 +54,7 @@ impl Provider {
     }
 
     pub(super) fn auth(self, key: &str) -> Result<HeaderValue, String> {
-        use whisperless_credentials::{Credential, classify};
+        use spokello_credentials::{Credential, classify};
         let key = key.trim();
         if key.is_empty() || key.len() > 1024 || !key.bytes().all(|b| b.is_ascii_graphic()) {
             return Err("Bitte einen gültigen API-Schlüssel eingeben.".into());

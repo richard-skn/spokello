@@ -18,19 +18,22 @@ use tokio_tungstenite::{
 
 const ENDPOINT: &str = "wss://api.openai.com/v1/realtime?intent=transcription";
 const FRAME: usize = RATE / 10;
-const SETUP: &str = "Die Live-Verbindung zu OpenAI konnte nicht hergestellt werden.";
-const AUDIO: &str = "Die Live-Verbindung ist bei der Audioübertragung abgebrochen.";
-const FINAL: &str = "Die Live-Verbindung ist beim Abschließen des Diktats abgebrochen.";
-const DEADLINE: &str = "OpenAI hat das Live-Diktat nicht rechtzeitig bestätigt.";
+const LIVE_START: Duration = Duration::from_secs(6);
+const SETUP: &str = "Keine Verbindung zu OpenAI. Prüfe dein Netz.";
+const SLOW_START: &str = "Der Verbindungsaufbau hat zu lange gedauert.";
+const AUDIO: &str = "Die Verbindung ist beim Sprechen abgebrochen.";
+const FINAL: &str = "Die Verbindung ist am Ende abgebrochen.";
+const DEADLINE: &str = "Der fertige Text kam nicht rechtzeitig an.";
 const AMBIGUOUS: &str = "OpenAI hat die Aufnahme nicht eindeutig zugeordnet.";
-const SERVER: &str = "OpenAI konnte das Live-Diktat vorübergehend nicht verarbeiten.";
-const FAILURES: [(&str, &str); 6] = [
-    ("WL-LIVE-01", SETUP),
-    ("WL-LIVE-02", AUDIO),
-    ("WL-LIVE-03", FINAL),
-    ("WL-LIVE-04", DEADLINE),
-    ("WL-LIVE-05", AMBIGUOUS),
-    ("WL-LIVE-06", SERVER),
+const SERVER: &str = "OpenAI hat gerade eine Störung. Versuche es später.";
+const FAILURES: &[(&str, &str)] = &[
+    ("SP-LIVE-01", SETUP),
+    ("SP-LIVE-02", AUDIO),
+    ("SP-LIVE-03", FINAL),
+    ("SP-LIVE-04", DEADLINE),
+    ("SP-LIVE-05", AMBIGUOUS),
+    ("SP-LIVE-06", SERVER),
+    ("SP-LIVE-09", SLOW_START),
 ];
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
@@ -46,7 +49,16 @@ fn finish_budget(samples: usize) -> Duration {
 
 enum Input {
     Audio(Vec<u8>),
-    Finish,
+    Finish(Vec<u8>),
+}
+
+// Base64 contains no JSON escapes. Write directly into the outgoing frame.
+fn audio_message(bytes: &[u8]) -> Message {
+    let mut frame = String::with_capacity(64 + bytes.len().div_ceil(3) * 4);
+    frame.push_str(r#"{"type":"input_audio_buffer.append","audio":""#);
+    STANDARD.encode_string(bytes, &mut frame);
+    frame.push_str(r#""}"#);
+    Message::text(frame)
 }
 
 #[derive(Default)]
@@ -73,14 +85,16 @@ impl Live {
     /// Only fixed, locally authored errors can contribute a transport code.
     pub fn failure_code(reason: &str) -> Option<&'static str> {
         FAILURES
-            .into_iter()
+            .iter()
+            .copied()
             .find_map(|(code, message)| (message == reason).then_some(code))
     }
 
     /// Recover a user-facing explanation without storing raw provider errors.
     pub fn failure_message(code: &str) -> Option<&'static str> {
         FAILURES
-            .into_iter()
+            .iter()
+            .copied()
             .find_map(|(id, message)| (id == code).then_some(message))
     }
 
@@ -152,8 +166,10 @@ impl Live {
 
     /// Wait on the startup worker only. The microphone keeps buffering in the core.
     pub fn wait_ready(self) -> Result<Self, String> {
+        // The worker owns the deadline. A second timer here could fire just
+        // before the worker publishes the actual cause or a valid confirmation.
         self.ready
-            .recv_timeout(START_TIMEOUT)
+            .recv()
             .map_err(|_| self.failure().unwrap_or_else(|| SETUP.to_owned()))?;
         Ok(self)
     }
@@ -172,8 +188,20 @@ impl Live {
         }
         self.samples += pcm.len();
         self.signal |= pcm.iter().any(|&s| s != 0);
-        for sample in pcm {
-            self.pending.extend_from_slice(&sample.to_le_bytes());
+        let mut remaining = pcm;
+        while !remaining.is_empty() {
+            let offset = self.pending.len();
+            let count = remaining.len().min(FRAME - offset / 2);
+            self.pending.resize(offset + 2 * count, 0);
+            for (dest, sample) in self.pending[offset..]
+                .as_chunks_mut::<2>()
+                .0
+                .iter_mut()
+                .zip(remaining)
+            {
+                *dest = sample.to_le_bytes();
+            }
+            remaining = &remaining[count..];
             if self.pending.len() == FRAME * 2 {
                 let frame = std::mem::replace(&mut self.pending, Vec::with_capacity(FRAME * 2));
                 self.audio
@@ -216,12 +244,9 @@ impl Live {
             return Err(EMPTY.into());
         }
         self.sealed = Some(std::time::Instant::now());
-        if !self.pending.is_empty() {
-            let _ = self
-                .audio
-                .send(Input::Audio(std::mem::take(&mut self.pending)));
-        }
-        let _ = self.audio.send(Input::Finish);
+        let _ = self
+            .audio
+            .send(Input::Finish(std::mem::take(&mut self.pending)));
         Ok(())
     }
 
@@ -263,12 +288,14 @@ pub(super) fn session(config: &Config) -> Result<Value, String> {
     }}))
 }
 
-fn live_error(error: &Value) -> String {
+fn live_error(error: &Value, job: &Cancellation) -> String {
+    job.provider_error(error);
     let code = error["code"].as_str();
     match code {
         Some("audio_unintelligible") => EMPTY.into(),
         Some("server_error" | "internal_server_error" | "service_unavailable") => SERVER.into(),
         None if error["type"] == "server_error" => SERVER.into(),
+        _ if language_error(error) => LANGUAGE.into(),
         _ => api_error(Provider::OpenAI, 400, code),
     }
 }
@@ -276,13 +303,14 @@ fn live_error(error: &Value) -> String {
 async fn next(
     socket: &mut (impl Stream<Item = Result<Message, Error>> + Unpin),
     disconnected: &str,
+    job: &Cancellation,
 ) -> Result<Value, String> {
     loop {
         match socket.next().await {
             Some(Ok(Message::Text(message))) => {
                 let event: Value = serde_json::from_str(&message).map_err(|_| AMBIGUOUS)?;
                 return match event["type"].as_str().ok_or(AMBIGUOUS)? {
-                    "error" => Err(live_error(&event["error"])),
+                    "error" => Err(live_error(&event["error"], job)),
                     _ => Ok(event),
                 };
             }
@@ -294,22 +322,19 @@ async fn next(
 
 async fn send(
     socket: &mut (impl Sink<Message, Error = Error> + Unpin),
-    data: Value,
+    data: Message,
     disconnected: &str,
 ) -> Result<(), String> {
-    timeout(
-        CONNECT_TIMEOUT,
-        socket.send(Message::text(data.to_string())),
-    )
-    .await
-    .map_err(|_| {
-        if disconnected == FINAL {
-            DEADLINE
-        } else {
-            disconnected
-        }
-    })?
-    .map_err(|_| disconnected.into())
+    timeout(CONNECT_TIMEOUT, socket.send(data))
+        .await
+        .map_err(|_| {
+            if disconnected == FINAL {
+                DEADLINE
+            } else {
+                disconnected
+            }
+        })?
+        .map_err(|_| disconnected.into())
 }
 
 fn transient_upgrade(error: &Error) -> bool {
@@ -334,15 +359,26 @@ fn transient_upgrade(error: &Error) -> bool {
     }
 }
 
-async fn connect(request: Request, settings: Value) -> Result<Socket, String> {
+async fn connect(request: Request, settings: Value, job: &Cancellation) -> Result<Socket, String> {
     let limits = WebSocketConfig::default()
         .max_message_size(Some(MAX_RESPONSE))
         .max_frame_size(Some(MAX_RESPONSE));
-    let open = |req| {
-        timeout(
-            START_TIMEOUT / 2,
+    let open = |req| async move {
+        job.step("ws.open", None);
+        let result = timeout(
+            LIVE_START / 2,
             connect_async_with_config(req, Some(limits), true),
         )
+        .await;
+        match &result {
+            Err(_) => job.step("ws.timeout", None),
+            Ok(Err(Error::Http(response))) => job.step("http", Some(response.status().as_u16())),
+            Ok(Err(Error::Tls(_))) => job.step("ws.tls_error", None),
+            Ok(Err(Error::Io(_))) => job.step("ws.io_error", None),
+            Ok(Err(_)) => job.step("ws.protocol_error", None),
+            Ok(Ok(_)) => job.step("ws.opened", None),
+        }
+        result
     };
     let uri = request.uri().clone();
     let auth = request.headers().get("Authorization").ok_or(SETUP)?.clone();
@@ -350,16 +386,31 @@ async fn connect(request: Request, settings: Value) -> Result<Socket, String> {
     // Retry only the HTTP upgrade, with a fresh handshake key. No session
     // settings, audio or commit have been sent at this point.
     if result.is_err() || matches!(&result, Ok(Err(e)) if transient_upgrade(e)) {
+        job.step("ws.retry", None);
         tokio::time::sleep(Duration::from_millis(180)).await;
         let mut retry = uri.into_client_request().map_err(|_| SETUP)?;
         retry.headers_mut().insert("Authorization", auth);
         result = open(retry).await;
     }
-    let (mut socket, _) = result.map_err(|_| SETUP)?.map_err(|e| match e {
+    let (mut socket, _) = result.map_err(|_| SLOW_START)?.map_err(|e| match e {
         Error::Http(response) => match response.status().as_u16() {
             408 | 504 => SETUP.to_owned(),
             500..=599 => SERVER.to_owned(),
-            status => api_error(Provider::OpenAI, status, None),
+            status => {
+                let body = response
+                    .body()
+                    .as_deref()
+                    .filter(|bytes| bytes.len() <= MAX_RESPONSE)
+                    .and_then(|bytes| serde_json::from_slice::<Value>(bytes).ok());
+                if let Some(data) = &body {
+                    job.provider_error(&data["error"]);
+                }
+                api_error(
+                    Provider::OpenAI,
+                    status,
+                    body.as_ref().and_then(|v| v["error"]["code"].as_str()),
+                )
+            }
         },
         _ => SETUP.to_owned(),
     })?;
@@ -367,9 +418,10 @@ async fn connect(request: Request, settings: Value) -> Result<Socket, String> {
         .as_str()
         .ok_or(AMBIGUOUS)?
         .to_owned();
-    send(&mut socket, settings, SETUP).await?;
+    send(&mut socket, Message::text(settings.to_string()), SETUP).await?;
+    job.step("session.wait", None);
     loop {
-        let event = next(&mut socket, SETUP).await?;
+        let event = next(&mut socket, SETUP, job).await?;
         if event["type"] == "session.updated" {
             let session = &event["session"];
             let input = &session["audio"]["input"];
@@ -386,6 +438,7 @@ async fn connect(request: Request, settings: Value) -> Result<Socket, String> {
             {
                 return Err(AMBIGUOUS.into());
             }
+            job.step("session.ready", None);
             return Ok(socket);
         }
     }
@@ -399,9 +452,12 @@ async fn stream(
     job: &Cancellation,
     confirmed: &sync::Sender<()>,
 ) -> Result<String, String> {
-    let socket = timeout(START_TIMEOUT, connect(request, settings))
+    let socket = timeout(LIVE_START, connect(request, settings, job))
         .await
-        .map_err(|_| SETUP)??;
+        .map_err(|_| {
+            job.step("start.timeout", None);
+            SLOW_START
+        })??;
     let _ = confirmed.send(());
     // A provider can stop reading audio but still return a useful error.
     // Keep polling the reader while a write waits for buffer space. Pin one
@@ -413,15 +469,20 @@ async fn stream(
             job.check()?;
             match input {
                 Input::Audio(bytes) => {
-                    let frame = json!({
-                        "type":"input_audio_buffer.append", "audio": STANDARD.encode(bytes)
-                    });
-                    send(&mut writer, frame, AUDIO).await?;
+                    send(&mut writer, audio_message(&bytes), AUDIO).await?;
                 }
-                Input::Finish => {
+                Input::Finish(tail) => {
+                    // Flush the partial frame and the commit together, in wire order.
+                    if !tail.is_empty() {
+                        timeout(CONNECT_TIMEOUT, writer.feed(audio_message(&tail)))
+                            .await
+                            .map_err(|_| DEADLINE)?
+                            .map_err(|_| AUDIO)?;
+                    }
+                    job.step("commit", None);
                     return send(
                         &mut writer,
-                        json!({"type":"input_audio_buffer.commit"}),
+                        Message::text(r#"{"type":"input_audio_buffer.commit"}"#),
                         FINAL,
                     )
                     .await;
@@ -445,7 +506,7 @@ async fn stream(
                 finishing = true;
                 continue;
             }
-            event = next(&mut reader, disconnected) => event?,
+            event = next(&mut reader, disconnected, job) => event?,
         };
         let kind = event["type"].as_str().ok_or(AMBIGUOUS)?;
         if !matches!(
@@ -493,7 +554,7 @@ async fn stream(
                 return Err(AMBIGUOUS.into());
             }
             let result = if kind == "conversation.item.input_audio_transcription.failed" {
-                Err(live_error(&event["error"]))
+                Err(live_error(&event["error"], job))
             } else {
                 transcript(event["transcript"].as_str().ok_or(AMBIGUOUS)?).map_err(|e| {
                     if e == INVALID {
@@ -513,6 +574,7 @@ async fn stream(
             if *ack != id {
                 return Err(AMBIGUOUS.into());
             }
+            job.step("final", None);
             return result;
         }
     }

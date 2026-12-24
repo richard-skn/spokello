@@ -34,7 +34,7 @@ pub fn safe_excerpt(input: &str) -> String {
     if input.len() > 8192 || input.chars().any(|c| {
         (c.is_control() && !matches!(c, '\r' | '\n' | '\t'))
             || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-    }) || whisperless_credentials::sensitive_for_transfer(input) {
+    }) || spokello_credentials::sensitive_for_transfer(input) {
         return String::new();
     }
     let lower = input.to_lowercase();

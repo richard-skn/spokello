@@ -31,7 +31,7 @@ const REJECTED: &str = "Der Desktop hat die Tastenkürzel nicht vollständig bes
 
 type Properties = HashMap<String, Variant>;
 fn token() -> String {
-    format!("wl_{}", glib::uuid_string_random().replace('-', "_"))
+    format!("sp_{}", glib::uuid_string_random().replace('-', "_"))
 }
 
 fn close(bus: &gio::DBusConnection, path: &str, interface: &str) {

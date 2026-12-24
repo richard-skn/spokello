@@ -589,7 +589,7 @@ impl App {
                                         &transcript,
                                     ),
                                     Err(why) => {
-                                        app.refresh_issue(Some("WL-CAL-01"));
+                                        app.refresh_issue(Some("SP-CAL-01"));
                                         app.notice(&why);
                                     }
                                 }
@@ -695,7 +695,7 @@ impl App {
                             // The core's privacy refusal is an expected outcome.
                             if e != "Mögliche Zugangsdaten erkannt. Der Text bleibt auf diesem Gerät."
                             {
-                                app.refresh_issue(Some("WL-TEXT-01"));
+                                app.refresh_issue(Some("SP-TEXT-01"));
                             }
                             app.notice(&i18n::error(e));
                         }
@@ -768,7 +768,7 @@ impl App {
             let note = gio::Notification::new(title);
             note.set_body(Some(body));
             note.set_default_action("app.open-meeting");
-            application.send_notification(Some("whisperless-meeting"), &note);
+            application.send_notification(Some("spokello-meeting"), &note);
         }
     }
 
@@ -841,7 +841,7 @@ impl App {
     pub(crate) fn disarm(&self) {
         self.0.audio.meetings.clear_detection();
         if let Some(app) = self.window().application() {
-            app.withdraw_notification("whisperless-meeting")
+            app.withdraw_notification("spokello-meeting")
         }
     }
 
@@ -878,7 +878,7 @@ impl App {
                 if let Some(a) = app.window().application() {
                     modal.set_application(Some(&a))
                 }
-                modal.add_css_class("whisperless");
+                modal.add_css_class("spokello");
                 let form = column(14);
                 pad(&form, 18, 18);
                 let picker = select(tr!("Meeting-App"), &APPS.map(|a| a.name), 0, |_| {});
@@ -1146,7 +1146,7 @@ impl App {
                     if state.seen.take().is_some()
                         && let Some(application) = app.window().application()
                     {
-                        application.withdraw_notification("whisperless-meeting");
+                        application.withdraw_notification("spokello-meeting");
                     }
                     return;
                 };
@@ -1172,7 +1172,7 @@ impl App {
                     if state.seen.take().is_some()
                         && let Some(application) = app.window().application()
                     {
-                        application.withdraw_notification("whisperless-meeting");
+                        application.withdraw_notification("spokello-meeting");
                     }
                     return;
                 }

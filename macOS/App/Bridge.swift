@@ -55,7 +55,7 @@ struct LocalItem: Identifiable {
 enum Core {
     private static func decode(_ pointer: UnsafeMutablePointer<CChar>?) throws -> Any {
         guard let pointer else { throw AppError(tr("Der Rust-Kern antwortet nicht.")) }
-        defer { wl_free(pointer) }
+        defer { sp_free(pointer) }
         let data = Data(bytesNoCopy: pointer, count: strlen(pointer), deallocator: .none)
         guard let result = try JSONSerialization.jsonObject(with: data) as? Fields else {
             throw AppError(tr("Spokello hat ungültige Daten zurückgegeben."))
@@ -70,7 +70,7 @@ enum Core {
     static func call(_ operation: String, _ values: Fields = [:]) throws -> Any {
         guard JSONSerialization.isValidJSONObject(values) else { throw AppError(tr("Ungültige Eingabe.")) }
         let json = String(decoding: try JSONSerialization.data(withJSONObject: values), as: UTF8.self)
-        return try decode(wl_call(operation, json))
+        return try decode(sp_call(operation, json))
     }
 
     static func object(_ operation: String, _ values: Fields = [:]) throws -> Fields {
@@ -91,20 +91,20 @@ enum Core {
         guard !token.utf8.contains(0), !model.utf8.contains(0) else {
             throw AppError(tr("Ungültige Zeichen im Schlüssel."))
         }
-        _ = try decode(wl_validate_key(token, model))
+        _ = try decode(sp_validate_key(token, model))
     }
 
     static func append(_ bytes: Data, to id: String) -> Int32 {
         bytes.withUnsafeBytes { buffer in
             guard let start = buffer.bindMemory(to: UInt8.self).baseAddress else { return 0 }
-            return wl_append(id, start, bytes.count)
+            return sp_append(id, start, bytes.count)
         }
     }
 
     static func audio(_ id: String) throws -> Data {
         var count = 0
-        guard let samples = wl_samples(id, &count), count > 0 else { throw AppError(tr("Keine Aufnahme vorhanden.")) }
-        defer { wl_free_samples(samples, count) }
+        guard let samples = sp_samples(id, &count), count > 0 else { throw AppError(tr("Keine Aufnahme vorhanden.")) }
+        defer { sp_free_samples(samples, count) }
         // WAV in memory for AVAudioPlayer. No file in Downloads or temporary directories.
         let byteCount = UInt32(count * 2)
         var wav = Data()

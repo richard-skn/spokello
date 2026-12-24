@@ -78,7 +78,11 @@ struct MicrophoneControl: View {
                         if model.metering { model.stopMeter() } else { model.microphoneAccess(test: true) }
                     }
                     .disabled(!model.microphoneAvailable && !model.metering)
-                    .help(tr("Prüft den Ton auf deinem Mac, ohne ihn zu speichern oder zu senden."))
+                    #if SPOKELLO_DEV
+                        .help(tr("Der Pegel ist simuliert. Dein Mikrofon bleibt aus."))
+                    #else
+                        .help(tr("Prüft den Ton auf deinem Mac, ohne ihn zu speichern oder zu senden."))
+                    #endif
                 } else if model.micPermission == .restricted {
                     InfoBadge(name: tr("Mikrofonzugriff auf diesem Mac eingeschränkt"))
                     Spacer()
@@ -91,7 +95,12 @@ struct MicrophoneControl: View {
                         model.micPermission == .notDetermined ? tr("Mikrofon erlauben") : tr("Einstellungen öffnen")
                     ) {
                         model.microphoneAccess(test: false)
-                    }.accessibilityHint(tr("Öffnet die Mikrofonfreigabe in macOS."))
+                    }
+                    #if SPOKELLO_DEV
+                        .accessibilityHint(tr("In der Vorschau bleiben deine Mac-Einstellungen unverändert."))
+                    #else
+                        .accessibilityHint(tr("Öffnet die Mikrofonfreigabe in macOS."))
+                    #endif
                 }
             }
             .padding(.horizontal, 16).padding(.bottom, 13)
@@ -138,20 +147,25 @@ struct ProcessingChoice: View {
                         }
                     }.help(route.liveTempo.detail)
                 }
-                if !model.privateMode, model.settings.int("historyDays") != 0, model.settings.string("audioMode") == "off" {
+                if !model.privateMode, model.settings.int("historyDays") != 0,
+                    model.settings.string("audioMode") == "off"
+                {
                     FineLine()
                     PreferenceRow(
                         tr("Live-Diktat bei Fehler retten"),
                         tr("Bis zu 2 Minuten im Arbeitsspeicher. Erneutes Senden nur nach Bestätigung."),
                         icon: "arrow.clockwise"
                     ) {
-                        Toggle(tr("Live-Diktat bei Fehler retten"), isOn: Binding(
-                            get: { model.prefs.keepLiveForRetry },
-                            set: { active in
-                                model.prefs.keepLiveForRetry = active
-                                if !active { model.discardLiveRecovery() }
-                            }
-                        )).labelsHidden().toggleStyle(WhisperSwitch())
+                        Toggle(
+                            tr("Live-Diktat bei Fehler retten"),
+                            isOn: Binding(
+                                get: { model.prefs.keepLiveForRetry },
+                                set: { active in
+                                    model.prefs.keepLiveForRetry = active
+                                    if !active { model.discardLiveRecovery() }
+                                }
+                            )
+                        ).labelsHidden().toggleStyle(SpokelloSwitch())
                     }
                 }
             }
@@ -162,6 +176,7 @@ struct ProcessingChoice: View {
 struct LanguageControl: View {
     @EnvironmentObject private var model: AppModel
     var use: SpeechUse = .dictation
+    var title: String?
     private var route: Preferences { model.prefs.forUse(use) }
     private var languages: [String] {
         get { route.languages }
@@ -209,11 +224,11 @@ struct LanguageControl: View {
     var body: some View {
         VStack(spacing: 0) {
             PreferenceRow(
-                tr("Sprachen"),
+                title ?? tr("Sprachen"),
                 languageHint,
                 icon: "globe"
             ) {
-                SettingMenu(tr("Sprachen"), display, width: 248) {
+                SettingMenu(title ?? tr("Sprachen"), display, width: 248) {
                     if use != .dictation {
                         Button(tr("Wie bei Diktaten")) { model.prefs[use].languages = nil }
                         Divider()
@@ -346,7 +361,7 @@ struct TaskProcessing: View {
                     icon: "text.badge.checkmark"
                 ) {
                     Toggle(tr("Automatisch analysieren"), isOn: $model.prefs.automaticMeetingAnalysis)
-                        .toggleStyle(WhisperSwitch()).labelsHidden().controlSize(.small)
+                        .toggleStyle(SpokelloSwitch()).labelsHidden().controlSize(.small)
                         .disabled(!model.canUseText(.meeting))
                 }
             }
@@ -483,6 +498,9 @@ struct ProbeControl: View {
     private var processing: Bool { model.active?.probe == true && model.phase == .processing }
     private var ready: Bool { model.speechReady && model.hasMic && model.microphoneAvailable }
     private var processingInfo: String {
+        #if SPOKELLO_DEV
+            if model.isolated { return tr("Probier’s aus. Das Mikrofon bleibt aus.") }
+        #endif
         if model.prefs.isLocal { return tr("Lokale Probe auf diesem Mac, ohne Übertragung und ohne Verlauf.") }
         let start = model.prefs.liveEnabled ? tr("ab dem Start") : tr("nach dem Loslassen")
         var detail = tr("Erkennung {0} über {1}. ", start, model.prefs.providerName)
@@ -494,16 +512,26 @@ struct ProbeControl: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
-            HStack(spacing: 15) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(model.prefs.advancedModes ? tr("Zum Vorlesen · Originalgetreu") : tr("Zum Vorlesen"))
-                        .font(.system(size: 13, weight: .semibold)).accessibilityAddTraits(.isHeader)
+            #if SPOKELLO_DEV
+                HStack(spacing: 15) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(model.prefs.advancedModes ? tr("Zum Vorlesen · Originalgetreu") : tr("Zum Vorlesen"))
+                            .font(.system(size: 13, weight: .semibold)).accessibilityAddTraits(.isHeader)
+                        Text(tr("„Hast du morgen Zeit für einen Kaffee?“"))
+                            .font(.system(size: 15, weight: .medium, design: .rounded))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                    action
+                }
+            #else
+                VStack(spacing: 12) {
+                    action
                     Text(tr("„Hast du morgen Zeit für einen Kaffee?“"))
-                        .font(.system(size: 15, weight: .medium, design: .rounded))
-                        .fixedSize(horizontal: false, vertical: true)
-                }.frame(maxWidth: .infinity, alignment: .leading)
-                action
-            }
+                        .font(.system(size: 16, weight: .medium, design: .rounded))
+                        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 50).panelSurface()
+                }
+            #endif
             if listening {
                 if model.setup { SegmentedWave(meter: model.levels, enabled: true) }
                 if !model.preview.isEmpty {
@@ -519,7 +547,7 @@ struct ProbeControl: View {
             }
             HelpLine(processingInfo, icon: "lock")
         }
-        .padding(16)
+        .padding(.horizontal, 12).padding(.bottom, 6)
     }
 
     @ViewBuilder private var action: some View {
@@ -540,27 +568,54 @@ struct ProbeControl: View {
                 },
                 interrupted: { end(cancelled: true) }
             ) {
-                HStack(spacing: 8) {
-                    if processing {
-                        ProgressView().controlSize(.small).tint(Color.actionLabel)
-                    } else {
-                        Image(systemName: listening ? "waveform" : "mic.fill")
+                #if SPOKELLO_DEV
+                    HStack(spacing: 8) {
+                        if processing {
+                            ProgressView().controlSize(.small).tint(Color.actionLabel)
+                        } else {
+                            Image(systemName: listening ? "waveform" : "mic.fill")
+                        }
+                        Text(
+                            processing
+                                ? tr("Wird verarbeitet …")
+                                : listening ? tr("Aufnahme läuft") : tr("Zum Sprechen halten"))
                     }
-                    Text(
-                        processing
-                            ? tr("Wird verarbeitet …") : listening ? tr("Aufnahme läuft") : tr("Zum Sprechen halten"))
-                }
-                .font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.actionLabel)
-                .frame(width: 188, height: 38)
-                .background(Color.whisperAction, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.actionLabel)
+                    .frame(width: 188, height: 38)
+                    .background(Color.whisperAction, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                #else
+                    VStack(spacing: 13) {
+                        let shortcut = model.active?.shortcut ?? model.prefs.exerciseKey
+                        HStack(spacing: 12) {
+                            ForEach(Array(shortcut.keys.enumerated()), id: \.offset) { _, key in
+                                PracticeKey(symbol: key, pressed: listening)
+                            }
+                        }
+                        .frame(height: 85)
+                        HStack(spacing: 6) {
+                            if processing { ProgressView().controlSize(.small) }
+                            Text(
+                                processing
+                                    ? tr("Wird verarbeitet …")
+                                    : listening ? tr("Aufnahme läuft") : tr("Zum Sprechen halten"))
+                        }
+                        .font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.whisper)
+                    }
+                #endif
             }
-            .disabled(!ready || model.keyBusy || (model.busy && !listening))
+            .disabled(!ready || model.keyBusy || model.editingKey != nil || (model.busy && !listening))
             .help(tr("Gedrückt halten, sprechen und loslassen. Mit Esc brichst du ab."))
         }
     }
 
     private func start() {
         guard !model.busy else { return }
+        #if SPOKELLO_DEV
+            if model.isolated {
+                model.probeResults = [["text": ExampleSentence.sample, "model": "Simulation"]]
+                return
+            }
+        #endif
         model.startTaking(
             key: model.prefs.advancedModes ? model.prefs.shortcuts[0] : model.prefs.standardKey, test: true)
         pressedJob = model.active?.job
@@ -592,10 +647,6 @@ struct ProbeControl: View {
                 Text(text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 if !result.string("warning").isEmpty {
                     HelpLine(AppLanguage.coreMessage(result.string("warning")), icon: "exclamationmark.triangle")
-                } else if !result.string("rewriteWarning").isEmpty {
-                    HelpLine(
-                        tr("Ausgangstext verwendet. ") + AppLanguage.coreMessage(result.string("rewriteWarning")),
-                        icon: "info.circle")
                 }
                 ProbeTiming(result: result)
                 let models = [

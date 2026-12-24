@@ -515,7 +515,7 @@ pub(crate) fn meeting_platform(browser: &Target) -> Option<&'static str> {
                     if raw.len() > 8192 {
                         return None;
                     }
-                    return whisperless_core::meeting_platform(&String::from_utf16(&raw).ok()?);
+                    return spokello_core::meeting_platform(&String::from_utf16(&raw).ok()?);
                 }
                 node = walker.GetParentElement(&node).ok()?;
             }

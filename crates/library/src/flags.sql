@@ -34,7 +34,9 @@ CREATE TABLE IF NOT EXISTS assistant_edits (
 -- Keep only a public category for new failures. No provider error payload or path.
 CREATE TABLE IF NOT EXISTS dictation_failures (
   id TEXT PRIMARY KEY REFERENCES history(id) ON DELETE CASCADE,
-  code TEXT NOT NULL CHECK(length(code) BETWEEN 8 AND 22 AND code GLOB 'WL-[A-Z]*-[0-9][0-9]')
+  -- An older client can still write its own category after a rollback.
+  code TEXT NOT NULL CHECK(length(code) BETWEEN 8 AND 22 AND
+    (code GLOB 'SP-[A-Z]*-[0-9][0-9]' OR code GLOB 'WL-[A-Z]*-[0-9][0-9]'))
 ) STRICT, WITHOUT ROWID;
 CREATE TRIGGER IF NOT EXISTS clear_dictation_failure AFTER UPDATE OF failed,body ON history
 WHEN NEW.failed = 0 OR NEW.body IS NULL BEGIN
@@ -61,3 +63,14 @@ CREATE TABLE IF NOT EXISTS desktop_release (
   singleton INTEGER PRIMARY KEY CHECK(singleton=1),
   build INTEGER NOT NULL CHECK(build>0)
 ) STRICT;
+
+-- No link to a person, recording, window or provider request. Never exported with history.
+CREATE TABLE IF NOT EXISTS diagnostic_log (
+  sequence INTEGER PRIMARY KEY,
+  at INTEGER NOT NULL,
+  success INTEGER NOT NULL CHECK(success IN (0,1)),
+  detail TEXT NOT NULL CHECK(length(detail) BETWEEN 1 AND 1536)
+) STRICT;
+CREATE TRIGGER IF NOT EXISTS cap_diagnostic_log AFTER INSERT ON diagnostic_log BEGIN
+  DELETE FROM diagnostic_log WHERE sequence <= NEW.sequence - 50;
+END;

@@ -35,12 +35,14 @@ In der [GTK-App](../linux/src/views/processing.rs) wählst du **Audio & Sprache 
 
 ## Verbindung zu Beginn eines Diktats
 
-Bei jedem neuen OpenAI-Diktat auf dem Desktop prüft Spokello die Verbindung, auch bei diktierten Notizen und Testaufnahmen. Du kannst sofort sprechen. Die App puffert den Anfang im Arbeitsspeicher, während sie auf die Antwort wartet. Nach dem Abruf des Schlüssels hat OpenAI dafür bis zu **2,5 Sekunden** Zeit. Bei einer Ablehnung oder einem Verbindungsfehler stoppt die Aufnahme, sobald der Fehler feststeht.
+Bei jedem neuen OpenAI-Diktat auf dem Desktop prüft Spokello die Verbindung, auch bei diktierten Notizen und Testaufnahmen. Du kannst sofort sprechen. Die App puffert den Anfang im Arbeitsspeicher, während sie auf die Antwort wartet. Nach dem Abruf des Schlüssels hat die Live-Verbindung einschließlich Sitzungsbestätigung bis zu **6 Sekunden** Zeit. Für die Modellprüfung bei der Dateierkennung gelten **2,5 Sekunden**. Bei einer Ablehnung oder einem Verbindungsfehler stoppt die Aufnahme, sobald der Fehler feststeht.
 
 - **Live** wartet auf die Bestätigung der gewählten Sitzung. Erst danach sendet die App den gepufferten Anfang und den laufenden Ton. Eine zusätzliche Modellabfrage entfällt.
 - **Nach dem Diktat** ruft Spokello beim Start die [gewählte Modell-ID](https://developers.openai.com/api/reference/resources/models/methods/retrieve) ab. Die Anfrage enthält weder Ton noch Diktattext und benötigt Leserechte für das Modell. Die Antwort belegt die Erreichbarkeit zu diesem Zeitpunkt. Der spätere Upload kann weiterhin scheitern.
 
-Lokales Whisper, andere Sprachanbieter, Meetings und die erneute Erkennung vorhandener Aufnahmen lösen diese Startprüfung nicht aus.
+Auf dem Mac läuft die Prüfung beim Drücken der Sprechtaste im Hintergrund. Auch bei anderen Cloud-Anbietern nutzt Spokello die jeweilige Leseanfrage für den gewählten Zugang. Bei Fehlern erscheint unten ein kurzer Hinweis. Die technischen Details stehen im [lokalen Protokoll](UEBERGABE.md#lokales-protokoll). Ein als abgelaufen gemeldeter Schlüssel bleibt bis zur erfolgreichen Prüfung in der laufenden App gekennzeichnet. Vorab prüft Spokello das Format der Sprachhinweise. Die tatsächliche Sprache lässt sich erst anhand des Tons erkennen. Ein Anbieter kann einen Sprachhinweis auch bei der Transkription noch ablehnen.
+
+Lokales Whisper prüft die Modellverfügbarkeit auf dem Mac ohne Anbieteranfrage. Meetings und Wiederholungen lösen keine Startanfrage aus. Unter Windows und Linux gilt die Online-Startprüfung nur für OpenAI.
 
 ## Wartezeit nach dem Diktat
 

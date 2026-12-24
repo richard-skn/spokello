@@ -2,7 +2,7 @@
 
 [Documentation](../README.md) · [Getting started](../GETTING-STARTED.md) · [Inside Spokello](../INSIDE.md) · [Project](../../README.md) · [Deutsch](../ARCH-PAKET.md)
 
-[Download the 0.1.2 Pacman package for x86_64](https://github.com/richard-skn/spokello/releases/download/v0.1.2/spokello-desktop-0.1.2-1-x86_64.pkg.tar.zst) · [Download and verify the package](GITHUB-INSTALLATION.md)
+[Download the 0.1.3 Pacman package for x86_64](https://github.com/richard-skn/spokello/releases/download/v0.1.3/spokello-desktop-0.1.3-1-x86_64.pkg.tar.zst) · [Download and verify the package](GITHUB-INSTALLATION.md)
 
 The public desktop package includes the GTK app, a background service for your graphical session and the command line. No GitHub account or compiler is required. For a source build or a standalone CLI package, see [Building and running on Arch](ARCH-LINUX.md).
 
@@ -15,17 +15,17 @@ Use the **GTK desktop package** if you want a window. The older CLI packages and
 Open a terminal in the download directory. Check the digest against a trusted value obtained independently. A `.sha256` file from the same download cannot establish its origin by itself.
 
 ```sh
-sha256sum ./spokello-desktop-0.1.2-1-x86_64.pkg.tar.zst
-pacman -Qlp ./spokello-desktop-0.1.2-1-x86_64.pkg.tar.zst
+sha256sum ./spokello-desktop-0.1.3-1-x86_64.pkg.tar.zst
+pacman -Qlp ./spokello-desktop-0.1.3-1-x86_64.pkg.tar.zst
 ```
 
 Look for both `usr/bin/whisperless-gtk` and `whisperless.service` in the file list. If either is missing, stop and check which edition you downloaded. The local package has no distribution signature. Keep your system's signature policies in place.
 
 ```sh
-sudo pacman -U ./spokello-desktop-0.1.2-1-x86_64.pkg.tar.zst
+sudo pacman -U ./spokello-desktop-0.1.3-1-x86_64.pkg.tar.zst
 ```
 
-[Pacman](https://man.archlinux.org/man/pacman.8.en) installs 0.1.2 as `whisperless`. Automatic startup is off by default. Open **Spokello** from the application menu or run `/usr/bin/whisperless` as your regular user. If you see a terminal command instead of a window, run `command -v whisperless`. An earlier copy in `~/.local/bin` can take precedence. The menu launches `/usr/bin/whisperless-gtk` directly.
+[Pacman](https://man.archlinux.org/man/pacman.8.en) installs 0.1.3 as `spokello`. Automatic startup is off by default. Open **Spokello** from the application menu or run `/usr/bin/spokello` as your regular user. If you see a terminal command instead of a window, run `command -v spokello`. An earlier copy in `~/.local/bin` can take precedence. The menu launches `/usr/bin/whisperless-gtk` directly.
 
 To install **from the full source tree**, run `./scripts/install.sh` as your regular user from the repository root. The script checks for missing packages and asks you to confirm installation through Pacman. If you installed Rustup through Pacman, it can [fetch the project's Rust toolchain](https://rust-lang.github.io/rustup/environment-variables.html). This source build needs a separate helper for local recognition. The published desktop package already includes it.
 
@@ -37,15 +37,15 @@ Finish setup in the window. Under **Audio & Language**, select and check your mi
 
 Turn on **General → Run in the background** to keep shortcuts available when you close the window. Save or discard an active meeting first. The menu opens the same instance again. Choose **Quit Spokello** or press Ctrl+Q to quit fully.
 
-`whisperless-gtk --background` starts the app without opening its main window. It leaves an already open window visible. This process belongs to the signed-in user's graphical session and needs the user D-Bus. Starting it does not start a recording. **Download updates automatically** applies in the background too.
+`spokello --background` starts the app without opening its main window. It leaves an already open window visible. This process belongs to the signed-in user's graphical session and needs the user D-Bus. Starting it does not start a recording. **Download updates automatically** applies in the background too.
 
 | Action | Command |
 | --- | --- |
-| Show or reopen the window | `whisperless-gtk` |
-| Open a note or the meetings view | `whisperless-gtk --note` or `whisperless-gtk --meetings` |
-| Cancel a desktop recording | `whisperless-gtk --cancel` |
-| Quit the desktop app | `whisperless-gtk --quit` |
-| Check the CLI version or commands | `whisperless-cli --version` or `spokello --help` |
+| Show or reopen the window | `spokello` |
+| Open a note or the meetings view | `spokello --note` or `spokello --meetings` |
+| Cancel a desktop recording | `spokello --cancel` |
+| Quit the desktop app | `spokello --quit` |
+| Check the CLI version or commands | `spokello --version` or `spokello --help` |
 
 ## Start at sign-in
 
@@ -75,11 +75,11 @@ For a [Lua configuration](https://wiki.hypr.land/configuring/core/autostart/), b
 
 ```lua
 hl.on("hyprland.start", function()
-    hl.exec_cmd("/usr/bin/whisperless-gtk --background")
+    hl.exec_cmd("/usr/bin/spokello --background")
 end)
 ```
 
-Only for an older Hyprlang `.conf` configuration, use `exec-once = /usr/bin/whisperless-gtk --background` instead. Check `hyprctl configerrors`. The command runs at your next sign-in. To undo it, remove only your own entry. The package leaves Hyprland configuration files untouched.
+Only for an older Hyprlang `.conf` configuration, use `exec-once = /usr/bin/spokello --background` instead. Check `hyprctl configerrors`. The command runs at your next sign-in. To undo it, remove only your own entry. The package leaves Hyprland configuration files untouched.
 
 ## Update or remove the desktop app
 
@@ -93,9 +93,9 @@ To uninstall, disable your chosen startup method, quit the app and run `sudo pac
 
 ## Use the CLI or a standalone archive
 
-The desktop package ships both programs. Its `whisperless` launcher accepts existing CLI commands such as `spokello mic test`. **`spokello cancel` cancels CLI dictation. `whisperless-gtk --cancel` cancels desktop recording.** Add separate CLI shortcuts only if you need them and they do not conflict with desktop bindings.
+The desktop package ships both programs. Its `spokello` launcher accepts CLI commands such as `spokello mic test`. **`spokello cancel` cancels CLI dictation. `spokello --cancel` cancels desktop recording.** Add separate CLI shortcuts only if you need them and they do not conflict with desktop bindings.
 
-The examples below use `whisperless`. If you installed only the separate `spokello-cli` Pacman package, use `whisperless-cli` in its place.
+Both the desktop package and the standalone `spokello-cli` package provide the `spokello` command.
 
 ### Install the CLI archive without a compiler
 
@@ -107,7 +107,7 @@ The examples below use `whisperless`. If you installed only the separate `spokel
 ./scripts/install.sh --prebuilt
 ```
 
-The installer checks the system files and copies the executable to `~/.local/bin/whisperless`. If the directory is outside your search path, use `"$HOME/.local/bin/whisperless"` in place of `whisperless`. To use the archive in place, check prerequisites with `./scripts/check-arch.sh --prebuilt`, then run `./bin/whisperless`. The archive installer leaves system packages and key bindings unchanged.
+The installer checks the system files and makes the CLI available as `~/.local/bin/spokello`. If the directory is outside your search path, use `"$HOME/.local/bin/spokello"` in place of `spokello`. To use the archive in place, check prerequisites with `./scripts/check-arch.sh --prebuilt`, then run `./bin/spokello`. The archive installer leaves system packages and key bindings unchanged.
 
 ### Check the runtime requirements
 
@@ -185,11 +185,11 @@ Wait for **Aufnahme läuft.** and say something like “Move the appointment to 
 | Preserve recognized wording | `spokello dictate raw --copy` |
 | Save a prompt as a note | `spokello dictate prompt --note` |
 | Stream while speaking | `spokello dictate --copy --live` |
-| Check activity and the local OpenAI entry | `whisperless status` |
-| Check activity and the local Deepgram entry | `whisperless status --model deepgram/nova-3` |
+| Check activity and the local OpenAI entry | `spokello status` |
+| Check activity and the local Deepgram entry | `spokello status --model deepgram/nova-3` |
 | Repeat the provider read request | `spokello key test` or `spokello key test deepgram/nova-3` |
 | Cancel from a second terminal | `spokello cancel` |
-| View notes or statistics | `whisperless notes` or `whisperless stats` |
+| View notes or statistics | `spokello notes` or `spokello stats` |
 
 Keep standard input, output and error attached to the active terminal when using `dictate`. Pressing Enter too early, submitting a nonempty line or waiting eight minutes without confirming cancels the recording. Switching graphical windows does not reliably stop it. Canceling live dictation cannot recall data already sent.
 
@@ -234,9 +234,9 @@ If there is no notification, stay with `dictate` for now. The following shortcut
 | F10 | Hold to dictate a prompt |
 | F11 | Cancel |
 
-**These examples copy the result and default to OpenAI.** For local shortcuts, set `options` to `" --copy --model local/tiny"` after downloading Tiny. In the older configuration, append `--model local/tiny` to every line containing `--copy`. If you installed the desktop package with Pacman, replace `$HOME/.local/bin/whisperless` or `~/.local/bin/whisperless` with `/usr/bin/whisperless`. For the CLI-only package use `/usr/bin/whisperless-cli`.
+**These examples copy the result and default to OpenAI.** For local shortcuts, set `options` to `" --copy --model local/tiny"` after downloading Tiny. In the older configuration, append `--model local/tiny` to every line containing `--copy`. If you installed either package with Pacman, replace `$HOME/.local/bin/spokello` or `~/.local/bin/spokello` with `/usr/bin/spokello`.
 
-**Releasing the key or pressing the toggle again starts processing.** If the stop signal never arrives, these shortcuts automatically process the recording after eight minutes. When in doubt, press F11 immediately or run `spokello cancel` and check `whisperless status`.
+**Releasing the key or pressing the toggle again starts processing.** If the stop signal never arrives, these shortcuts automatically process the recording after eight minutes. When in doubt, press F11 immediately or run `spokello cancel` and check `spokello status`.
 
 ### Lua configuration
 
@@ -245,7 +245,7 @@ If [`~/.config/hypr/hyprland.lua`](https://github.com/omacom/omarchy/blob/v4.6.1
 ```lua
 -- Spokello
 do
-    local app = '"$HOME/.local/bin/whisperless" '
+    local app = '"$HOME/.local/bin/spokello" '
     local options = " --copy"
     local function hold(key, mode)
         hl.bind(key, hl.dsp.exec_cmd(app .. "press " .. mode .. options))
@@ -267,14 +267,14 @@ Use this [Hyprlang block](https://wiki.hypr.land/0.54.0/configuring/binds/) only
 
 ```ini
 # Spokello
-bind  = , F7,  exec, ~/.local/bin/whisperless press standard --copy
-bindr = , F7,  exec, ~/.local/bin/whisperless release standard
-bind  = , F8,  exec, ~/.local/bin/whisperless press raw --copy
-bindr = , F8,  exec, ~/.local/bin/whisperless release raw
-bind  = , F9,  exec, ~/.local/bin/whisperless toggle standard --copy
-bind  = , F10, exec, ~/.local/bin/whisperless press prompt --copy
-bindr = , F10, exec, ~/.local/bin/whisperless release prompt
-bind  = , F11, exec, ~/.local/bin/whisperless cancel
+bind  = , F7,  exec, ~/.local/bin/spokello press standard --copy
+bindr = , F7,  exec, ~/.local/bin/spokello release standard
+bind  = , F8,  exec, ~/.local/bin/spokello press raw --copy
+bindr = , F8,  exec, ~/.local/bin/spokello release raw
+bind  = , F9,  exec, ~/.local/bin/spokello toggle standard --copy
+bind  = , F10, exec, ~/.local/bin/spokello press prompt --copy
+bindr = , F10, exec, ~/.local/bin/spokello release prompt
+bind  = , F11, exec, ~/.local/bin/spokello cancel
 # End Spokello
 ```
 
@@ -283,7 +283,7 @@ bind  = , F11, exec, ~/.local/bin/whisperless cancel
 ### Check and remove bindings
 
 1. Save the file. If needed, run [`hyprctl reload`](https://wiki.hypr.land/configuring/core/advanced-configuration/using-hyprctl/). Review `hyprctl configerrors` and `hyprctl binds`. Keep keys and private text out of your configuration.
-2. Check cancellation first. Press F9, wait for **Aufnahme läuft.** and press F11. Confirm with `whisperless status` that dictation has stopped. An unconfirmed cancellation can block new starts for two seconds.
+2. Check cancellation first. Press F9, wait for **Aufnahme läuft.** and press F11. Confirm with `spokello status` that dictation has stopped. An unconfirmed cancellation can block new starts for two seconds.
 3. Hold F8 and speak a harmless sentence after the notification. Release the key and look for the copy confirmation. Try F7, F10 and then two presses of F9. If you get no feedback, cancel from a terminal.
 4. To remove the shortcuts, stop any recording and delete only the section you added between the `Spokello` and `End Spokello` comments. Reload and check the bindings again.
 
@@ -295,4 +295,4 @@ Keep a separate Linux library. GTK and the CLI share it. The desktop app can ret
 
 For an **archive installation only**, stop any dictation before updating. Run `./scripts/install.sh --prebuilt --update` from the new trusted archive. If the local digest differs, the installer leaves the existing copy in place.
 
-To remove the saved OpenAI key, run `spokello key remove`. For other providers, supply a model ID, for example `spokello key remove --model deepgram/nova-3`. This removes the shared local entry for all of the provider's models. Revoke the key separately with the provider if necessary. Back up any notes you need, remove your own shortcuts and remove only your `whisperless` and `.whisperless.sha256` files from `~/.local/bin/`. The data directory remains in place.
+To remove the saved OpenAI key, run `spokello key remove`. For other providers, supply a model ID, for example `spokello key remove --model deepgram/nova-3`. This removes the shared local entry for all of the provider's models. Revoke the key separately with the provider if necessary. Back up any notes you need, remove your own shortcuts and remove only your `whisperless` and `.whisperless.sha256` files from `~/.local/bin/`. Remove the `spokello` symlink only if it points to that executable. The data directory remains in place.

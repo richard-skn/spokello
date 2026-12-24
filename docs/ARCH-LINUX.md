@@ -4,7 +4,7 @@
 
 ## Am einfachsten installieren
 
-Das [Desktop-Paket für Arch und Omarchy](ARCH-PAKET.md) enthält GTK-App, Kommandozeile und den lokalen Whisper-Helfer. Für 0.1.2 auf x86_64 genügt der [Download mit Prüfsumme](GITHUB-INSTALLATION.md#arch-linux-oder-omarchy). Du brauchst dafür weder Rust noch die GitHub CLI.
+Das [Desktop-Paket für Arch und Omarchy](ARCH-PAKET.md) enthält GTK-App, Kommandozeile und den lokalen Whisper-Helfer. Für 0.1.3 auf x86_64 genügt der [Download mit Prüfsumme](GITHUB-INSTALLATION.md#arch-linux-oder-omarchy). Du brauchst dafür weder Rust noch die GitHub CLI.
 
 Wenn du aus dem Quellcode installieren willst, kannst du im Projektordner `./scripts/install.sh` als normaler Benutzer starten. Das Skript fragt Pacman nach fehlenden Abhängigkeiten und bittet vor der Installation um Bestätigung. Der folgende Weg trennt den Paketbau von der Installation.
 
@@ -14,7 +14,7 @@ Baue im vertrauenswürdigen Checkout als normaler Benutzer. Du brauchst einen ak
 
 ```sh
 python3 scripts/package-desktop-arch.py
-sudo pacman -U ./target/arch-desktop/spokello-desktop-0.1.2-1-x86_64.pkg.tar.zst
+sudo pacman -U ./target/arch-desktop/spokello-desktop-0.1.3-1-x86_64.pkg.tar.zst
 ```
 
 Der [Paketierer](../scripts/package-desktop-arch.py) baut die GTK-App und die CLI im Release-Profil für `x86_64-unknown-linux-gnu` mit `--locked`. Er verwendet [linux/Cargo.lock](../linux/Cargo.lock) für GTK und [Cargo.lock](../Cargo.lock) für die CLI. [desktop-notices.py](../scripts/desktop-notices.py) sammelt die Hinweise beider Bäume aus dem lokalen Cargo-Cache. Es gelten die [Spokello-Lizenz](../LICENSE) und die [Bedingungen der eingebundenen Komponenten](ABHAENGIGKEITEN.md).
@@ -32,13 +32,13 @@ Zur Paketierung der fertigen Dateien brauchst du Python 3.9 oder neuer, `/usr/bi
 ```sh
 python3 scripts/desktop-notices.py --target x86_64-unknown-linux-gnu --out target/arch-input/ThirdPartyNotices.txt
 python3 scripts/package-desktop-arch.py \
-    --gtk target/arch-input/whisperless-gtk \
-    --cli target/arch-input/whisperless \
+    --gtk target/arch-input/spokello-gtk \
+    --cli target/arch-input/spokello \
     --notices target/arch-input/ThirdPartyNotices.txt \
     --out target/arch-desktop
 ```
 
-Für die CI gehören `target/arch-desktop/spokello-desktop-0.1.2-1-x86_64.pkg.tar.zst` und die gleichnamige `.sha256`-Datei zusammen. Der Paketierer führt die vorbereiteten ELF-Dateien nicht aus. Er prüft unter anderem Architektur, Programmversion, dynamischen Lader, OpenSSL und die GTK-Bibliotheken. Die höchste importierte glibc-Symbolversion beider Programme ergibt die Paketuntergrenze. Die übrigen Laufzeitabhängigkeiten stehen in [PKGINFO.in](../linux/packaging/arch/PKGINFO.in).
+Für die CI gehören `target/arch-desktop/spokello-desktop-0.1.3-1-x86_64.pkg.tar.zst` und die gleichnamige `.sha256`-Datei zusammen. Der Paketierer führt die vorbereiteten ELF-Dateien nicht aus. Er prüft unter anderem Architektur, Programmversion, dynamischen Lader, OpenSSL und die GTK-Bibliotheken. Die höchste importierte glibc-Symbolversion beider Programme ergibt die Paketuntergrenze. Die übrigen Laufzeitabhängigkeiten stehen in [PKGINFO.in](../linux/packaging/arch/PKGINFO.in).
 
 Für wiederholbare Paketläufe dieselben Eingaben und Werkzeugversionen verwenden. `SOURCE_DATE_EPOCH` setzt die Zeitstempel. Ohne diese Angabe gilt der Zeitstempel von Git-HEAD, ohne Git der Unix-Zeitpunkt 0. Der Paketierer schreibt eine [PKGINFO](https://alpm.archlinux.page/specifications/PKGINFO.5.html), eine `.MTREE` mit SHA-256 und prüft nach dem Komprimieren die enthaltenen Dateien. Bereits abweichend belegte Ziele bleiben erhalten. Für den nächsten Arbeitsstand einen neuen `--out`-Ordner wählen. Der Befehl signiert und veröffentlicht nichts.
 
@@ -48,7 +48,7 @@ Für wiederholbare Paketläufe dieselben Eingaben und Werkzeugversionen verwende
 
 | Pfad | Aufgabe |
 | --- | --- |
-| `/usr/bin/whisperless` | Ohne Argumente das GTK-Fenster öffnen. Explizite GTK-Optionen wie `--background` weiterreichen. Die bisherigen CLI-Befehle einschließlich `--help` und `--version` bleiben erhalten. |
+| `/usr/bin/spokello` | Ohne Argumente das GTK-Fenster öffnen. Explizite GTK-Optionen wie `--background` weiterreichen. Die bisherigen CLI-Befehle einschließlich `--help` und `--version` bleiben erhalten. |
 | `/usr/bin/whisperless-gtk` und `/usr/bin/whisperless-cli` | GTK und Kommandozeile gezielt aufrufen. |
 | `/usr/share/applications/app.whisperless.Desktop.desktop` | App-Menü mit Aktionen für Notizen und Meetings. |
 | `/usr/share/icons/hicolor/scalable/apps/app.whisperless.Desktop.svg` | Symbol für den Menüeintrag und die GTK-Anwendungs-ID. |
@@ -57,13 +57,13 @@ Für wiederholbare Paketläufe dieselben Eingaben und Werkzeugversionen verwende
 | `/usr/share/licenses/whisperless/LICENSE` | Nutzungsbedingungen von Spokello. |
 | `/usr/lib/whisperless/whisper-cli` | Lokale Spracherkennung bei Paketen mit integriertem Helfer. |
 
-Der [Benutzerdienst](../linux/packaging/common/whisperless.service) startet `whisperless-gtk --background`. `Type=dbus` bindet seinen [Status an den Busnamen](https://man.archlinux.org/man/systemd.service.5.en) `app.whisperless.Desktop`. Das [Sitzungs-Target](https://man.archlinux.org/man/systemd.special.7.en) bestimmt Startreihenfolge und Sitzungsende. Eine manuell gestartete Instanz behält ihren bisherigen Besitzer. Vor `--quit` prüft die Unit, ob die Hauptprozess-ID noch zum Inhaber des Namens gehört. Im Paket gibt es weder eine D-Bus-Aktivierungsdatei noch eine global aktive Autostart-Datei. Ein direkt gestarteter Client kann auch dann laufen, wenn die Unit inaktiv ist.
+Der [Benutzerdienst](../linux/packaging/common/spokello.service) startet `whisperless-gtk --background`. `Type=dbus` bindet seinen [Status an den Busnamen](https://man.archlinux.org/man/systemd.service.5.en) `app.whisperless.Desktop`. Das [Sitzungs-Target](https://man.archlinux.org/man/systemd.special.7.en) bestimmt Startreihenfolge und Sitzungsende. Eine manuell gestartete Instanz behält ihren bisherigen Besitzer. Vor `--quit` prüft die Unit, ob die Hauptprozess-ID noch zum Inhaber des Namens gehört. Im Paket gibt es weder eine D-Bus-Aktivierungsdatei noch eine global aktive Autostart-Datei. Ein direkt gestarteter Client kann auch dann laufen, wenn die Unit inaktiv ist.
 
 Für Aufnahmen braucht die Sitzung [`pw-dump` aus PipeWire](https://archlinux.org/packages/extra/x86_64/pipewire/files/) und [`pw-record` aus pipewire-audio](https://archlinux.org/packages/extra/x86_64/pipewire-audio/files/). Für direktes Einfügen prüft der [Desktop-Adapter](../linux/src/desktop/editable.rs) über [AT-SPI](https://archlinux.org/packages/extra/x86_64/at-spi2-core/) das bearbeitbare Zielfeld. Bei unklarer Zuordnung die manuelle Ausgabe verwenden. Die Desktop-App lädt [öffentliche Updates](UPDATES.md) ohne GitHub-Anmeldung. Für die Installation aus der App braucht die Sitzung [Polkit](https://archlinux.org/packages/extra/x86_64/polkit/files/) mit einem Authentifizierungsagenten.
 
 ## Separate Kommandozeile
 
-Die folgenden Bau- und Installationswege betreffen nur die CLI. Die Bedienbeispiele funktionieren auch mit `whisperless-cli` aus dem Desktop-Paket.
+Die folgenden Bau- und Installationswege betreffen nur die CLI. Die Bedienbeispiele funktionieren auch mit dem Befehl `spokello` aus dem Desktop-Paket.
 
 ## Vor dem Bauen
 
@@ -81,7 +81,7 @@ Das Installationsskript baut die Anwendung aus dem Checkout. Es ist kein API-Sch
 ./scripts/install.sh --cli
 ```
 
-Die Anwendung liegt unter `$HOME/.local/bin/whisperless`. Mit `"$HOME/.local/bin/whisperless" --version` und `"$HOME/.local/bin/whisperless" --help` lassen sich Version und Befehle ohne Mikrofon- oder Schlüsselzugriff prüfen. Falls das Verzeichnis nicht im Suchpfad liegt, in den folgenden Aufrufen `whisperless` durch `"$HOME/.local/bin/whisperless"` ersetzen.
+Die Anwendung startest du über `$HOME/.local/bin/spokello`. Mit `"$HOME/.local/bin/spokello" --version` und `"$HOME/.local/bin/spokello" --help` lassen sich Version und Befehle ohne Mikrofon- oder Schlüsselzugriff prüfen. Falls das Verzeichnis nicht im Suchpfad liegt, in den folgenden Aufrufen `spokello` durch `"$HOME/.local/bin/spokello"` ersetzen.
 
 ### Aktualisieren und entfernen
 
@@ -93,7 +93,7 @@ Die Datei `$HOME/.local/bin/.whisperless.sha256` enthält die Prüfsumme der ins
 
 Das Skript baut diesen Quellstand. Vor dem Bau und vor dem Austausch prüft es bei einer bestehenden Installation, dass Programm und Prüfsummendatei dem aktuellen Benutzer gehören und zusammenpassen. Bei fehlender oder abweichender Prüfsumme bleibt die Installation erhalten. In diesem Fall zuerst die Herkunft der vorhandenen Dateien klären. Die lokale Prüfsumme schützt vor versehentlichem Überschreiben. Sie belegt keine externe Herkunft.
 
-Zur Deinstallation zuerst ein laufendes Diktat beenden und dann die [eigenen Tastenbelegungen entfernen](ARCH-PAKET.md#prüfen-und-zurücknehmen). Bei Bedarf die [lokalen Schlüssel je Anbieter entfernen](#anbieter-und-schlüssel-einrichten). Anschließend die eigene Programmdatei und `.whisperless.sha256` aus `$HOME/.local/bin` entfernen. [Notizen und Statistik](#was-lokal-bleibt) liegen separat.
+Zur Deinstallation zuerst ein laufendes Diktat beenden und dann die [eigenen Tastenbelegungen entfernen](ARCH-PAKET.md#prüfen-und-zurücknehmen). Bei Bedarf die [lokalen Schlüssel je Anbieter entfernen](#anbieter-und-schlüssel-einrichten). Anschließend die eigene Programmdatei und `.whisperless.sha256` aus `$HOME/.local/bin` entfernen. Entferne den Link `spokello` nur, wenn er auf die zugehörige Programmdatei `whisperless` zeigt. [Notizen und Statistik](#was-lokal-bleibt) liegen separat.
 
 Falls `--copy` nicht funktioniert, kontrolliere die installierte Version mit `pacman -Q wl-clipboard`. Verwende bei Bedarf die vollständige [Systemaktualisierung](https://man.archlinux.org/man/pacman.8.en). Ersetze keine Bibliotheken durch symbolische Links auf andere Versionen.
 
@@ -115,7 +115,7 @@ Standardmäßig arbeitet das Skript offline. Ergänze `--fetch`, wenn die festge
 ./scripts/package-arch.py
 ```
 
-Das Skript baut offline für `x86_64-unknown-linux-gnu`. Auf einem anderen Betriebssystem brauchst du außerdem einen passenden Cross-Linker, die Rust-Zielbibliotheken sowie Header und Bibliotheken für OpenSSL 4. Unter `dist/` entstehen `Spokello-0.1.2-Arch-x86_64.tar.gz` und die zugehörige Prüfsumme. Das Archiv enthält das Programm, Informationen zum Build, [Lizenzhinweise](ABHAENGIGKEITEN.md) und die [Installationsanleitung für das CLI-Archiv](ARCH-PAKET.md#arch-archiv-ohne-compiler).
+Das Skript baut offline für `x86_64-unknown-linux-gnu`. Auf einem anderen Betriebssystem brauchst du außerdem einen passenden Cross-Linker, die Rust-Zielbibliotheken sowie Header und Bibliotheken für OpenSSL 4. Unter `dist/` entstehen `Spokello-0.1.3-Arch-x86_64.tar.gz` und die zugehörige Prüfsumme. Das Archiv enthält das Programm, Informationen zum Build, [Lizenzhinweise](ABHAENGIGKEITEN.md) und die [Installationsanleitung für das CLI-Archiv](ARCH-PAKET.md#arch-archiv-ohne-compiler).
 
 ## Einrichtung und Bedienung
 
@@ -133,7 +133,7 @@ Richte den [gewählten Anbieter](ANBIETER.md) über die verdeckte Eingabe von `s
 
 ### Diktieren
 
-Die [Terminalanleitung](ARCH-PAKET.md#ein-cloud-diktat-im-terminal) beschreibt Aufnahme, Kopieren und Abbruch. `spokello cancel` beendet ein CLI-Diktat. Für die GTK-App verwende `whisperless-gtk --cancel`.
+Die [Terminalanleitung](ARCH-PAKET.md#ein-cloud-diktat-im-terminal) beschreibt Aufnahme, Kopieren und Abbruch. `spokello cancel` beendet ein CLI-Diktat. Für die GTK-App verwende `spokello --cancel`.
 
 ### Sprachen, Modelle und Privatmodus
 
@@ -149,7 +149,7 @@ Für eine feste Quelle `--input NODE` bei jedem `press` und `toggle` angeben. Be
 
 Manchmal startet der Desktop den Prozess für `release` vor dem zugehörigen `press`. Der [Steuerkanal](../crates/arch-cli/src/control.rs) wartet dann rund 250 ms auf den Empfänger. Ist danach kein Diktat aktiv und der Kanal frei, meldet `release` einen Fehler und hinterlegt für diesen Modus einen kurzen Sperrvermerk. Das nächste passende `press` innerhalb von zwei Sekunden verbraucht ihn und startet keine Aufnahme. Andere Modi und `toggle` bleiben davon unberührt. Ist der Startprozess bereits mit der Schlüsselprüfung beschäftigt, beendet ein passendes Loslassen die Vorbereitung vor der Aufnahme.
 
-Auch `cancel` wartet zunächst auf den Empfänger. Ohne Bestätigung und bei freiem Steuerkanal blockiert es zwei Sekunden lang sämtliche neuen Diktate, einschließlich `toggle`. Der lokale Mikrofontest hat einen eigenen Startweg. Bei belegtem Kanal kann die Ausgabe bereits laufen. Ein fehlgeschlagener Stopp erscheint im Terminal und bei eingerichtetem Benachrichtigungsdienst auch auf dem Desktop. In diesem Fall mit `whisperless status` die Aktivität prüfen.
+Auch `cancel` wartet zunächst auf den Empfänger. Ohne Bestätigung und bei freiem Steuerkanal blockiert es zwei Sekunden lang sämtliche neuen Diktate, einschließlich `toggle`. Der lokale Mikrofontest hat einen eigenen Startweg. Bei belegtem Kanal kann die Ausgabe bereits laufen. Ein fehlgeschlagener Stopp erscheint im Terminal und bei eingerichtetem Benachrichtigungsdienst auch auf dem Desktop. In diesem Fall mit `spokello status` die Aktivität prüfen.
 
 ### Bildschirmsperre und Abbruch
 

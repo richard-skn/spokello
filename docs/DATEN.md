@@ -30,7 +30,7 @@ Die Dateien enthalten Modellgewichte. Das Löschen von Verlauf oder Aufnahmen en
 
 ## Datenbanken aus älteren Versionen
 
-**Spokello und Whisperless Alpha 9 verwenden Datenbankschema 4.** Beim direkten Wechsel von Alpha 4 oder älter wird die Datenbank beim ersten Öffnen aktualisiert. Alpha 4 kann sie anschließend nicht mehr öffnen. Wenn du dir eine Rückkehr offenhalten möchtest, beende die App vollständig und sichere den Datenordner vor dem Update an einem privaten Ort. Spätere Änderungen sind in dieser Sicherung nicht enthalten.
+**Spokello und die Alpha 9 verwenden Datenbankschema 4.** Beim direkten Wechsel von Alpha 4 oder älter wird die Datenbank beim ersten Öffnen aktualisiert. Alpha 4 kann sie anschließend nicht mehr öffnen. Wenn du dir eine Rückkehr offenhalten möchtest, beende die App vollständig und sichere den Datenordner vor dem Update an einem privaten Ort. Spätere Änderungen sind in dieser Sicherung nicht enthalten.
 
 Die [Migration](../crates/library/src/lib.rs) ergänzt die erkannte Wortfolge `alias`, ihren Vergleichsschlüssel `alias_key` und einen eindeutigen Index pro Bereich. Bestehende Begriffe erhalten eine leere Wortfolge. Aus bisherigen Lernbelegen entstehen keine Ersetzungen. Für Schema 1 und 2 laufen zuvor die älteren Anpassungen. Alle Schritte liegen in einer Transaktion. Scheitert eine Änderung, bleibt das alte Schema erhalten. Beim erfolgreichen Öffnen gelten weiterhin die eingestellten Löschfristen.
 
@@ -46,7 +46,11 @@ Beim Bearbeiten eines Diktats ändert sich sein aktueller Text. Die ursprünglic
 
 **Schnelle Notiz** sichert das Diktat als eigenständige Notiz. Ist der Textverlauf aktiv, erscheint es zusätzlich dort. Für diesen Eintrag gilt deine eingestellte Frist. Beim Löschen der Notiz bleibt der Verlaufseintrag bestehen und umgekehrt.
 
-**Automatisch kopieren** ist auf dem Desktop zunächst aus. Bei geeignetem Text ersetzt die Funktion den Inhalt der systemweiten Zwischenablage. Sie muss beim Start und bei der Ausgabe des Diktats aktiv sein. Das spätere Löschen aus dem Verlauf entfernt diese Kopie nicht. Diktate aus der Einrichtung, erneute Transkriptionen, Notizziele, Privatmodus, erkennbare Zugangsdaten und zurückgehaltene Ergebnisse sind vom automatischen Kopieren ausgenommen. Die Erkennung von Zugangsdaten bietet keinen vollständigen Schutz.
+**Zwischenablage bei Einfügeproblemen.** Kann Spokello das aktuelle Diktat in einer anderen App nicht einfügen oder die Übergabe nicht bestätigen, kopiert es den fertigen Text automatisch. Es ersetzt dafür den bisherigen Inhalt der Zwischenablage. Eine neue Kopie, die du während des Diktats oder der Prüfung anlegst, hat Vorrang. Der Entwurf bleibt auch dann verfügbar. Auf dem Mac bleibt die Ersatzkopie auf diesem Gerät, wenn du das reguläre Kopieren ausgeschaltet hast.
+
+**Allgemein → Auch nach erfolgreichem Einfügen kopieren** ist zunächst aus. Für diese zusätzliche Kopie muss der Schalter beim Start und bei der Ausgabe aktiv sein. Die Kopie bei Einfügeproblemen funktioniert unabhängig davon.
+
+In beiden Fällen gelten Ausnahmen für den Privatmodus, erkannte Zugangsdaten, Diktate aus der Einrichtung, erneute Transkriptionen, Notizziele und zur Prüfung zurückgehaltene Ergebnisse. Auf dem Mac unterbleibt die automatische Kopie auch bei ausgeschlossenen Apps und bei erkannter geschützter Eingabe. Scheitert die Erkennung ganz, wird kein früheres Diktat kopiert. Andere Apps können die Zwischenablage lesen. Das Löschen des Verlaufs entfernt eine vorhandene Kopie nicht. Die Erkennung von Zugangsdaten bietet keinen vollständigen Schutz.
 
 ## Einstellungen und Aufbewahrung
 
@@ -67,6 +71,12 @@ Eine Frist von `0` schaltet die jeweilige Ablage aus, `-1` hebt die Zeitgrenze a
 Bei abgelaufenem Text kann ein Eintrag mit Audio verbleiben. Er enthält dann die Aufnahme, ID, Zeit, Dauer, Modus, Modell, Abtastrate, Fehlerstatus und gegebenenfalls die Projektzuordnung. Im Modus `failures` entfernt ein erfolgreicher Wiederholungsversuch den Ton. Diktate aus der Einrichtung werden weder gespeichert noch gezählt. Die Aufnahme-ID bleibt bei einem erneuten Versuch dieselbe.
 
 Der Index `history_chronological` ordnet Einträge nach Zeit und bei Gleichstand nach Einfügereihenfolge. Die [Schnellkopie](UEBERGABE.md) überspringt fehlgeschlagene, archivierte und textlose Einträge. Für die erste ungefilterte Verlaufsseite genügt es, die chronologisch ersten Treffer und die Favoriten gemeinsam zu sortieren. `assistant_handoffs` verknüpft bestätigte KI-Ziele, gesprochene Wortzahl und Wartezeit mit dem Verlauf und der Statistik. `assistant_edits` enthält dazu optional die Summe der ausdrücklich einbezogenen Bearbeitungszeit je Diktat. Löschen des Texts, Löschen des Eintrags oder Zurücksetzen der Statistik entfernt die Zuordnung samt Bearbeitungszeit. `dictation_failures` speichert bei neuen Fehlern eine feste Kategorie. Der Eintrag entfällt bei Erfolg, beim Entfernen des Texts oder beim Löschen des zugehörigen Diktats. [Tabellen und Löschregeln](../crates/library/src/flags.sql)
+
+Das [lokale Protokoll](UEBERGABE.md#lokales-protokoll) liegt in der Tabelle `diagnostic_log` der vorhandenen Bibliothek. Es enthält bis zu 50 Einträge. Beim Öffnen und bei Bibliothekszugriffen verfallen Einträge nach sieben Tagen oder der kürzeren Frist des Textverlaufs. Bei ausgeschaltetem Verlauf bleibt das Protokoll leer. Im Privatmodus ist es gesperrt und erhält keine neuen Einträge. Erfolgreiche Verarbeitungen erscheinen nur bei aktivierter Statistik. Ausschalten oder Zurücksetzen der Statistik entfernt diese Erfolgseinträge. Das Löschen des Textverlaufs oder des gesamten Verlaufs leert auch das Protokoll.
+
+Gespeichert werden Zeitpunkt, Version, technische Kürzel, Verarbeitungsweg, Anbieter, Dauer und vorgegebene Schritte oder Fehlerkategorien. Diktattext, Audio, Ziel-App, Schlüssel, Adressen und freie Antworttexte der Dienste gehören nicht zum Protokoll. Die Einträge sind keinem Diktat zugeordnet. Das Protokoll lässt sich separat löschen und wird dem Fehlerbericht nicht beigefügt.
+
+Die in der Datenbank und in Diagnoseprotokollen verwendeten Fehlerkürzel beginnen mit **SP-**. Beim ersten Öffnen aktualisiert Spokello die Regel für die Fehlerkategorie und stellt bestehende Kürzel in derselben Transaktion um. Ältere Versionen können weiterhin Kategorien speichern. Neue Wörterbuch-, Termin- und Statistikexporte verwenden den Schlüssel `spokello`. Frühere Dateien bleiben lesbar und beim Einlesen unverändert.
 
 Bei ausgeschalteter Tonablage kann ein noch verfügbares Live-Diktat für [einen manuellen Rettungsversuch](UEBERGABE.md) höchstens zwei Minuten im Arbeitsspeicher bleiben. Die Option ist zunächst aktiv. Sie lässt sich unter **Audio & Sprache** abschalten. Es gibt keine Rettungskopie im Privatmodus oder ohne zulässigen Textverlauf. Die App räumt sie unter anderem beim Sperren, Beenden und beim nächsten Diktat ab.
 

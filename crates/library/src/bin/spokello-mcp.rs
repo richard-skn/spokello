@@ -17,7 +17,7 @@ const TOOL: &str = "spokello_read_handoff";
 const CALENDAR: &str = "spokello_calendar_draft";
 const LOOKUP: &str = "spokello_dictionary_lookup";
 const PROPOSE: &str = "spokello_dictionary_propose";
-use whisperless_library::wordlist::{self, Word};
+use spokello_library::wordlist::{self, Word};
 
 #[derive(Serialize, Deserialize, PartialEq, Eq)]
 enum App {
@@ -39,14 +39,11 @@ struct Totals {
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(
-    tag = "whisperless",
-    deny_unknown_fields,
-    rename_all_fields = "camelCase"
-)]
+#[serde(untagged, deny_unknown_fields, rename_all_fields = "camelCase")]
 enum Export {
-    #[serde(rename = "appointment/1")]
     Appointment {
+        #[serde(alias = "whisperless")]
+        spokello: String,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
@@ -58,8 +55,9 @@ enum Export {
         start_utc: String,
         end_utc: String,
     },
-    #[serde(rename = "usage/1")]
     Usage {
+        #[serde(alias = "whisperless")]
+        spokello: String,
         typing_wpm: u16,
         assistants: Vec<Totals>,
     },
@@ -130,18 +128,19 @@ fn read(path: &Path, dictionary_only: bool) -> Option<Snapshot> {
     let mut slot = None;
     let valid = match &export {
         Export::Appointment {
+            spokello,
             uid,
             title,
             summary,
             start_utc,
             end_utc,
-        } => {
+        } if spokello == "appointment/1" => {
             slot = Some(calendar(start_utc, end_utc, uid.as_deref())?);
             !title.trim().is_empty()
                 && title.len() <= 1024
                 && summary.len() <= 96 * 1024
                 && [title, summary].iter().all(|s| {
-                    !whisperless_credentials::sensitive_for_transfer(s)
+                    !spokello_credentials::sensitive_for_transfer(s)
                         && !s.chars().any(|c| {
                             (c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
                                 || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')
@@ -149,15 +148,17 @@ fn read(path: &Path, dictionary_only: bool) -> Option<Snapshot> {
                 })
         }
         Export::Usage {
+            spokello,
             typing_wpm,
             assistants,
-        } => {
+        } if spokello == "usage/1" => {
             (1..=500).contains(typing_wpm)
                 && (1..=3).contains(&assistants.len())
                 && assistants.iter().enumerate().all(|(i, a)| {
                     a.dictations > 0 && assistants[..i].iter().all(|b| b.app != a.app)
                 })
         }
+        _ => false,
     };
     valid.then(|| Snapshot {
         data: json!(export),
@@ -244,7 +245,7 @@ fn dictionary_call(words: &[Word], params: &Value) -> Option<Value> {
             if query.trim().is_empty()
                 || query.chars().count() > 96
                 || query.chars().any(char::is_control)
-                || whisperless_credentials::sensitive_for_transfer(query)
+                || spokello_credentials::sensitive_for_transfer(query)
             {
                 return None;
             }
@@ -354,7 +355,7 @@ fn calendar_draft(snapshot: &Snapshot, params: &Value) -> Result<Value, &'static
         _ => return Err(INVALID),
     };
     Ok(json!({
-        "whisperless":"calendar-draft/1","requiresConfirmation":true,
+        "spokello":"calendar-draft/1","requiresConfirmation":true,
         "provider":provider,"calendar":calendar,"video":video,
         "method":"POST","endpoint":endpoint,"body":body
     }))

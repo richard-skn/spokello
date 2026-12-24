@@ -1,0 +1,15 @@
+{
+  "In der Vorschau bleiben deine Mac-Einstellungen unverändert.": "This preview leaves your Mac settings unchanged.",
+  "Das Modell bleibt auf deinem Mac. Die Vorschau lädt keine Datei.": "The model stays on your Mac. This preview won’t download any files.",
+  "Die Vorschau sucht nur im lokalen Katalog und lädt keine Dateien.": "This preview only searches the local catalog and downloads no files.",
+  "Hugging Face · Vorschau": "Hugging Face · Preview",
+  "Die Vorschau verwendet einen Beispielschlüssel.": "This preview uses a sample key.",
+  "Probiere die Tasten im Fenster aus. Dein Mikrofon bleibt aus.": "Try the keys in this window. Your microphone stays off.",
+  "Jetzt loslassen": "Release now",
+  "Zum Beenden erneut klicken": "Click again to finish",
+  "Gedrückt halten und loslassen, um den Satz einzufügen.": "Press and hold, then release to insert the sentence.",
+  "Einmal klicken zum Starten, noch einmal für den Satz.": "Click once to start, then again to insert the sentence.",
+  "Gedrückt halten oder doppelklicken und zum Beenden erneut klicken.": "Press and hold, or double-click and then click again to finish.",
+  "Hier klicken oder mit der Leertaste testen. Das Mikrofon bleibt aus.": "Click here or press Space to try it. Your microphone stays off.",
+  "Der Pegel ist simuliert. Dein Mikrofon bleibt aus.": "The level is simulated. Your microphone stays off."
+}

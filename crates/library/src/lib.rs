@@ -16,6 +16,7 @@ use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Params, Row, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use spokello_credentials::sensitive;
 use std::fs::OpenOptions;
 use std::io::Read;
 #[cfg(unix)]
@@ -25,7 +26,6 @@ use std::os::windows::fs::OpenOptionsExt;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use unicode_normalization::UnicodeNormalization;
-use whisperless_credentials::sensitive;
 
 /// All SQL and validation errors cross the application boundary as fixed text.
 #[derive(Debug)]
@@ -365,7 +365,7 @@ impl Library {
         let search_flags = FunctionFlags::SQLITE_UTF8
             | FunctionFlags::SQLITE_DETERMINISTIC
             | FunctionFlags::SQLITE_DIRECTONLY;
-        db.create_scalar_function("wl_contains", 2, search_flags, |args| {
+        db.create_scalar_function("sp_contains", 2, search_flags, |args| {
             let needle = args.get_raw(1).as_str()?;
             Ok(args
                 .get_raw(0)
@@ -373,7 +373,7 @@ impl Library {
                 .is_some_and(|s| normalized(s).contains(needle)))
         })?;
         db.create_scalar_function(
-            "wl_history_match",
+            "sp_history_match",
             4,
             search_flags,
             dictation::history_match,
@@ -418,7 +418,28 @@ impl Library {
                  PRAGMA user_version=4;",
             )?;
         }
+        // The old schema checked the literal prefix. Rebuild just this category
+        // table and its cleanup trigger in the existing startup transaction.
+        let legacy_failures = tx
+            .prepare(
+                "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='dictation_failures'
+                 AND instr(sql,'WL-')>0 AND instr(sql,'SP-')=0",
+            )?
+            .exists([])?;
+        if legacy_failures {
+            tx.execute_batch(
+                "DROP TRIGGER IF EXISTS clear_dictation_failure;
+                 ALTER TABLE dictation_failures RENAME TO legacy_dictation_failures;",
+            )?;
+        }
         tx.execute_batch(include_str!("flags.sql"))?;
+        if legacy_failures {
+            tx.execute_batch(
+                "INSERT INTO dictation_failures(id, code)
+                 SELECT id, 'SP-' || substr(code,4) FROM legacy_dictation_failures;
+                 DROP TABLE legacy_dictation_failures;",
+            )?;
+        }
         tx.execute_batch(include_str!("dictionary.sql"))?;
         dictation::purge(&tx, &Settings::read(&tx)?, now())?;
         tx.commit()?;
@@ -456,6 +477,21 @@ impl Library {
         public(Settings::read(&self.db)).map(|settings| settings.private_mode)
     }
 
+    /// There is deliberately no bridge operation accepting arbitrary log text.
+    /// A failed diagnostic write must never turn a valid dictation into an error.
+    pub fn log_diagnostic(&self, detail: &str, success: bool) {
+        if let Ok(settings) = Settings::read(&self.db)
+            && !settings.private_mode
+            && settings.history_days != 0
+            && (!success || settings.stats)
+        {
+            let _ = self.db.execute(
+                "INSERT INTO diagnostic_log(at,success,detail) VALUES(?1,?2,?3)",
+                rusqlite::params![now(), success, detail],
+            );
+        }
+    }
+
     /// Claim this build once, even if two windows open together. Never go backwards on rollback.
     pub fn first_desktop_launch(&self, build: u32) -> Result<bool, String> {
         public(
@@ -487,6 +523,16 @@ impl Library {
             "calendarDraft" if !s.private_mode => calendar::event(db, &data, at),
             "calendarDraft" => Err(INVALID),
             "settings" => s.snapshot(db),
+            "diagnosticLog" if !s.private_mode => list(
+                db,
+                "SELECT at,detail FROM diagnostic_log ORDER BY sequence DESC LIMIT 50",
+                [],
+                |row| Ok(json!({"at":row.get::<_,i64>(0)?, "detail":row.get::<_,String>(1)?})),
+            ),
+            "clearDiagnosticLog" if !s.private_mode => {
+                db.execute("DELETE FROM diagnostic_log", [])?;
+                Ok(ok())
+            }
             "setSettings" => s.update(db, &data, at),
             "purge" => Ok(ok()),
             "projects" | "saveProject" | "deleteProject" | "notes" | "note" | "saveNote"

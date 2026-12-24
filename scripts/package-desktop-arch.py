@@ -36,14 +36,14 @@ def build(arch):
     env["CC_SHELL_ESCAPED_FLAGS"] = "1"
     env["CFLAGS"] = shlex.join([*shlex.split(env.get("CFLAGS", "")),
                                 f"-ffile-prefix-map={Path.home()}=~", f"-ffile-prefix-map={ROOT}=."])
-    for manifest, binary in (("linux/Cargo.toml", "whisperless-gtk"),
-                             ("crates/arch-cli/Cargo.toml", "whisperless"),
-                             ("crates/library/Cargo.toml", "whisperless-mcp")):
+    for manifest, binary in (("linux/Cargo.toml", "spokello-gtk"),
+                             ("crates/arch-cli/Cargo.toml", "spokello"),
+                             ("crates/library/Cargo.toml", "spokello-mcp")):
         subprocess.run(["/usr/bin/cargo" if arch else "cargo", "build", "--locked", "--release", "--target", TRIPLE,
                         "--target-dir", target, "--manifest-path", manifest, "--bin", binary],
                        cwd=ROOT, env=env, check=True)
     release = target / TRIPLE / "release"
-    return release / "whisperless-gtk", release / "whisperless", release / "whisperless-mcp"
+    return release / "spokello-gtk", release / "spokello", release / "spokello-mcp"
 
 
 def read_input(path):
@@ -149,9 +149,9 @@ def archive(files, epoch):
 
 
 def desktop_inputs(parser, arch):
-    parser.add_argument("--gtk", type=Path, help="Vorgebautes whisperless-gtk")
-    parser.add_argument("--cli", type=Path, help="Vorgebautes whisperless aus crates/arch-cli")
-    parser.add_argument("--mcp", type=Path, help="Vorgebautes whisperless-mcp für lokale Freigaben")
+    parser.add_argument("--gtk", type=Path, help="Vorgebautes spokello-gtk")
+    parser.add_argument("--cli", type=Path, help="Vorgebautes spokello aus crates/arch-cli")
+    parser.add_argument("--mcp", type=Path, help="Vorgebautes spokello-mcp für lokale Freigaben")
     parser.add_argument("--notices", type=Path, help="Geprüfte Rust-Hinweise für beide Programme")
     parser.add_argument("--local-whisper", type=Path, help="Geprüfter x86_64-Helfer für lokale Transkription")
     parser.add_argument("--out", type=Path, default=ROOT / ("target/arch-desktop" if arch else "target/linux-desktop"))
@@ -173,15 +173,15 @@ def desktop_inputs(parser, arch):
     ssl = 4 if arch else 3
     gtk, gtk_libc = executable(gtk_path, version, True, ssl)
     cli, cli_libc = executable(cli_path, version, False, ssl)
-    launcher = read_input(COMMON / "whisperless")
+    launcher = read_input(COMMON / "spokello")
     files = {
         "usr/bin/spokello": launcher,
         "usr/bin/whisperless": launcher,
         "usr/bin/whisperless-gtk": gtk,
         "usr/bin/whisperless-cli": cli,
-        "usr/lib/systemd/user/whisperless.service": read_input(COMMON / "whisperless.service"),
+        "usr/lib/systemd/user/whisperless.service": read_input(COMMON / "spokello.service"),
         f"usr/share/applications/{APP}.desktop": read_input(COMMON / f"{APP}.desktop"),
-        f"usr/share/icons/hicolor/scalable/apps/{APP}.svg": read_input(ROOT / "linux/icons/whisperless.svg"),
+        f"usr/share/icons/hicolor/scalable/apps/{APP}.svg": read_input(ROOT / "linux/icons/spokello.svg"),
         "usr/share/doc/whisperless/README.md": read_input(ROOT / ("docs/ARCH-PAKET.md" if arch else "docs/LINUX.md")),
         "usr/share/doc/whisperless/Build.txt": f"Spokello {version}\nGTK 4 + CLI\n{TRIPLE}\n".encode(),
         "usr/share/doc/whisperless/ThirdPartyNotices.txt": notices(args.notices),

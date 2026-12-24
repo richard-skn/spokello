@@ -25,9 +25,10 @@ fi
 
 version=$(awk -F'"' '/^version[[:space:]]*=/ {print $2; exit}' crates/core/Cargo.toml)
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9a-zA-Z.+-]+)?$ ]] || stop 'Die Paketversion ist ungültig.'
-if [[ -n ${WHISPERLESS_LOCAL_REVISION:-} ]]; then
-    [[ $WHISPERLESS_LOCAL_REVISION =~ ^[1-9][0-9]{0,2}$ ]] || stop 'Die lokale Revision muss zwischen 1 und 999 liegen.'
-    version="$version+local.$WHISPERLESS_LOCAL_REVISION"
+if [[ -n ${SPOKELLO_LOCAL_REVISION:-${WHISPERLESS_LOCAL_REVISION:-}} ]]; then
+    export SPOKELLO_LOCAL_REVISION=${SPOKELLO_LOCAL_REVISION:-$WHISPERLESS_LOCAL_REVISION}
+    [[ $SPOKELLO_LOCAL_REVISION =~ ^[1-9][0-9]{0,2}$ ]] || stop 'Die lokale Revision muss zwischen 1 und 999 liegen.'
+    version="$version+local.$SPOKELLO_LOCAL_REVISION"
 fi
 stamp=$(/usr/bin/python3 -I scripts/mac-build-id.py)
 
@@ -57,7 +58,7 @@ plutil -replace CFBundleShortVersionString -string "${version%%[-+]*}" "$bundle/
 plutil -insert WhisperlessVersion -string "$version" "$bundle/Info.plist"
 plutil -lint -s "$bundle/Info.plist"
 
-args=(build --locked -p whisperless-core -p whisperless-library --target-dir "$PWD/target")
+args=(build --locked -p spokello-core -p spokello-library --target-dir "$PWD/target")
 flags=(-Onone -g -D DEBUG)
 if [[ $mode == release ]]; then
     args+=(--release)
@@ -88,7 +89,7 @@ shopt -s nullglob
 sources=(macOS/App/*.swift macOS/System/*.swift macOS/UI/*.swift scripts/installer-copy.swift)
 xcrun swiftc -parse-as-library -swift-version 5 -module-name Spokello \
     -target arm64-apple-macosx14.0 -file-prefix-map "$PWD=." "${flags[@]}" \
-    -import-objc-header macOS/Bridge.h "${sources[@]}" "target/$mode/libwhisperless_core.a" \
+    -import-objc-header macOS/Bridge.h "${sources[@]}" "target/$mode/libspokello_core.a" \
     -framework Security -framework SystemConfiguration -framework CoreFoundation -liconv -lz \
     -o "$bundle/MacOS/Spokello"
 /usr/bin/swift scripts/icon.swift "$bundle/Resources/Icon.icns"
@@ -101,7 +102,7 @@ xcrun swiftc -parse-as-library -swift-version 5 -module-name Spokello \
 } > "$bundle/Resources/Build.txt"
 
 ./scripts/build-local-whisper.sh "$bundle"
-install -m 755 "target/$mode/whisperless-mcp" "$bundle/Helpers/spokello-mcp"
+install -m 755 "target/$mode/spokello-mcp" "$bundle/Helpers/spokello-mcp"
 codesign --force --sign - --timestamp=none "$bundle/Helpers/spokello-mcp"
 [[ $(/usr/bin/python3 -I scripts/mac-build-id.py) == "$stamp" ]] || stop 'Quellstand während des Builds geändert.'
 codesign --force --sign - --timestamp=none "$work/Spokello.app"

@@ -1,7 +1,7 @@
 use super::*;
 use rusqlite::params;
+use spokello_credentials::sensitive_for_transfer as sensitive;
 use std::collections::{HashMap, HashSet};
-use whisperless_credentials::sensitive_for_transfer as sensitive;
 
 const FIELDS: &str = "SELECT id,term,detail,project_id,origin,uses,blocked,created_at,updated_at,last_used_at,(SELECT forms FROM dictionary_entries WHERE id=vocabulary.id),EXISTS (SELECT 1 FROM dictionary_words w WHERE w.id=vocabulary.id) FROM vocabulary";
 
@@ -636,7 +636,7 @@ pub(super) fn call(db: &Connection, op: &str, v: &Value, s: &Settings, at: i64) 
                 db,
                 &format!(
                     "{FIELDS} WHERE (?1 IS NULL OR coalesce(project_id,'')=?1)
-                AND (?2 = '' OR instr(term_key,?2)>0 OR instr(alias_key,?2)>0 OR wl_contains(detail,?2)
+                AND (?2 = '' OR instr(term_key,?2)>0 OR instr(alias_key,?2)>0 OR sp_contains(detail,?2)
                     OR EXISTS(SELECT 1 FROM dictionary_variants WHERE entry_id=vocabulary.id AND instr(form_key,?2)>0))
                 ORDER BY blocked,updated_at DESC,term_key LIMIT ?3 OFFSET ?4"
                 ),

@@ -35,7 +35,7 @@ A portable JSON file can contain these fields.
 
 ```json
 {
-  "whisperless": "dictionary/1",
+  "spokello": "dictionary/1",
   "entries": [
     {"term": "Spokello", "alias": "Spokelo, Spo kello"},
     {"term": "macOS"}
@@ -52,13 +52,13 @@ Multiple forms use a single `alias` string in `dictionary/1` files, with the sam
 
 ## Connect an MCP client
 
-**Local MCP paths** · Use `/Applications/Spokello.app/Contents/Helpers/spokello-mcp` for a Mac system install, `/usr/bin/spokello-mcp` on Linux, or `%LOCALAPPDATA%\Programs\Whisperless\spokello-mcp.exe` on Windows. Expand environment variables and use the exact installed path in your client. If the Mac app is in your own Applications folder, change the path accordingly. A direct Cargo build produces `target/release/whisperless-mcp`. The server still accepts the previous `whisperless_` tool names and the original JSON field for compatibility.
+**Local MCP paths** · Use `/Applications/Spokello.app/Contents/Helpers/spokello-mcp` for a Mac system install, `/usr/bin/spokello-mcp` on Linux, or `%LOCALAPPDATA%\Programs\Whisperless\spokello-mcp.exe` on Windows. Expand environment variables and use the exact installed path in your client. If the Mac app is in your own Applications folder, change the path accordingly. A direct Cargo build produces `target/release/spokello-mcp`. The server still accepts the previous `whisperless_` tool names and the original JSON field for compatibility.
 
 Use **Dictionary → Set up MCP… → Suggestions only** to start without exposing a file. For lookup, first export the words you want to share, then select that file in setup. **Copy configuration** prepares a [Codex configuration](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) using the installed helper. Review the paths and apply it yourself in the client. Moving the application can change the helper path.
 
 An example request is “Prepare a dictionary suggestion for Spokello, sometimes recognized as Spokelo, and macOS. Return only the JSON for review.” Paste the output into **Import word list…** and confirm the preview.
 
-The [local stdio server](../../crates/library/src/bin/whisperless-mcp.rs) runs in exactly one mode at a time.
+The [local stdio server](../../crates/library/src/bin/spokello-mcp.rs) runs in exactly one mode at a time.
 
 | Arguments | Available actions |
 | --- | --- |

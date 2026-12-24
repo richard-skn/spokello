@@ -91,7 +91,7 @@ pub(super) fn start(app: &App) {
         .accepts_tab(false)
         .input_hints(gtk::InputHints::PRIVATE | gtk::InputHints::NO_SPELLCHECK)
         .build();
-    editor.add_css_class("wl-editor-body");
+    editor.add_css_class("sp-editor-body");
     editor.update_property(&[gtk::accessible::Property::Label(tr!("Deine Eingabe"))]);
     editor.connect_paste_clipboard(|view| view.stop_signal_emission_by_name("paste-clipboard"));
     // On Linux the middle button can paste the primary selection directly.

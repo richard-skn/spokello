@@ -110,7 +110,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         let catalog = active.withLock { $0 }
         guard !catalog.errors.isEmpty else { return message }
         // The core can wrap a provider error. Match that context first, then one error.
-        // The provider name, OS code or unknown detail is always literal.
+        // Provider names and other substitutions stay literal.
         let contexts = [
             "{0} Du kannst die Aufnahme im Verlauf erneut verarbeiten.",
             "{0} Die Aufnahme konnte nicht gesichert werden.",
@@ -139,6 +139,25 @@ enum AppLanguage: String, CaseIterable, Identifiable {
             }
         }
         return reason(message)
+    }
+}
+
+extension Error {
+    /// App errors supply an explanation. A system error can otherwise expose a domain, number or file path.
+    var spokelloMessage: String {
+        if self is CancellationError || (self as? CocoaError)?.code == .userCancelled
+            || (self as? URLError)?.code == .cancelled
+        {
+            return tr("Vorgang abgebrochen.")
+        }
+        if let message = (self as? LocalizedError)?.errorDescription, !message.isEmpty {
+            return message
+        }
+        if let error = self as? CocoaError, error.isFileError {
+            return tr("Dateizugriff fehlgeschlagen. Prüfe den Speicherort.")
+        }
+        if self is URLError { return tr("Keine Verbindung zum Anbieter. Prüfe dein Netz.") }
+        return tr("Das hat nicht geklappt. Versuche es erneut.")
     }
 }
 

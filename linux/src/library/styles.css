@@ -1,39 +1,39 @@
-.wl-notebook { padding: 0; background: @wl_panel; }
-.wl-notebook separator { background: @wl_line; min-width: 1px; min-height: 1px; }
-.wl-notelist { background: @wl_bg; padding: 13px 10px; }
-.whisperless .wl-notebook dropdown > button { padding: 1px 6px; border-radius: 8px; min-width: 0; background:transparent; border:1px solid transparent; }
-.whisperless .wl-notebook dropdown > button:hover { background:alpha(@wl_accent,.10); }
-.wl-notebook button.wl-note-row {
+.sp-notebook { padding: 0; background: @sp_panel; }
+.sp-notebook separator { background: @sp_line; min-width: 1px; min-height: 1px; }
+.sp-notelist { background: @sp_bg; padding: 13px 10px; }
+.spokello .sp-notebook dropdown > button { padding: 1px 6px; border-radius: 8px; min-width: 0; background:transparent; border:1px solid transparent; }
+.spokello .sp-notebook dropdown > button:hover { background:alpha(@sp_accent,.10); }
+.sp-notebook button.sp-note-row {
     padding: 10px; border-radius: 10px; border: 1px solid transparent;
     background: transparent; box-shadow: none;
 }
-.wl-notebook button.wl-note-row:hover { background: alpha(@wl_accent, 0.06); }
-.wl-notebook .wl-note-wrap.current button.wl-note-row { background: @wl_selected; }
-.wl-note-menu { opacity: 0; margin: 5px; }
-.wl-note-wrap:hover .wl-note-menu, .wl-note-wrap:focus-within .wl-note-menu { opacity: 1; }
-.whisperless .wl-note-menu > button { min-height: 22px; min-width: 22px; padding: 1px; }
-.wl-note-caption { font-size: 13.5px; font-weight: 600; }
-.current .wl-note-caption { color: @wl_accent; }
-.wl-notebook .wl-note-title, .wl-notebook .wl-note-title text {
+.sp-notebook button.sp-note-row:hover { background: alpha(@sp_accent, 0.06); }
+.sp-notebook .sp-note-wrap.current button.sp-note-row { background: @sp_selected; }
+.sp-note-menu { opacity: 0; margin: 5px; }
+.sp-note-wrap:hover .sp-note-menu, .sp-note-wrap:focus-within .sp-note-menu { opacity: 1; }
+.spokello .sp-note-menu > button { min-height: 22px; min-width: 22px; padding: 1px; }
+.sp-note-caption { font-size: 13.5px; font-weight: 600; }
+.current .sp-note-caption { color: @sp_accent; }
+.sp-notebook .sp-note-title, .sp-notebook .sp-note-title text {
     background: transparent; border: 0; padding: 0; box-shadow: none;
-    color: @wl_text; font-size: 22px; font-weight: 700;
+    color: @sp_text; font-size: 22px; font-weight: 700;
 }
-.wl-notebook label.wl-note-title { color: alpha(@wl_text, 0.55); }
-.wl-editor-body, .wl-editor-body text {
-    color: @wl_text; background: transparent; font-size: 15px; padding: 0;
+.sp-notebook label.sp-note-title { color: alpha(@sp_text, 0.55); }
+.sp-editor-body, .sp-editor-body text {
+    color: @sp_text; background: transparent; font-size: 15px; padding: 0;
 }
-.wl-note-empty { font-size: 15px; }
-.wl-library-dialog { background: @wl_bg; color: @wl_text; }
-.wl-library-dialog .wl-editor-body {
-    padding: 12px; border: 1px solid @wl_line; border-radius: 9px; background: @wl_panel;
+.sp-note-empty { font-size: 15px; }
+.sp-library-dialog { background: @sp_bg; color: @sp_text; }
+.sp-library-dialog .sp-editor-body {
+    padding: 12px; border: 1px solid @sp_line; border-radius: 9px; background: @sp_panel;
 }
-.whisperless .wl-history-card button.flat { min-height: 27px; min-width: 19px; padding: 0 6px; }
-.whisperless .wl-history-card button.flat:hover { background: @wl_selected; }
-.whisperless .wl-history-card .label-strong { font-size: 13px; }
-.wl-history-body { font-size: 14px; }
-.wl-history-original { padding: 12px; border-radius: 9px; background: @wl_subtle; }
-.wl-library-dialog button.wl-project-save { font-weight: 600; }
-.wl-library-dialog .wl-accent, .wl-history-card .wl-accent { color: @wl_accent; }
-.wl-months {border-left:1px solid @wl_line;padding-left:5px;}
-.whisperless .wl-months button {color:@wl_muted;min-height:26px;font-size:12px;font-feature-settings:"tnum";padding:0 4px;}
-.whisperless .wl-months button.current {color:@wl_accent;background:@wl_selected;font-weight:600;}
+.spokello .sp-history-card button.flat { min-height: 27px; min-width: 19px; padding: 0 6px; }
+.spokello .sp-history-card button.flat:hover { background: @sp_selected; }
+.spokello .sp-history-card .label-strong { font-size: 13px; }
+.sp-history-body { font-size: 14px; }
+.sp-history-original { padding: 12px; border-radius: 9px; background: @sp_subtle; }
+.sp-library-dialog button.sp-project-save { font-weight: 600; }
+.sp-library-dialog .sp-accent, .sp-history-card .sp-accent { color: @sp_accent; }
+.sp-months {border-left:1px solid @sp_line;padding-left:5px;}
+.spokello .sp-months button {color:@sp_muted;min-height:26px;font-size:12px;font-feature-settings:"tnum";padding:0 4px;}
+.spokello .sp-months button.current {color:@sp_accent;background:@sp_selected;font-weight:600;}

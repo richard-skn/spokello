@@ -170,10 +170,10 @@ def check_linux(data, kind, version):
     expected = {
         "usr/share/whisperless/package-format": (kind + "\n").encode("ascii"),
         "usr/share/doc/whisperless/Build.txt": f"Spokello {version}\nGTK 4 + CLI\nx86_64-unknown-linux-gnu\n".encode(),
-        "usr/bin/spokello": (common / "whisperless").read_bytes(),
-        "usr/bin/whisperless": (common / "whisperless").read_bytes(),
+        "usr/bin/spokello": (common / "spokello").read_bytes(),
+        "usr/bin/whisperless": (common / "spokello").read_bytes(),
         f"usr/share/applications/{desktop}": (common / desktop).read_bytes(),
-        "usr/lib/systemd/user/whisperless.service": (common / "whisperless.service").read_bytes(),
+        "usr/lib/systemd/user/whisperless.service": (common / "spokello.service").read_bytes(),
         "usr/bin/whisperless-gtk": None,
         "usr/bin/whisperless-cli": None,
         "usr/share/licenses/whisperless/LICENSE": (ROOT / "LICENSE").read_bytes(),

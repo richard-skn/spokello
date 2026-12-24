@@ -337,7 +337,7 @@ struct AppointmentEditor: View {
         guard !blocked, !model.busy else { return }
         issue = ""
         do { try time.apply(to: &draft) } catch {
-            issue = error.localizedDescription
+            issue = error.spokelloMessage
             return
         }
         model.saveExport(meeting: draft, json: json) { error in
@@ -354,7 +354,7 @@ extension AppModel {
             let window = meeting == nil ? NSApp.mainWindow : NSApp.keyWindow
         else { return }
         func failed(_ error: Error) {
-            let code = meeting == nil ? "WL-STORE-01" : "WL-CAL-01"
+            let code = meeting == nil ? "SP-STORE-01" : "SP-CAL-01"
             if let completion {
                 completion(failureText(error, fallback: code))
             } else {

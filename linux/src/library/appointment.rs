@@ -368,12 +368,12 @@ fn edit(
             let file = match app.call("calendarDraft", data) {
                 Ok(Value::String(data)) => data,
                 Err(error) => {
-                    app.refresh_issue(Some("WL-CAL-01"));
+                    app.refresh_issue(Some("SP-CAL-01"));
                     help.set_text(&error);
                     return;
                 }
                 _ => {
-                    app.refresh_issue(Some("WL-CAL-01"));
+                    app.refresh_issue(Some("SP-CAL-01"));
                     help.set_text(tr!("Der Termin konnte nicht erstellt werden."));
                     return;
                 }
@@ -452,7 +452,7 @@ pub(crate) fn save_file(
             if stale() {
                 return;
             }
-            app.refresh_issue(Some(if meeting { "WL-CAL-01" } else { "WL-STORE-01" }));
+            app.refresh_issue(Some(if meeting { "SP-CAL-01" } else { "SP-STORE-01" }));
             gtk::AlertDialog::builder()
                 .message(tr!("Die Datei konnte nicht gesichert werden."))
                 .build()

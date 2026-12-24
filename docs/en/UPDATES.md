@@ -2,7 +2,7 @@
 
 # Desktop updates from GitHub
 
-**Upgrading from Whisperless** · Back up important notes and quit your previous copy. Install [Spokello 0.1.2](https://github.com/richard-skn/spokello/releases/tag/v0.1.2) once by hand. The Alpha updater expects the old package names. Use the installer in the Mac disk image and confirm the replacement, run the Windows installer, upgrade the existing Linux package or install the [signed Android 0.1.2 APK](ANDROID.md) in place. Keep your existing data folders.
+**Upgrading from the alpha** · Back up important notes and quit your previous copy. Install [Spokello 0.1.3](https://github.com/richard-skn/spokello/releases/tag/v0.1.3) once by hand. The Alpha updater expects the old package names. Use the installer in the Mac disk image and confirm the replacement, run the Windows installer or upgrade the existing Linux package. Keep your existing data folders.
 
 **First launch on Mac** · If Spokello shows “Missing API key”, check whether [macOS is asking for Keychain access](https://support.apple.com/guide/keychain-access/kyca1331/mac). Verify the app and the requested item before responding. An existing item may still use the old name. Open **Providers** to check its status.
 
@@ -32,39 +32,36 @@ If you are on Mac version 0.1.0 or 0.1.1, fully quit the app after the verified 
 
 On Mac, closing the window can leave the app running. Choose **Spokello → Quit** or press <kbd>⌘</kbd> <kbd>Q</kbd>. Once the app reopens, check its version in **General**.
 
-[Android](ANDROID.md) checks for updates at startup and approximately every twelve hours. Version 0.1.2 skips desktop-only releases. Android asks for confirmation before installing an APK.
-
 ## What the app verifies
 
 The [release reader](../../crates/core/src/update/github.rs) examines up to 20 entries from the [GitHub Releases API](https://docs.github.com/en/rest/releases/releases#list-releases). Drafts and releases without a package for the current desktop platform are skipped. The client reads [release assets](https://docs.github.com/en/rest/releases/assets#get-a-release-asset) by ID. A source archive, a README change or a new Git commit alone cannot trigger installation.
 
 The [Rust updater](../../crates/core/src/update.rs) checks the original bytes of `Spokello-Update-v1.json` against the detached signature `Spokello-Update-v1.sig` and the publisher’s [public key](../../updates/publisher.b64). It matches the tag, version, build number, expiration time, platform, package name, byte count and SHA-256. The [cache](../../crates/core/src/update/cache.rs) protects partial downloads and checks the stored package again before installation.
 
-The signed catalog describes the following files for [Spokello 0.1.2](https://github.com/richard-skn/spokello/releases/tag/v0.1.2). A manual Mac install uses the DMG. The updater uses the direct app ZIP.
+The signed catalog describes the following files for [Spokello 0.1.3](https://github.com/richard-skn/spokello/releases/tag/v0.1.3). A manual Mac install uses the DMG. The updater uses the direct app ZIP.
 
 | Target | Update file |
 | --- | --- |
-| Apple silicon | `Spokello-0.1.2-macos-arm64.zip` |
-| Windows x64 | `Spokello-0.1.2-windows-x86_64.exe` |
-| Arch and Omarchy | `spokello-desktop-0.1.2-1-x86_64.pkg.tar.zst` |
-| Debian | `spokello-desktop_0.1.2-1_amd64.deb` |
-| Fedora | `spokello-desktop-0.1.2-1.x86_64.rpm` |
-| Android | `Spokello-0.1.2.apk` |
+| Apple silicon | `Spokello-0.1.3-macos-arm64.zip` |
+| Windows x64 | `Spokello-0.1.3-windows-x86_64.exe` |
+| Arch and Omarchy | `spokello-desktop-0.1.3-1-x86_64.pkg.tar.zst` |
+| Debian | `spokello-desktop_0.1.3-1_amd64.deb` |
+| Fedora | `spokello-desktop-0.1.3-1.x86_64.rpm` |
 
 The publisher signature covers the updater catalog. Apple notarization, Authenticode and distribution package signatures have separate requirements. The [installation guide](INSTALLATION.md) describes the current signing status.
 
 ## When an update stops
 
-- **No new version appears.** Check the installed version, platform, network connection and the published files. A desktop build cannot update an Android installation.
+- **No new version appears.** Check the installed version, platform, network connection and the published files.
 - **Verification fails.** Check your system clock and free disk space. Retry with private GitHub access off. If the catalog has expired, wait for a renewed signed catalog or use the documented manual download. Keep system protections enabled.
 - **The update downloads but does not install.** Quit extra copies and check installation permissions. On Linux, check for a Polkit agent. Your library and local models are separate from the installer cache.
 
 ## Verify a release as a maintainer
 
-Use the source for the same version as the package set. Keep the five desktop update files, the Android APK, their `.sha256` files and the signed catalog pair together. From the repository root, with `RELEASE_DIR` set to that directory, run
+Use the source for the same version as the package set. Keep the five desktop update files, their `.sha256` files and the signed catalog pair together. From the repository root, with `RELEASE_DIR` set to that directory, run
 
 ```sh
-python3 -I -B scripts/sign-updates.py "$RELEASE_DIR" --verify
+python3 -I -B scripts/sign-updates.py --desktop-only "$RELEASE_DIR" --verify
 ```
 
-Use `--macos-only` for a Mac-only catalog and `--desktop-only` for a desktop-only catalog. A complete desktop and Android catalog uses neither scope flag. Verification uses only the public key. See [versioning and publication](VERSIONIERUNG.md) for the separate signing process.
+Use `--desktop-only` for 0.1.3. Verification only needs the public key. See [versioning and publication](VERSIONIERUNG.md) for signing instructions.

@@ -38,6 +38,7 @@ struct GeneralPage: View {
 
     var body: some View {
         PageColumn {
+            PermissionControls(title: tr("Berechtigungen"))
             PanelGroup(tr("Auf diesem Mac")) {
                 LoginRow()
                 FineLine()
@@ -60,7 +61,7 @@ struct GeneralPage: View {
                         Button(tr("Vorschau")) { model.overlay.preview() }
                             .help(tr("Drei Sekunden mit Beispielpegel anzeigen. Dein Mikrofon bleibt aus."))
                             .disabled(model.metering || !model.pending.isEmpty)
-                        Toggle(tr("Aufnahmeleiste"), isOn: $model.prefs.showLevels).labelsHidden().toggleStyle(WhisperSwitch())
+                        Toggle(tr("Aufnahmeleiste"), isOn: $model.prefs.showLevels).labelsHidden().toggleStyle(SpokelloSwitch())
                         .controlSize(.small)
                     }.disabled(model.busy)
                 }
@@ -71,16 +72,16 @@ struct GeneralPage: View {
                 }
                 if !model.privateMode {
                     FineLine()
-                    PreferenceRow(
-                        tr("Diagnosebericht"), model.lastIssue?.code ?? tr("Noch kein Fehlerbericht vorhanden."),
-                        icon: "stethoscope"
-                    ) {
-                        Button(tr("Fehler melden …")) { model.previewIssue() }
-                            .buttonStyle(TextAction()).disabled(!model.canPreviewIssue || model.lastIssue == nil)
+                    PreferenceRow(tr("Diagnosebericht"), icon: "stethoscope") {
+                        HStack(spacing: 14) {
+                            Button(tr("Protokoll öffnen")) { model.showingDiagnosticLog = true }
+                            Button(tr("Fehler melden …")) { model.previewIssue() }
+                                .disabled(model.lastIssue == nil)
+                        }
+                        .buttonStyle(TextAction()).disabled(!model.canPreviewIssue)
                     }
                 }
             }
-            PermissionControls(title: tr("Berechtigungen"))
             PanelGroup(tr("Diktate")) {
                 PreferenceRow(tr("Im ursprünglichen Textfeld einfügen"), icon: "pin") {
                     Toggle(tr("Im ursprünglichen Textfeld einfügen"), isOn: $model.prefs.keepInitialField)
@@ -91,9 +92,15 @@ struct GeneralPage: View {
                             ))
                 }
                 FineLine()
-                PreferenceRow(tr("Automatisch kopieren"), icon: "doc.on.doc") {
+                PreferenceRow(
+                    tr("Auch nach erfolgreichem Einfügen kopieren"),
+                    model.privateMode
+                        ? tr("Im Privatmodus wird nichts automatisch kopiert.")
+                        : tr("Wenn das Einfügen scheitert oder unklar bleibt, wird das Diktat automatisch kopiert."),
+                    icon: "doc.on.doc"
+                ) {
                     Toggle(
-                        tr("Diktate automatisch kopieren"),
+                        tr("Auch nach erfolgreichem Einfügen kopieren"),
                         isOn: model.privateMode ? .constant(false) : $model.prefs.copyDictations
                     )
                     .disabled(model.privateMode || model.busy)
@@ -118,13 +125,15 @@ struct GeneralPage: View {
                     Toggle(tr("Unsichere Korrekturen prüfen"), isOn: $model.prefs.reviewCorrections)
                         .help(tr("Bei Zweifeln die Korrektur vor dem Einfügen prüfen."))
                 }
-            }.toggleStyle(WhisperSwitch()).controlSize(.small).labelsHidden()
+            }.toggleStyle(SpokelloSwitch()).controlSize(.small).labelsHidden()
             UpdateSettings()
             PanelGroup {
                 HStack(spacing: 16) {
                     Wordmark(size: 16)
                     Spacer()
-                    Text((Bundle.main.infoDictionary?["WhisperlessVersion"] as? String) ?? tr("Lokaler Test"))
+                    let info = Bundle.main.infoDictionary ?? [:]
+                    let version = info.string("CFBundleShortVersionString", tr("Lokaler Test"))
+                    Text(info.string(InstallerCopy.versionKey, version))
                         .foregroundStyle(.secondary).textSelection(.enabled)
                 }.padding(16)
             }
@@ -180,7 +189,7 @@ private struct UpdateSettings: View {
                 Toggle(
                     tr("Automatisch aktualisieren"),
                     isOn: Binding(get: { updates.automatic }, set: updates.setAutomatic)
-                ).toggleStyle(WhisperSwitch()).controlSize(.small).labelsHidden()
+                ).toggleStyle(SpokelloSwitch()).controlSize(.small).labelsHidden()
             }
             .help(tr("Beim Start und alle sechs Stunden prüfen. Geprüfte Updates beim Beenden installieren."))
             if let release = updates.installed {
@@ -354,7 +363,7 @@ struct PrivacyPage: View {
                     }
                 })
         )
-        .labelsHidden().toggleStyle(WhisperSwitch()).controlSize(.small)
+        .labelsHidden().toggleStyle(SpokelloSwitch()).controlSize(.small)
     }
     private func clear(_ job: String, _ title: String, _ details: String) -> some View {
         Button(title + " …", role: .destructive) {
@@ -507,7 +516,7 @@ struct PrivacyPage: View {
                     isOn: Binding(
                         get: { model.correctDictations && !model.privateMode && model.prefs.useContext },
                         set: { model.prefs.useContext = $0 })
-                ).toggleStyle(WhisperSwitch()).controlSize(.small).labelsHidden()
+                ).toggleStyle(SpokelloSwitch()).controlSize(.small).labelsHidden()
             }
             if model.prefs.useContext {
                 FineLine()
@@ -519,7 +528,7 @@ struct PrivacyPage: View {
                     icon: "textformat.abc"
                 ) {
                     Toggle(tr("Schreibweisen aus dem Chat"), isOn: $model.prefs.useChatTerms)
-                        .toggleStyle(WhisperSwitch()).controlSize(.small).labelsHidden()
+                        .toggleStyle(SpokelloSwitch()).controlSize(.small).labelsHidden()
                 }
             }
         }.disabled(model.privateMode || !model.correctDictations)

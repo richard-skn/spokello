@@ -1,10 +1,10 @@
 {
   "Ziehe Spokello in den Ordner „Programme“.": "Trascina Spokello nella cartella Applicazioni.",
   "Spokello aktualisieren?": "Aggiornare Spokello?",
-  "Whisperless durch Spokello ersetzen?": "Sostituire Whisperless con Spokello?",
-  "Spokello (Build {1}) ersetzt Whisperless (Build {0}). Einstellungen, Diktate und Notizen bleiben erhalten. macOS kann erneut nach Freigaben fragen.": "Spokello (build {1}) sostituirà Whisperless (build {0}). Le impostazioni, i dettati e le note saranno conservati. macOS potrebbe richiedere di nuovo i permessi.",
+  "Bisherige Version durch Spokello ersetzen?": "Sostituire la versione precedente con Spokello?",
+  "Spokello (Build {1}) ersetzt die bisherige Version (Build {0}). Einstellungen, Diktate und Notizen bleiben erhalten. macOS kann erneut nach Freigaben fragen.": "Spokello (build {1}) sostituirà la versione precedente (build {0}). Le impostazioni, i dettati e le note saranno conservati. macOS potrebbe richiedere di nuovo i permessi.",
   "Ersetzen": "Sostituisci",
-  "Ziehe Spokello auf „Programme“, um Whisperless zu ersetzen.": "Trascina Spokello su Applicazioni per sostituire Whisperless.",
+  "Ziehe Spokello auf „Programme“, um die bisherige Version zu ersetzen.": "Trascina Spokello su Applicazioni per sostituire la versione precedente.",
   "Build {0} wird durch Build {1} ersetzt. Die Einstellungen und deine Diktate bleiben erhalten.": "La build {1} sostituirà la build {0}. Le impostazioni e i dettati verranno conservati.",
   "Aktualisieren": "Aggiorna",
   "Abbrechen": "Annulla",

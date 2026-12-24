@@ -2,6 +2,7 @@ import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
 import CryptoKit
+import os
 
 /// Detect new presses without reading keys, coordinates or events. Releases
 /// (including the shortcut's own) and pointer movement do not count.
@@ -22,7 +23,7 @@ final class MacTextTarget {
     @MainActor static func prepareEditor(in app: NSRunningApplication) {
         guard app != lastRequested, !app.isTerminated, app.processIdentifier != getpid(),
             let bundle = app.bundleIdentifier, TargetPolicy.allowedApp(bundle),
-            trusted, !IsSecureEventInputEnabled(),
+            canAccess(bundle), !IsSecureEventInputEnabled(),
             let root = app.bundleURL,
             FileManager.default.fileExists(
                 atPath: root.appendingPathComponent("Contents/Frameworks/Electron Framework.framework").path),
@@ -37,6 +38,29 @@ final class MacTextTarget {
     static func requestPermission() {
         let prompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
         _ = AXIsProcessTrustedWithOptions([prompt: true] as CFDictionary)
+    }
+
+    // A generic positive result can mean access to only one other app.
+    // Never prompt from a hotkey, a focus change or a readback.
+    static var supportsAppSelection: Bool {
+        #if compiler(>=6.4.4)
+            if #available(macOS 27.3, *) { return true }
+        #endif
+        return false
+    }
+
+    @discardableResult
+    static func canAccess(_ bundle: String, prompt: Bool = false) -> Bool {
+        guard !bundle.isEmpty, bundle != Bundle.main.bundleIdentifier else { return false }
+        #if compiler(>=6.4.4)
+            if #available(macOS 27.3, *) {
+                guard bundle != kAXTrustedCheckTargetAllApplications as String else { return false }
+                let target = kAXTrustedCheckOptionTargetBundleIdentifier as String
+                let ask = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+                return AXIsProcessTrustedWithOptions([target: bundle, ask: prompt] as CFDictionary)
+            }
+        #endif
+        return trusted
     }
 
     let bundleID: String
@@ -55,6 +79,9 @@ final class MacTextTarget {
     }
     private let preferMenu: Bool
     private(set) var attempted = false
+    // The timer may finish while a read is still blocked inside another app.
+    private let readback = OSAllocatedUnfairLock(initialState: "no_reply")
+    var confirmationProblem: String { readback.withLock { $0 } }
     @MainActor private var finishWrite: (() -> Void)?
     private var inserted: String?
     private var observation: Timer?
@@ -130,7 +157,8 @@ final class MacTextTarget {
         guard !Task.isCancelled,
             let focus = TargetFocus.read(expectedPID: expectedPID, allowMenuPaste: allowMenuPaste),
             !Task.isCancelled,
-            !emptyOnly || focus.field.attribute(kAXValueAttribute) as? String == "",
+            !emptyOnly || focus.field.attribute(kAXValueAttribute) as? String == ""
+                || (focus.isCodexComposer && focus.field.attribute(kAXValueAttribute) as? String == "\n"),
             let state = focus.field.editorState(
                 allowIncomplete: allowIncomplete && focus.menuPaste && !emptyOnly && avoidingDuplicate == nil)
         else { return nil }
@@ -140,8 +168,10 @@ final class MacTextTarget {
             guard focus.sameEditor else { return nil }
             return MacTextTarget(focus, original: state.stamp, context: "", useIdentity: false)
         }
-        guard !emptyOnly || draft.text.isEmpty, avoidingDuplicate.map({ !draft.containsText($0) }) ?? true,
-            focus.menuPaste || draft.replacesAll || focus.field.canWrite(kAXSelectedTextAttribute)
+        let placeholder = focus.isCodexComposer && draft.isEmptyParagraph
+        guard !emptyOnly || draft.text.isEmpty || placeholder,
+            avoidingDuplicate.map({ !draft.containsText($0) }) ?? true,
+            focus.menuPaste || draft.replacesAll || placeholder || focus.field.canWrite(kAXSelectedTextAttribute)
         else { return nil }
         let limit =
             emptyOnly || focus.browserControl
@@ -169,7 +199,7 @@ final class MacTextTarget {
     // A release can only validate the last tracked field. Capturing another
     // editor here would give a late focus change permission to receive text.
     func matchesAtRelease(keepInitialField: Bool = false) -> Bool {
-        guard !Task.isCancelled, Self.trusted, !IsSecureEventInputEnabled() else { return false }
+        guard !Task.isCancelled, Self.canAccess(bundleID), !IsSecureEventInputEnabled() else { return false }
         if keepInitialField {
             let startedInFront = frontmostApp != nil
             if isCurrent(allowBackground: true) { return true }
@@ -211,8 +241,10 @@ final class MacTextTarget {
             throw InsertionError(tr("Text oder Auswahl haben sich geändert. Bitte prüfe das Ziel."))
         }
         let text = joinWords && focus.chatComposer ? state.draft?.joining(input) ?? input : input
+        let placeholder = focus.isCodexComposer && state.draft?.isEmptyParagraph == true
         func directAttribute() -> String? {
-            state.draft?.writeAttribute(
+            if placeholder && field.canWrite(kAXValueAttribute) { return kAXValueAttribute }
+            return state.draft?.writeAttribute(
                 canWriteSelection: field.canWrite(kAXSelectedTextAttribute),
                 canWriteValue: field.canWrite(kAXValueAttribute),
                 webComposer: focus.chatComposer && focus.webArea != nil)
@@ -240,7 +272,7 @@ final class MacTextTarget {
             }
             throw InsertionError(tr("Hier ist kein sicheres Einfügen möglich. Bitte kopiere den Text."))
         }
-        let expected = (draft.text as NSString).replacingCharacters(in: draft.range, with: text)
+        let expected = placeholder ? text : (draft.text as NSString).replacingCharacters(in: draft.range, with: text)
         let restore = attempted ? MacMenuPaste.restoration() : nil
         if !attempted {
             guard let attribute = direct else {
@@ -267,9 +299,19 @@ final class MacTextTarget {
         // late, even for a direct AX edit or after an ambiguous timeout.
         let limit = expected.utf16.count + expected.utf8.filter { $0 == 10 }.count
         let unchanged = ActiveDraft.equalText(draft.text, expected)
+        let failed = { [readback] (reason: String) in
+            readback.withLock { $0 = reason }
+            return false
+        }
         let stillCurrent = { [focus] in
-            !Task.isCancelled && inputValid() && focus.matchesCurrent(afterWrite: true, allowBackground: keep)
-                && !Task.isCancelled && inputValid()
+            guard !Task.isCancelled else { return false }
+            guard inputValid() else { return failed("input_changed") }
+            guard focus.matchesCurrent(afterWrite: true, allowBackground: keep) else {
+                return failed("target_unverified")
+            }
+            guard !Task.isCancelled else { return false }
+            guard inputValid() else { return failed("input_changed") }
+            return true
         }
         let verify = {
             guard stillCurrent() else { return false }
@@ -278,20 +320,26 @@ final class MacTextTarget {
             // a matching prefix, or fall back from an unreadable full value.
             do {
                 if let count: Int = try field.optionalMarker(kAXNumberOfCharactersAttribute),
-                    !(0...max(32_768, limit)).contains(count) { return false }
+                    !(0...max(32_768, limit)).contains(count)
+                {
+                    return failed("unreadable")
+                }
                 // A length request can block while the editor changes tabs or
                 // becomes protected. Recheck before requesting any actual text.
-                guard stillCurrent(),
-                    let actual: String = try field.optionalMarker(kAXValueAttribute),
-                    !Task.isCancelled, inputValid(), ActiveDraft.equalText(actual, expected)
-                else { return false }
+                guard stillCurrent() else { return false }
+                guard let actual: String = try field.optionalMarker(kAXValueAttribute) else {
+                    return failed("unreadable")
+                }
+                guard !Task.isCancelled else { return false }
+                guard inputValid() else { return failed("input_changed") }
+                guard ActiveDraft.equalText(actual, expected) else { return failed("text_mismatch") }
                 if unchanged {
                     // A preselected phrase can already match an ignored write.
                     guard draft.range.length > 0, let cursor = try field.selection(),
                         cursor.length == 0, cursor.location == NSMaxRange(draft.range)
-                    else { return false }
+                    else { return failed("cursor_unverified") }
                 }
-            } catch { return false }
+            } catch { return failed("unreadable") }
             return stillCurrent()
         }
         let candidate = draft.replacesAll && text.utf16.count <= 2_048 ? text : nil
@@ -371,6 +419,9 @@ struct ActiveDraft {
     let range: NSRange
     var stamp: DraftStamp { DraftStamp(range: range, digest: fingerprint(text)) }
     var replacesAll: Bool { range.location == 0 && range.length == text.utf16.count }
+    // Codex exposes its empty paragraph as one LF at the caret. The first edit
+    // removes it. Keep the original AX bytes for all pre-write identity checks.
+    var isEmptyParagraph: Bool { text == "\n" && range == NSRange(location: 0, length: 0) }
 
     init?(_ text: String, range: NSRange) {
         guard range.location >= 0, range.length >= 0, range.location <= text.utf16.count,
@@ -471,10 +522,10 @@ struct FrontFocus {
     let field: AXUIElement?
 
     static func read(expectedPID: pid_t?, terminal: Bool = false, inactive: FrontFocus? = nil) -> FrontFocus? {
-        guard AXIsProcessTrusted(), !IsSecureEventInputEnabled(),
+        guard !IsSecureEventInputEnabled(),
             let app = inactive?.app ?? NSWorkspace.shared.frontmostApplication, !app.isTerminated,
             app.processIdentifier != getpid(), expectedPID == nil || expectedPID == app.processIdentifier,
-            let bundle = app.bundleIdentifier,
+            let bundle = app.bundleIdentifier, MacTextTarget.canAccess(bundle),
             TargetPolicy.allowedApp(bundle) || (terminal && TerminalTarget.supports(bundle))
         else { return nil }
         let application = AXUIElementCreateApplication(app.processIdentifier)
@@ -656,6 +707,7 @@ private struct FieldIdentity: Equatable {
 }
 
 private struct TargetFocus {
+    var isCodexComposer: Bool { bundleID == "com.openai.codex" && chatComposer && webArea != nil }
     let app: NSRunningApplication
     var pid: pid_t { app.processIdentifier }
     var isInBackground: Bool {

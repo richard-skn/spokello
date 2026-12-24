@@ -190,7 +190,7 @@ struct AgreementReview: View {
             if result.0.isEmpty && !truncated { manual(source.summary) }
         } catch {
             guard !Task.isCancelled, !blocked, draft == nil else { return }
-            issue = model.failureText(error, fallback: "WL-CAL-01")
+            issue = model.failureText(error, fallback: "SP-CAL-01")
         }
     }
 }

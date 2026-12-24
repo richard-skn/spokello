@@ -1,10 +1,10 @@
+use spokello_library::windows::{file_info, open_directory, plain_name};
 use std::{
     fs::{File, OpenOptions},
     io::Read,
     os::windows::fs::OpenOptionsExt,
     path::{Path, PathBuf},
 };
-use whisperless_library::windows::{file_info, open_directory, plain_name};
 use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ};
 
 pub(super) fn regular_file(path: &Path) -> Option<(File, File)> {

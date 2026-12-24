@@ -95,7 +95,7 @@ pub(super) fn manage(app: &App, changed: impl Fn() + 'static) {
         error: hint(""),
         items: column(4),
     });
-    editor.save.add_css_class("wl-project-save");
+    editor.save.add_css_class("sp-project-save");
     editor.save.connect_clicked(glib::clone!(
         #[weak]
         editor,

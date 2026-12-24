@@ -246,8 +246,8 @@ pub(super) fn sheet(
     if let Some(app) = parent.as_ref().application() {
         window.set_application(Some(&app))
     }
-    window.add_css_class("whisperless");
-    window.add_css_class("wl-library-dialog");
+    window.add_css_class("spokello");
+    window.add_css_class("sp-library-dialog");
     let inner = column(15);
     pad(&inner, 20, 20);
     crate::ui::window_content(&window, &inner);
@@ -278,6 +278,81 @@ fn dismiss(window: &gtk::Window, text: &str) -> gtk::Button {
             move || window.close()
         ),
     )
+}
+
+pub(crate) fn diagnostic_log(app: &App) {
+    if app.locked() || app.private() || app.busy() || app.0.terminating.get() {
+        return;
+    }
+    let rows = match app.call("diagnosticLog", json!({})) {
+        Ok(rows) => rows,
+        Err(error) => return app.notice(&error),
+    };
+    let mut lines = Vec::new();
+    for row in rows.as_array().into_iter().flatten() {
+        let (day, time) = date(&row["at"]);
+        lines.push(format!("{day} {time}  {}", field(row, "detail")));
+    }
+    let title = tr!("Lokales Protokoll");
+    let (window, panel) = sheet(&app.window(), title, 620);
+    panel.append(&hint(tr!(
+        "Bis zu 50 Einträge für höchstens 7 Tage. Ohne Diktate, Ton oder Schlüssel."
+    )));
+    let output = editor_view(title);
+    output.set_editable(false);
+    output.set_monospace(true);
+    let log = lines.join("\n\n");
+    output.buffer().set_text(if log.is_empty() {
+        tr!("Noch keine Einträge.")
+    } else {
+        &log
+    });
+    let viewport = scroll(&output);
+    viewport.set_min_content_height(300);
+    panel.append(&viewport);
+    let actions = row(10);
+    let close = dismiss(&window, tr!("Schließen"));
+    close.set_hexpand(true);
+    close.set_halign(gtk::Align::Start);
+    actions.append(&close);
+    if !log.is_empty() {
+        let app = app.clone();
+        actions.append(&button(
+            tr!("Löschen"),
+            glib::clone!(
+                #[weak]
+                window,
+                move || {
+                    let app = app.clone();
+                    confirm(
+                        &window,
+                        tr!("Protokoll löschen?"),
+                        "",
+                        &[tr!("Abbrechen"), tr!("Löschen")],
+                        glib::clone!(
+                            #[weak]
+                            window,
+                            move |_| {
+                                if window.is_visible()
+                                    && !app.locked()
+                                    && !app.private()
+                                    && !app.busy()
+                                {
+                                    if let Err(error) = app.call("clearDiagnosticLog", json!({})) {
+                                        app.notice(&error);
+                                    }
+                                    window.close();
+                                }
+                            }
+                        ),
+                    );
+                }
+            ),
+        ));
+    }
+    panel.append(&actions);
+    close.grab_focus();
+    window.present();
 }
 
 fn confirm(
@@ -313,7 +388,7 @@ fn editor_view(name: &str) -> gtk::TextView {
         .vexpand(true)
         .build();
     text.buffer().set_enable_undo(true);
-    text.add_css_class("wl-editor-body");
+    text.add_css_class("sp-editor-body");
     accessible(&text, name);
     text
 }

@@ -1550,18 +1550,18 @@ dependencies = [
 ]
 
 [[package]]
-name = "whisperless-arch"
-version = "0.1.2"
+name = "spokello-arch"
+version = "0.1.3"
 dependencies = [
  "libc",
  "serde_json",
- "whisperless-core",
+ "spokello-core",
  "zeroize",
 ]
 
 [[package]]
-name = "whisperless-core"
-version = "0.1.2"
+name = "spokello-core"
+version = "0.1.3"
 dependencies = [
  "base64",
  "getrandom",
@@ -1574,20 +1574,20 @@ dependencies = [
  "sha2",
  "tokio",
  "unicode-normalization",
- "whisperless-credentials",
- "whisperless-library",
- "whisperless-speech",
+ "spokello-credentials",
+ "spokello-library",
+ "spokello-speech",
  "windows-sys",
  "zeroize",
 ]
 
 [[package]]
-name = "whisperless-credentials"
-version = "0.1.2"
+name = "spokello-credentials"
+version = "0.1.3"
 
 [[package]]
-name = "whisperless-library"
-version = "0.1.2"
+name = "spokello-library"
+version = "0.1.3"
 dependencies = [
  "libc",
  "rusqlite",
@@ -1595,13 +1595,13 @@ dependencies = [
  "serde_json",
  "unicode-normalization",
  "unicode-segmentation",
- "whisperless-credentials",
+ "spokello-credentials",
  "windows-sys",
 ]
 
 [[package]]
-name = "whisperless-speech"
-version = "0.1.2"
+name = "spokello-speech"
+version = "0.1.3"
 dependencies = [
  "base64",
  "futures-util",
@@ -1610,8 +1610,8 @@ dependencies = [
  "socket2",
  "tokio",
  "tokio-tungstenite",
- "whisperless-credentials",
- "whisperless-library",
+ "spokello-credentials",
+ "spokello-library",
  "windows-sys",
  "zeroize",
 ]

@@ -2,6 +2,40 @@
 
 # Spokello gestalten
 
+## Mac-Einrichtung
+
+Die [geführte Einrichtung](../macOS/UI/GuidedSetup.swift) der Mac-App nutzt dieselben Freigaben, Downloads, Schlüsselbundzugriffe und Diktatfunktionen wie die übrige App. [Spokello Dev](BUILD.md#spokello-dev) teilt das Layout und simuliert diese Aktionen. Das Menü **Entwicklung** bietet dort auch die bisherige Ansicht zum Vergleich an.
+
+### Eine Entscheidung pro Ansicht
+
+In der Einrichtung gibt es weder Seitenleiste noch Schrittliste, Zähler oder Vorschau auf kommende Aufgaben. Eine zentrierte Gruppe aus Überschrift, Auswahl und Aktion führt durch den aktuellen Schritt. Die erste Ansicht zeigt direkt, was nach dem Sprechen im Textfeld steht. Das Üben mit einem Beispielsatz orientiert sich am [Einstieg in Wispr Flow](https://docs.wisprflow.ai/articles/3152211871). Wellenform, Bedienung und die Wahl zwischen Mac und Anbieter stammen aus Spokello.
+
+| Ansicht | Sichtbar und bedienbar | Was wir prüfen |
+| --- | --- | --- |
+| Sprache | Die Welle, ein Satz am Cursor und **Sprache der App**. Die Systemsprache ist der Ausgangspunkt. | Ein Sprachwechsel ändert auch Beispiel, Navigation und **Später einrichten** sofort. Die Diktatsprache bleibt unabhängig. |
+| Spracherkennung | **Auf diesem Mac** und **Bei einem Anbieter** erklären Offlinebetrieb, Übertragung und mögliche Kosten. **Diktatsprache** startet mit **Automatisch**. | Beim Wechsel die zuletzt gewählte Option des jeweiligen Wegs erhalten. Modellnamen, Schlüssel und Download erst nach den Freigaben zeigen. |
+| Freigaben | Mikrofon und je nach Ziel Einfügen oder Eingabeüberwachung. Jeweils ein Grund und ein lesbarer Status. Die Aktion benennt den nächsten offenen Zugriff. | Bereits erlaubte Zugriffe überspringen. Die Anleitung zum Einfügen nur auf Wunsch zeigen. Eine reine Notiz braucht keinen Zugriff auf fremde Textfelder. |
+| Modell oder API-Schlüssel | Lokal das Modell mit Dateigröße und Eignung für den Mac zeigen. Extern nur den Anbieter, seine Modelle und den Schlüssel anzeigen. | Vor dem Laden die Größe nennen. Beim Anbieterwechsel die Modellliste aktualisieren. In der Vorschau ist der Beispielschlüssel unveränderlich. |
+| Ausprobieren | Die aktive Tastenkombination und das Ergebnis im Fenster. **Tastenkürzel und Mikrofon** öffnet die zugehörigen Einstellungen. | Halten, Umschalten und Leertaste prüfen. Das Beispiel ist freiwillig. Fehlende Voraussetzungen führen zum passenden Schritt zurück. |
+| Abschluss | Das Wellensymbol in der Menüleiste, Privatmodus mit der tatsächlichen Speicherregel und Start bei der Anmeldung. | **Spokello öffnen** führt in die Übersicht. Die Hauptnavigation erscheint erst dort. |
+
+### Layout, Glas und Bewegung
+
+- Unter den Fensterknöpfen stehen der runde Zurückpfeil links und **Später einrichten** rechts auf derselben Höhe. Beide sind 35 Punkte hoch, mit je 24 Punkten Abstand zum Fensterrand. Die Mitte bleibt frei. ⌘[ geht zurück. **Später einrichten** behält die Auswahl bei. Die Statuszeile der Übersicht setzt den Ablauf fort.
+- Die 46 Punkte hohe [Fußzeile](../macOS/UI/GuidedSetup.swift) zeigt rechts die Kurzversion der App mit 25 Punkten Abstand zum Fensterrand. Nur die Dev-App trägt links den Vorschauhinweis.
+- **Weiter** bleibt mittig unter dem Inhalt und beim Scrollen erreichbar. Return führt die Hauptaktion aus. Bei der [Tastenprobe](../macOS/UI/SetupVisuals.swift) sinken die Tasten leicht ein. Ein Mausklick hinterlässt weder Farbe noch Rahmen. Bei Tastaturfokus folgt die Kontur den einzelnen Tasten. Die Leertaste löst die Probe aus.
+- Die Inhaltsgruppe ist höchstens 480 Punkte breit. Systemschrift mit 31 Punkten für den Titel, 15 für die Erklärung und 14 für die Hauptaktion. Die Iris-Farben aus [Design.swift](../macOS/UI/Design.swift) beibehalten. Status und Auswahl über Text, Schriftgewicht und Symbole kenntlich machen. Die Bedienelemente brauchen verständliche Namen für VoiceOver.
+- [Liquid Glass](https://developer.apple.com/design/human-interface-guidelines/materials) bleibt auf der Navigation. Die [Navigation](../macOS/UI/SetupAppearance.swift) nutzt ab macOS 26 reguläres Glas für die Navigation oben und die Seitenleiste der Hauptansicht. Die [Tönung folgt macOS](https://developer.apple.com/videos/play/wwdc2026/102/?id=206). Texte und Felder liegen auf ruhigen Flächen. Auf älteren Systemen das bestehende Seitenleistenmaterial verwenden. Bei reduzierter Transparenz oder erhöhtem Kontrast deckende Flächen mit Kontur zeigen.
+- Die [Welle](../macOS/UI/SetupAppearance.swift) gehört zum Beispielsatz auf der ersten Seite. Sie läuft beim Wischen weiter und verlässt mit dem Satz das Bild. Die Kopfzeile bleibt auf allen Seiten ohne Logo. Die kleine Bildmarke in der [Seitenleiste](../macOS/UI/Shell.swift) übernimmt den Rhythmus von 2,4 Sekunden. Core Animation skaliert nur die Balken. Die Welle zeigt keinen Mikrofonpegel an.
+- Die Seitenleiste liegt mit 5 Punkten Abstand auf der einheitlichen Fensterfarbe `page`. Nur das Systemmaterial tönt die Glasfläche. Die untere linke Ecke bleibt auch in der Einrichtung frei von Farbverläufen. Glas und Kontur folgen derselben Form mit 20 Punkten Eckenradius. Die geraden Kanten enden an den Rundungen.
+- Die [native Fensterleiste](../macOS/App/Main.swift) bleibt beim Wechsel zur Übersicht stehen. macOS platziert die Fensterknöpfe.
+- Beim [Seitenwechsel](../macOS/UI/SetupMotion.swift) folgt der Inhalt horizontal dem Finger. Beim Loslassen in höchstens 280 ms wechseln, bei Abbruch in 220 ms zurückgleiten. Der alte Text verblasst vor dem neuen. Die Hauptaktion bleibt an ihrem Platz. Vertikales Scrollen, Nachlauf und eine aktive Tastenprobe dürfen keine Seite wechseln. Freigaben, Laden, Verbinden und Abschließen verlangen immer eine bewusste Aktion.
+- **Spokello öffnen** schiebt den Inhalt der letzten Seite nach oben. Der Zurückpfeil blendet an seinem Platz aus. Die [Übersicht](../macOS/UI/Shell.swift) folgt von unten im selben Tempo und kommt nach 380 ms zum Stehen. Der letzte Knopf behält dabei seinen Text. **Später einrichten** wechselt mit einer kurzen Überblendung zur Übersicht.
+- Bei **Bewegung reduzieren** bleiben Welle und Logo still. Der Satz steht sofort da, auch der Abschluss wechselt ohne Bewegung. Tastaturbefehle wirken unmittelbar. Bei verdeckter App pausiert die Welle. Die Bedienung wartet nie auf die Animation.
+- Für jede Änderung denselben Zustand in Hell und Dunkel vergleichen. Bei 858 × 575, 960 × 680 und 1120 × 794 Punkten Umbrüche, Fokus, Rückweg und erreichbare Aktionen prüfen. Lange Übersetzungen, reduzierte Effekte und ein eingerichtetes Profil einbeziehen. Die Glaswirkung im echten Fenster beurteilen.
+
+Bei neuen Profilen sind Whisper Small und automatische Spracherkennung vorausgewählt. Der Download beginnt erst nach Bestätigung. Bestehende Profile behalten ihre Einstellungen. **Später einrichten** merkt sich die Position und lässt fertig eingerichtete Profile einsatzbereit.
+
 ## Spokello auf dem Mac
 
 | Bereich | Bezug und Änderung | Sichtprüfung |
@@ -9,7 +43,7 @@
 | Übersicht | Die [Zeitraumwahl](../macOS/UI/Overview.swift) behält die Iris-Fläche. Der Fokus hebt die Fläche hervor, der Unterstrich entfällt. | Gesamt und Heute per Klick und Pfeiltaste wechseln. Die Auswahl muss sichtbar und für VoiceOver markiert bleiben. |
 | Verlauf | Suche, Reihenfolge und Archiv folgen der Höhe des [Suchfelds](../macOS/UI/Design.swift). Die rechte Leiste bündelt Monate unter dem jeweiligen Jahr. | Monatswechsel, Favoriten und beide Richtungen bei 858 und 1120 Punkten Fensterbreite prüfen. |
 | Notizen | Die [Notizliste](../macOS/UI/NotesView.swift) trennt Projekt, Monatsfilter und Reihenfolge. Der Rechtsklick öffnet das macOS-Kontextmenü der jeweiligen Notiz. | Eine andere als die geöffnete Notiz favorisieren oder löschen. Entwürfe und Auswahl im Editor müssen erhalten bleiben. |
-| Allgemein | Die drei [Freigaben](../macOS/UI/Permissions.swift) teilen sich eine Gruppe. Die Ersteinrichtung verwendet weiterhin dieselben Zeilen. | Kein zusätzlicher Seitenleisteneintrag. Fehlende Zugriffe bleiben über die Übersicht und das Menü erreichbar. |
+| Allgemein | Die benötigten [Freigaben](../macOS/UI/Permissions.swift) stehen oben. Ein Knopf startet die Einrichtung. | Kein zusätzlicher Seitenleisteneintrag. Fehlende Zugriffe bleiben über die Übersicht und das Menü erreichbar. |
 
 Die [Steuerelemente](../macOS/UI/Motion.swift) orientieren sich an Apples [Bewegungsprinzipien](https://developer.apple.com/design/human-interface-guidelines/motion) und [Schaltern](https://developer.apple.com/design/human-interface-guidelines/toggles). Schalter behalten ihre Systemdarstellung. Beim Auswahlwechsel wandert die Markierung in 180 ms, die neue Seite blendet in 140 ms ein. Die neue Auswahl ist sofort bedienbar. Schnelle Wechsel, Tastaturbedienung, reduzierte Bewegung und Sperren während des Wechsels gehören zur Sichtprüfung.
 
@@ -38,7 +72,7 @@ Das [Hauptfenster](../macOS/App/Main.swift) nutzt die macOS-Fensterknöpfe und e
 - Die [Seitenleiste](../macOS/UI/Shell.swift) ist 206 Punkte breit. Die Navigation scrollt unabhängig vom Status. Die Zeilen sind 34 Punkte hoch, bei einer Fensterhöhe unter 650 Punkten nur 30. Die Auswahl erhält eine getönte Fläche mit zehn Punkten Radius und halbfette Schrift. Beim Darüberfahren ist die Tönung schwächer.
 - `PageColumn` zentriert höchstens 930 Punkte breite Inhalte mit 30 Punkten seitlichem Rand. Die Übersicht nutzt bis zu 1.090 Punkte Breite und kommt ohne vertikales Scrollen aus.
 - Die [Übersicht](../macOS/UI/Overview.swift) verkleinert unter 635 Punkten Inhaltshöhe die Abstände. Ab 880 × 735 Punkten wachsen Hauptzahl, Diagramm und Kennzahlen. Für die letzten Diktate bleiben null bis drei vollständige Zeilen. Ohne Zeile entfällt auch deren Überschrift. Im Privatmodus bleibt der Text verborgen.
-- Die [Einrichtung](../macOS/UI/Setup.swift) gibt jedem der fünf Schritte eine eigene Ansicht. Der zentrierte Inhalt ist bis zu 530 Punkte breit, die Überschrift 30 Punkte groß. **Weiter** und **Spokello öffnen** bleiben unter dem Scrollbereich erreichbar. Unter 470 Punkten verfügbarer Höhe schrumpfen die Abstände und die Illustration über der Anbieterwahl entfällt.
+- Die [Einrichtung](../macOS/UI/GuidedSetup.swift) hat sechs Ansichten. Der Inhalt ist bis zu 480 Punkte breit, der Titel 31 Punkte groß. Die Hauptaktion bleibt unter dem scrollbaren Inhalt erreichbar.
 
 ## Farben und Materialien
 
@@ -58,7 +92,7 @@ Die sRGB-Werte stammen aus `InterfaceTone` in [Design.swift](../macOS/UI/Design.
 
 Für normalen Text auf deckenden Flächen einschließlich der Auswahl gilt ein Kontrastziel von mindestens 4,5 zu 1. Bei transparenten Flächen, Systemtext und deaktivierten Elementen hängt der Eindruck auch vom tatsächlichen Hintergrund ab.
 
-`WorkspaceMaterial` legt eine native `NSVisualEffectView` hinter jeden Hauptbereich. Die Deckkraft der darüberliegenden Farbe beträgt in der Seitenleiste 75 % in Hell und 72 % in Dunkel. Die Einrichtung verwendet 84 %, die Arbeitsfläche 94 %. Bei reduzierter Transparenz oder erhöhtem Kontrast entfällt der Materialeffekt und der Hintergrund ist deckend.
+[Einrichtung und Seitenleiste](../macOS/UI/SetupAppearance.swift) nutzen die Fensterfarbe und auf unterstützten Systemen Glas. Bei reduzierter Transparenz und erhöhtem Kontrast bleibt die Fläche deckend. Der Arbeitsbereich behält sein natives Material.
 
 ## Flächen, Aktionen und Status
 
@@ -67,10 +101,11 @@ Für normalen Text auf deckenden Flächen einschließlich der Auswahl gilt ein K
 - **Aktionen.** `PrimaryButton` hat zehn Punkte Radius und mindestens 36 Punkte Höhe. Die Sprechtaste der Einrichtung misst 188 × 38 Punkte bei elf Punkten Radius. `SecondaryButton` trägt einen feinen Rand. `TextAction` hat eine rechteckige Klickfläche, beim Drücken 62 % und im deaktivierten Zustand 50 % Deckkraft. Native Menüs behalten ihre Systemdarstellung.
 - **Suche und Hilfe.** Suchfelder haben neun Punkte Radius. Die Fokuslinie in `supportingText` ist einen Punkt breit. `HelpButton` öffnet eine 360 Punkte breite Erklärung auf der aktuellen Seite. Hinweise auf Aufnahme, Übertragung, Löschung und geänderte Fristen stehen unmittelbar bei der auslösenden Aktion.
 - **Status.** Die Anzeige nennt den Zustand auch als Text. Violett steht für Aktivität, Grün für Bereitschaft und Orange für eine fehlende Voraussetzung. Ein Warnsymbol markiert fehlenden Zugriff, ein Schloss den Privatmodus. Die Menüleiste unterscheidet die Aufnahme mit einem roten Symbol von Verarbeitung und Pegelanzeige.
+- **Modelldownload.** Nur das Zeichen im [Statusfeld](../macOS/UI/Shell.swift) wechselt. Für Punkt, neutralen Pfeil mit Fortschrittsring und Haken sind immer 18 Punkte reserviert. Bis zum Text bleiben zehn Punkte. Beide Zeilen beschreiben weiterhin das aktive Modell und seine Bereitschaft. Die Prozentzahl gehört in die Modellkarte. Nach erfolgreicher Prüfung erscheint kurz ein grüner Haken mit einer Meldung. Bei reduzierter Bewegung entfällt die Federanimation. Laufende Aufnahmen haben Vorrang.
 
 ## Bedienung in den einzelnen Ansichten
 
-**Einrichtung und Freigaben.** Die [Tastendarstellung](../macOS/UI/SetupVisuals.swift) zeigt die tatsächliche Belegung und reagiert auf Klick, Leertaste und Bedienungshilfen. Der erste Schritt funktioniert ohne Ton oder Netzwerk. Die Einrichtung und **Allgemein → Berechtigungen** verwenden dieselben [Freigabezeilen](../macOS/UI/Permissions.swift). Die schwebende Hilfe ist 316 Punkte breit. Der gestrichelte Rand kennzeichnet das Symbol nur dann als ziehbar, wenn die laufende App in der Systemliste abgelegt werden kann.
+**Einrichtung und Freigaben.** Mikrofon und Einfügen werden getrennt bestätigt. Die [Diktatprobe](../macOS/UI/Audio.swift) läuft im aktiven Fenster und zeigt dort den erkannten Text. Die Dev-App bietet an dieser Stelle eine simulierte Tastenübung.
 
 **Audio und Anbieter.** Bei **Systemstandard** steht das tatsächlich aktive Gerät. Eine fehlende feste Auswahl bleibt als **Nicht verbunden** sichtbar. Im Leerlauf zeigt der Pegel Punkte. Unter **Audio & Sprache** steht die lokale Pegelanzeige, in der Einrichtung das erste Diktat. Beim Aufnehmen wechseln Text und Symbol der Taste. Ergebnis oder Fehler erscheinen unter dem Satz. Modelle und [Zeitangaben](SPRACHE.md) bleiben lesbar. **Original vergleichen** erscheint nur bei Abweichungen, ein Zeitbalken nur bei vollständigen und plausiblen Werten. Im [Modellkatalog](../macOS/UI/LocalModelsPanel.swift) stehen Größe und Geräteeignung vor der Downloadentscheidung.
 
@@ -93,6 +128,7 @@ Das App-Symbol trägt sieben weiße Streben mit runden Enden auf dunklem Verlauf
 | Pegel | Die [Aufnahmeleiste](../macOS/App/Overlay.swift) misst 164 × 58 Punkte. Dreizehn Streben liegen auf einem symmetrischen Bogen mit 7,2 Punkten Mittenabstand. Ein neuer Pegelwert trägt beim Anstieg 68 % und beim Abfall 20 % bei. |
 | Ziel | Das 32 Punkte große Symbol wechselt, ohne den Pegel zurückzusetzen. Bei unbekannter App erscheint ein Fragezeichen, bei einer Notiz ein Notizsymbol. VoiceOver nennt die App und unterscheidet ein noch offenes Feld von einem bestätigten Ziel. |
 | Verarbeitung | Die letzte Pegelform geht in 160 ms in eine Welle aus 13 Streben über. Eine Bewegung dauert 1,3 Sekunden und wiederholt sich ohne Ziffern bis zum Ende der Verarbeitung. Bei reduzierter Bewegung bleibt die Anzeige ruhig. **Allgemein → Aufnahmeleiste → Vorschau** zeigt zwei Sekunden künstlichen Pegel und eine Sekunde Verarbeitung ohne Mikrofon. |
+| Diktatfehler | Die Startprüfung und ein übernommener Originaltext bleiben still. Bei ausbleibendem Signal oder fehlender Stimme erscheint nach fünf Sekunden einmal ein Hinweis über der Leiste. Er nimmt keinen Fokus und verschwindet nach drei Sekunden oder beim Beenden der Aufnahme. Der rote Rand und die VoiceOver-Ansage bleiben auch bei reduzierter Bewegung erhalten. |
 
 Die Leiste sitzt mittig mit 24 Punkten Abstand zur unteren Kante der nutzbaren Bildschirmfläche. Sie enthält keine Schalter und übernimmt keinen Fokus. Bei mehreren Bildschirmen erscheint sie dort, wo der größte Teil des Zielfensters liegt. Sind dessen Grenzen unbekannt oder außerhalb der sichtbaren Flächen, bleibt sie beim Mauszeiger. Die interaktive Zielwahl folgt nach einem Klick dem Zeiger.
 

@@ -177,8 +177,8 @@ final class VoiceBars: NSView {
 @MainActor
 final class OverlayController {
     var enabled = true
-    private let panel = InactivePanel(
-        contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    private let panel = makePanel()
+    private var speechPanel: NSPanel?
     private let bars = VoiceBars(frame: NSRect(origin: .zero, size: VoiceBars.size))
     private var dismissal: DispatchWorkItem?
     private var demo: Task<Void, Never>?
@@ -190,7 +190,9 @@ final class OverlayController {
     private var meetingID: UUID?
     var onAction: (UUID, DraftAction) -> Void = { _, _ in }
 
-    init() {
+    private static func makePanel() -> NSPanel {
+        let panel = InactivePanel(
+            contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.level = .floating
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -200,6 +202,7 @@ final class OverlayController {
         panel.isExcludedFromWindowsMenu = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
         panel.animationBehavior = .none
+        return panel
     }
 
     deinit {
@@ -335,6 +338,7 @@ final class OverlayController {
         if panel.contentView === bars && demo == nil { hide() }
     }
     func hide() {
+        endSpeechAlert()
         stopFollowing()
         meetingID = nil
         promptID = nil
@@ -404,14 +408,67 @@ final class OverlayController {
         return panel.isVisible
     }
 
-    func toast(_ text: String, error: Bool) {
+    // Keep the meter visible and following its target during this one-off warning.
+    func speechAlert(_ text: String) {
+        guard enabled, speechPanel == nil else { return }
+        let item = FirstClick(rootView: ToastView(text: text, error: true))
+        item.wantsLayer = true
+        let size = item.fittingSize
+        let alert = Self.makePanel()
+        alert.ignoresMouseEvents = true
+        alert.hasShadow = false
+        alert.contentView = item
+        let anchor: NSRect
+        if panel.isVisible, panel.contentView === bars {
+            anchor = panel.frame
+            panel.addChildWindow(alert, ordered: .above)
+        } else {
+            let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+            guard let visible = screen?.visibleFrame else { return }
+            anchor = NSRect(x: visible.midX, y: visible.minY + 16, width: 0, height: 0)
+        }
+        let origin = NSPoint(x: round(anchor.midX - size.width / 2), y: anchor.maxY + 8)
+        alert.setFrame(NSRect(origin: origin, size: size), display: true)
+        speechPanel = alert
+        alert.orderFrontRegardless()
+        announceError(text, in: alert, item: item)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self, weak alert] in
+            guard let self, let alert, self.speechPanel === alert else { return }
+            self.endSpeechAlert()
+        }
+    }
+
+    func endSpeechAlert() {
+        guard let alert = speechPanel else { return }
+        alert.parent?.removeChildWindow(alert)
+        alert.close()
+        speechPanel = nil
+    }
+
+    private func announceError(_ text: String, in window: NSWindow, item: NSView) {
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let shake = CAKeyframeAnimation(keyPath: "transform.translation.x")
+            shake.values = [0, -4, 4, -2, 2, 0]
+            shake.duration = 0.26
+            item.layer?.add(shake, forKey: "error")
+        }
+        NSAccessibility.post(
+            element: window, notification: .announcementRequested,
+            userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+    }
+
+    func toast(_ text: String, error: Bool, copied: Bool = false) {
         guard enabled else { return }
-        hide()
-        let item = FirstClick(rootView: ToastView(text: text, error: error))
-        show(item, size: item.fittingSize, interactive: false)
+        let screen = panel.contentView === bars ? panel.screen : nil
+        let item = FirstClick(rootView: ToastView(text: text, error: error, copied: copied))
+        item.wantsLayer = true
+        let size = item.fittingSize
+        show(item, size: size, interactive: false)
+        if let screen { position(size, on: screen) }
+        if error { announceError(text, in: panel, item: item) }
         let hideLater = DispatchWorkItem { [weak self] in self?.hide() }
         dismissal = hideLater
-        DispatchQueue.main.asyncAfter(deadline: .now() + (error ? 6 : 2.2), execute: hideLater)
+        DispatchQueue.main.asyncAfter(deadline: .now() + (error ? 4.5 : 2.2), execute: hideLater)
     }
 
     // Replacing the panel for the same draft must invalidate the previous
@@ -445,7 +502,7 @@ struct MeetingHintPanel: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
-            WhisperMark(size: 36, animated: false)
+            SpokelloMark(size: 36, animated: false)
             VStack(alignment: .leading, spacing: 8) {
                 Text(tr("Meeting vorbereiten?")).font(.system(size: 16, weight: .semibold))
                 Text(
@@ -470,13 +527,22 @@ struct MeetingHintPanel: View {
 private struct ToastView: View {
     let text: String
     let error: Bool
+    var copied = false
     var body: some View {
-        Label(text, systemImage: error ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
-            .font(.system(size: 13, weight: .medium))
-            .padding(.horizontal, 18).padding(.vertical, 13)
-            .frame(maxWidth: 370)
-            .fixedSize(horizontal: false, vertical: true)
-            .background(.thickMaterial, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+        HStack(spacing: 10) {
+            Image(
+                systemName: copied
+                    ? "doc.on.clipboard.fill" : error ? "exclamationmark.circle.fill" : "checkmark.circle.fill"
+            )
+            .font(.system(size: 17)).foregroundStyle(copied ? Color.orange : error ? Color.red : Color.primary)
+            Text(verbatim: text).font(.system(size: 13, weight: .medium))
+                .fixedSize(horizontal: false, vertical: true).frame(width: 246, alignment: .leading)
+        }
+        .padding(.horizontal, 15).padding(.vertical, 11)
+        .background(.thickMaterial, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 17).stroke(error && !copied ? Color.red.opacity(0.6) : .clear))
+        .padding(.horizontal, 6).padding(.vertical, 1)
+        .accessibilityElement(children: .combine)
     }
 }
 

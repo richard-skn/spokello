@@ -1,4 +1,4 @@
-[Spokello](../README.md) · [Download](https://github.com/richard-skn/spokello/releases/tag/v0.1.2) · [Release notes](../CHANGELOG.md)
+[Spokello](../README.md) · [Download](https://github.com/richard-skn/spokello/releases/tag/v0.1.3) · [Release notes](../CHANGELOG.md)
 
 # Spokello documentation
 
@@ -39,7 +39,6 @@ Weitere Anleitungen erklären die [Übergabe pro App](UEBERGABESTATUS.md), den [
 | [Linux desktop](en/LINUX.md) | [Linux-Desktop](LINUX.md) |
 | [Arch Linux and Omarchy packages](en/ARCH-PAKET.md) | [Pakete für Arch Linux und Omarchy](ARCH-PAKET.md) |
 | [Arch command-line client](en/ARCH-LINUX.md) | [Kommandozeile unter Arch Linux](ARCH-LINUX.md) |
-| [Android companion](en/ANDROID.md) | [Android-App](ANDROID.md) |
 
 ## Understand the code
 

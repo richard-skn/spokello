@@ -1,36 +1,41 @@
 import SwiftUI
 
-/// These are actual controls. Practice runs the same gesture state machine as dictation
-/// in its own lane; it never starts an input device.
-struct PracticeKeyboard: View {
-    @EnvironmentObject private var model: AppModel
-    let shortcut: Shortcut
+#if SPOKELLO_DEV
+    /// These are actual controls. Practice runs the same gesture state machine as dictation
+    /// in its own lane; it never starts an input device.
+    struct PracticeKeyboard: View {
+        @EnvironmentObject private var model: AppModel
+        let shortcut: Shortcut
 
-    var body: some View {
-        PressPad(
-            label: tr("Tastenkürzel ausprobieren, {0}", shortcut.spokenKeys),
-            changed: { model.practice(shortcut, down: $0) },
-            accessible: {
-                model.practice(shortcut, down: true)
-                model.practice(shortcut, down: false)
-            }
-        ) {
-            HStack(spacing: 12) {
-                ForEach(Array(shortcut.keys.enumerated()), id: \.offset) { _, symbol in
-                    PracticeKey(symbol: symbol, pressed: model.practiceActive)
+        var body: some View {
+            PressPad(
+                label: tr("Tastenkürzel ausprobieren, {0}", shortcut.spokenKeys),
+                changed: { model.practice(shortcut, down: $0) },
+                accessible: {
+                    model.practice(shortcut, down: true)
+                    model.practice(shortcut, down: false)
                 }
-            }.padding(.vertical, 11)
+            ) {
+                HStack(spacing: 12) {
+                    ForEach(Array(shortcut.keys.enumerated()), id: \.offset) { _, symbol in
+                        PracticeKey(symbol: symbol, pressed: model.practiceActive)
+                    }
+                }.padding(.vertical, 11)
+            }
+            .accessibilityValue(model.practiceLabel)
+            .focusEffectDisabled()
+            .help(tr("Hier klicken oder mit der Leertaste testen. Das Mikrofon bleibt aus."))
+            .disabled(model.busy || model.editingKey != nil)
         }
-        .accessibilityValue(model.practiceLabel)
-        .help(tr("Hier drücken oder die Tasten auf der Tastatur ausprobieren. Das Mikrofon bleibt aus."))
-        .disabled(model.busy || model.editingKey != nil)
     }
-}
+#endif
 
-private struct PracticeKey: View {
+struct PracticeKey: View {
     let symbol: String
     let pressed: Bool
     @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.isFocused) private var focused
+    @UIState private var keyboardFocus = false
 
     private var modifier: String? {
         ["⌃": "control", "⌥": "option", "⌘": "command", "⇧": "shift"][symbol]
@@ -53,9 +58,13 @@ private struct PracticeKey: View {
             }
         }
         .frame(width: modifier == nil ? 79 : 91, height: 76)
-        .foregroundStyle(pressed ? Color.actionLabel : Color.primary)
-        .background(pressed ? Color.whisperAction : Color.surface, in: tile)
-        .overlay(tile.strokeBorder(pressed ? Color.whisper : Color.edge))
+        // A click depresses the key. Only keyboard navigation needs a visible focus cue.
+        .foregroundStyle(Color.primary)
+        .background(Color.surface, in: tile)
+        .overlay(tile.strokeBorder(keyboardFocus ? Color.whisper : Color.edge, lineWidth: keyboardFocus ? 2 : 1))
+        .onChange(of: focused && !pressed) { _, active in
+            keyboardFocus = active && ControlMotion.keyboard
+        }
         .background {
             tile.fill(Color.edge)
                 .offset(y: depth)
@@ -74,12 +83,17 @@ struct SetupArtwork: View {
     var body: some View {
         Group {
             switch step {
-            case 1: symbol("mic.fill", badge: model.permissionsReady ? "checkmark" : "text.cursor")
+            case 1:
+                if !model.insertionReady {
+                    symbol("gearshape", badge: "plus")
+                } else {
+                    symbol("mic.fill", badge: model.permissionsReady ? "checkmark" : "text.cursor")
+                }
             case 2:
                 symbol(
                     model.prefs.isLocal ? "internaldrive.fill" : "key.fill",
                     badge: model.speechReady ? "checkmark" : "lock.fill")
-            case 3: WhisperMark(size: 74)
+            case 3: SpokelloMark(size: 74)
             default: menu
             }
         }.accessibilityHidden(true)

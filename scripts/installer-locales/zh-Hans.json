@@ -1,10 +1,10 @@
 {
   "Ziehe Spokello in den Ordner „Programme“.": "将 Spokello 拖到“应用程序”文件夹。",
   "Spokello aktualisieren?": "更新 Spokello？",
-  "Whisperless durch Spokello ersetzen?": "要用 Spokello 替换 Whisperless 吗？",
-  "Spokello (Build {1}) ersetzt Whisperless (Build {0}). Einstellungen, Diktate und Notizen bleiben erhalten. macOS kann erneut nach Freigaben fragen.": "Spokello（构建版本 {1}）将替换 Whisperless（构建版本 {0}）。你的设置、听写记录和笔记将会保留。macOS 可能会再次请求授权。",
+  "Bisherige Version durch Spokello ersetzen?": "要用 Spokello 替换 旧版本 吗？",
+  "Spokello (Build {1}) ersetzt die bisherige Version (Build {0}). Einstellungen, Diktate und Notizen bleiben erhalten. macOS kann erneut nach Freigaben fragen.": "Spokello（构建版本 {1}）将替换 旧版本（构建版本 {0}）。你的设置、听写记录和笔记将会保留。macOS 可能会再次请求授权。",
   "Ersetzen": "替换",
-  "Ziehe Spokello auf „Programme“, um Whisperless zu ersetzen.": "将 Spokello 拖到“应用程序”以替换 Whisperless。",
+  "Ziehe Spokello auf „Programme“, um die bisherige Version zu ersetzen.": "将 Spokello 拖到“应用程序”以替换 旧版本。",
   "Build {0} wird durch Build {1} ersetzt. Die Einstellungen und deine Diktate bleiben erhalten.": "构建版本 {1} 将替换构建版本 {0}。你的设置和听写内容会保留。",
   "Aktualisieren": "更新",
   "Abbrechen": "取消",

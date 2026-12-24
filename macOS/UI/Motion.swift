@@ -57,7 +57,7 @@ extension View {
 
 /// Use the platform switch for pointer dragging, keyboard and VoiceOver.
 /// A change confirmed by a sheet follows the same path as a direct click.
-struct WhisperSwitch: ToggleStyle {
+struct SpokelloSwitch: ToggleStyle {
     @Environment(\.accessibilityReduceMotion) private var reduced
     func makeBody(configuration: Configuration) -> some View {
         Toggle(configuration)

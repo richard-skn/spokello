@@ -163,7 +163,7 @@ private struct MeetingContent: View {
         VStack(alignment: .leading, spacing: 13) {
             HStack(spacing: 12) {
                 Toggle(tr("Anrufe erkennen"), isOn: $model.prefs.detectsMeetings)
-                    .toggleStyle(WhisperSwitch()).controlSize(.small)
+                    .toggleStyle(SpokelloSwitch()).controlSize(.small)
                     .disabled(!MeetingDetection.supported || unavailable)
                     .help(tr("Erkennt Mikrofonaktivität von Anruf-Apps ab macOS 14.2."))
                 Button {
@@ -433,7 +433,7 @@ struct MeetingAppsView: View {
             .foregroundStyle(Color.supportingText)
             if model.prefs.detectsMeetings {
                 Toggle(tr("Plattform im Browser erkennen"), isOn: $model.prefs.recognizesMeetingSites)
-                    .toggleStyle(WhisperSwitch()).disabled(!model.meeting.available(model))
+                    .toggleStyle(SpokelloSwitch()).disabled(!model.meeting.available(model))
                 HelpLine(
                     tr(
                         "Bei einem Mikrofonhinweis die Adresse der aktiven Browserseite lokal prüfen, etwa für Google Meet oder Teams. Keine Speicherung und kein automatischer Aufnahmestart."

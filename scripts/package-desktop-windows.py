@@ -166,7 +166,7 @@ def icons(tmp):
     index = bytearray(struct.pack("<HHH", 0, 1, len(sizes)))
     images = bytearray()
     for size in sizes:
-        svg = ROOT / "linux/icons" / ("spokello-mini.svg" if size <= 32 else "whisperless.svg")
+        svg = ROOT / "linux/icons" / ("spokello-mini.svg" if size <= 32 else "spokello.svg")
         png = tmp / f"{size}.png"
         if sys.platform == "darwin":
             command = ["sips", "-s", "format", "png", svg, "-Z", str(size), "--out", png]
@@ -271,6 +271,7 @@ def payload(tmp, files):
     # Only clean a path in a backup if that build already shipped it.
     first_build = {name: 10 for name in added}
     first_build["share/icons/Adwaita/symbolic/ui/window-close-symbolic.svg"] = 12
+    first_build["share/icons/Adwaita/symbolic/status/dialog-information-symbolic.svg"] = 13
     folders = {"": 0}
     for name, data in files.items():
         if not re.fullmatch(r"[A-Za-z0-9_+.-]+(?:/[A-Za-z0-9_+.-]+)*", name) or ".." in name:
@@ -339,8 +340,8 @@ def package(tmp, files, version, build):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--gtk", required=True, type=Path, help="Vorgebautes whisperless-gtk.exe")
-    parser.add_argument("--mcp", type=Path, help="Vorgebautes whisperless-mcp.exe für lokale Freigaben")
+    parser.add_argument("--gtk", required=True, type=Path, help="Vorgebautes spokello-gtk.exe")
+    parser.add_argument("--mcp", type=Path, help="Vorgebautes spokello-mcp.exe für lokale Freigaben")
     parser.add_argument("--runtime", type=Path, required=True, help="MSYS2 UCRT64 mit GTK 4")
     parser.add_argument("--notices", type=Path, help="Geprüfte Rust-Hinweise für Windows")
     parser.add_argument("--local-whisper", type=Path, help="Ausgabe von build-local-whisper-windows.sh")

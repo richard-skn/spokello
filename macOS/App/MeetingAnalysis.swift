@@ -100,7 +100,7 @@ final class MeetingAnalysis: ObservableObject {
                 }
                 switch result {
                 case .success(let report): self.report = report
-                case .failure(let error): self.issue = model.failureText(error, fallback: "WL-TEXT-01")
+                case .failure(let error): self.issue = model.failureText(error, fallback: "SP-TEXT-01")
                 }
             }
         }

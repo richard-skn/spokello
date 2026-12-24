@@ -1,10 +1,10 @@
 {
   "Ziehe Spokello in den Ordner „Programme“.": "Drag Spokello to the Applications folder.",
   "Spokello aktualisieren?": "Update Spokello?",
-  "Whisperless durch Spokello ersetzen?": "Replace Whisperless with Spokello?",
-  "Spokello (Build {1}) ersetzt Whisperless (Build {0}). Einstellungen, Diktate und Notizen bleiben erhalten. macOS kann erneut nach Freigaben fragen.": "Spokello (build {1}) will replace Whisperless (build {0}). Your settings, dictations and notes will be kept. macOS may ask for permissions again.",
+  "Bisherige Version durch Spokello ersetzen?": "Replace the previous version with Spokello?",
+  "Spokello (Build {1}) ersetzt die bisherige Version (Build {0}). Einstellungen, Diktate und Notizen bleiben erhalten. macOS kann erneut nach Freigaben fragen.": "Spokello (build {1}) will replace the previous version (build {0}). Your settings, dictations and notes will be kept. macOS may ask for permissions again.",
   "Ersetzen": "Replace",
-  "Ziehe Spokello auf „Programme“, um Whisperless zu ersetzen.": "Drag Spokello to Applications to replace Whisperless.",
+  "Ziehe Spokello auf „Programme“, um die bisherige Version zu ersetzen.": "Drag Spokello to Applications to replace the previous version.",
   "Build {0} wird durch Build {1} ersetzt. Die Einstellungen und deine Diktate bleiben erhalten.": "Build {1} will replace build {0}. Your settings and dictations will be kept.",
   "Aktualisieren": "Update",
   "Abbrechen": "Cancel",

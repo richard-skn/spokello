@@ -2,7 +2,7 @@
 
 # Spokello auf dem Mac bauen
 
-Spokello 0.1.2 läuft auf einem Mac mit **Apple Silicon und macOS 14 oder neuer**. Für eine fertige App folge der [Installationsanleitung](INSTALLATION.md). Zum Selbstbauen brauchst du die Apple Command Line Tools mit Swift, macOS-SDK und Python 3 sowie Rust über `rustup` in `$HOME/.cargo/bin`. Die [Toolchain](../rust-toolchain.toml) legt Rust 1.100.1 fest. Der Mac-Build verwendet Swift 6.4.2 im Sprachmodus Swift 5.
+Spokello 0.1.3 läuft auf einem Mac mit **Apple Silicon und macOS 14 oder neuer**. Für eine fertige App folge der [Installationsanleitung](INSTALLATION.md). Zum Selbstbauen brauchst du die Apple Command Line Tools mit Swift, macOS-SDK und Python 3 sowie Rust über `rustup` in `$HOME/.cargo/bin`. Die [Toolchain](../rust-toolchain.toml) legt Rust 1.100.1 fest. Der Mac-Build verwendet Swift 6.4.2 im Sprachmodus Swift 5.
 
 Führe die Befehle im Projektverzeichnis aus. Behalte die mitgelieferte `Cargo.lock` bei. Cargo lädt fehlende Pakete beim ersten Build. Zum Bauen brauchst du weder einen API-Schlüssel noch Mikrofonzugriff.
 
@@ -17,7 +17,7 @@ Ohne Argument entsteht der Debug-Build. Die Ausgaben liegen getrennt unter `dist
 
 Die Paketversion stammt aus [crates/core/Cargo.toml](../crates/core/Cargo.toml). In der App enthält der Schlüssel `WhisperlessVersion` die volle Version, `CFBundleShortVersionString` die drei numerischen Teile. Die separate Buildnummer `CFBundleVersion` steht in [Info.plist](../macOS/Resources/Info.plist). Das App-Symbol erzeugt `scripts/icon.swift` im Buildverzeichnis.
 
-`WHISPERLESS_LOCAL_REVISION=2 ./scripts/build.sh release` kennzeichnet einen lokalen Build zusätzlich mit `+local.2`. Gültig sind ganze Zahlen von 1 bis 999 ohne führende Nullen. Die veröffentlichte Paketversion und `CFBundleVersion` bleiben dabei unverändert. Ohne Variable entfällt der Zusatz.
+`SPOKELLO_LOCAL_REVISION=2 ./scripts/build.sh release` kennzeichnet einen lokalen Build zusätzlich mit `+local.2`. Gültig sind ganze Zahlen von 1 bis 999 ohne führende Nullen. Die veröffentlichte Paketversion und `CFBundleVersion` bleiben dabei unverändert. Ohne Variable entfällt der Zusatz.
 
 Für den Release-Build erzeugt das [Inventarskript](ABHAENGIGKEITEN.md) vor dem Signieren die Datei `Contents/Resources/ThirdPartyNotices.txt`. Es verwendet Python 3 und die zugehörigen Cargo-Archive aus dem lokalen Cache. Über **Spokello → Hinweise zu den Rust-Paketen …** öffnest du diese Datei. Die Paketprüfung vergleicht sie mit einem frisch erzeugten Bericht. Für die fertige App sind keine Entwicklerwerkzeuge erforderlich.
 
@@ -37,6 +37,33 @@ Für `release` kürzt Rust mit `--remap-path-prefix` die Pfade zum Projekt, zum 
 
 Vor dem Ersetzen der bisherigen App durchsucht das Skript das signierte Release-Bundle nach den lokalen Verzeichnissen und typischen macOS-Benutzer- und Temporärpfaden im Klartext. Bei einem Treffer oder einem Lesefehler bricht es ab. Die Prüfung erfasst keine beliebig codierten Daten oder isolierten Namen. Debug-Builds dürfen weiterhin lokale Pfade zur Fehlersuche enthalten. Für die Weitergabe nur den geprüften Release-Build verwenden.
 
+## Spokello Dev
+
+[Spokello Dev](../scripts/spokello-dev.sh) ist eine lokale Mac-App zum Durchgehen des [Einrichtungsablaufs](DESIGN.md#mac-einrichtung). Sie verwendet den Rust-Kern und die regulären SwiftUI-Ansichten mit einem eigenen [Einstieg](../macOS/Developer/DevApp.swift). Die normale App kann dabei weiterlaufen.
+
+```sh
+./scripts/spokello-dev.sh
+```
+
+Das Skript baut, signiert, prüft und öffnet `~/Applications/Spokello Dev.app` mit violettem Symbol. Vor dem nächsten Bau nur **Spokello Dev** beenden. Das Skript ersetzt ausschließlich eine erkannte, beendete Dev-Kopie. Bei einem fremden Ziel bricht es ab. Zum Entfernen die Dev-App beenden und nur diese Kopie im Finder in den Papierkorb legen.
+
+| Menü **Entwicklung** | Wirkung |
+| --- | --- |
+| **Neuen Entwurf öffnen** · ⇧⌘1 | Am Anfang der geführten Einrichtung starten. |
+| **Bisherige Einrichtung öffnen** · ⇧⌘2 | Dieselben Einstellungen im bisherigen Ablauf prüfen. |
+| **Zur Übersicht** · ⇧⌘0 | Die reguläre Oberfläche mit dem Dev-Profil öffnen. |
+| **Direkt zum Beispieldiktat** | Die benötigten Testfreigaben und das gewählte Modell bereitstellen. Auf die Tasten im Fenster klicken oder bei Tastaturfokus die Leertaste benutzen. |
+| **Freigaben simulieren** / **Simulierte Freigaben zurücksetzen** | Den Zustand im Testprofil ändern. |
+| **System**, **Hell**, **Dunkel** | Nur die Darstellung der Dev-App umstellen. |
+
+Im Entwurf kannst du mit dem Trackpad horizontal wischen oder die freie Fläche mit der Maus nach links oder rechts ziehen. Für den nächsten Schritt geht es nach links. Ein kurzer Zug kehrt zur Ausgangsposition zurück. Return wählt die Hauptaktion, ⌘[ führt zurück. Wischen allein erteilt keine Freigabe, lädt kein Modell und verbindet keinen Anbieter.
+
+Die lokale Datenbank liegt in `~/Library/Application Support/Spokello Dev/`. Einstellungen, letzter Einrichtungsschritt und simulierte Freigaben liegen bei regulärem Beenden in der eigenen Einstellungsdomäne `app.whisperless.macos.dev`. Sie bleiben beim Austausch des Programms erhalten. In der Vorschau verwenden wir Beispieldaten. Keine echten Schlüssel eingeben. Mikrofon, globales Kürzel, Einfügen in fremde Apps, Schlüsselbundzugriff für Anbieter, Modelltransfer, Anmeldeobjekt und Aktualisierung sind für die Einrichtung deaktiviert oder simuliert. Der normale Build bindet weder `macOS/Developer` noch die zusätzlichen Texte der Vorschau ein.
+
+Unter **Anbieter → Lokal · Open Source** simuliert **Laden** den Fortschritt, die Prüfung und den Abschluss. **Abbrechen** beendet die Simulation ohne Erfolgsmeldung. Auch die Suche nach einem Modell im Bereich Hugging Face verwendet in dieser Vorschau nur den lokalen Katalog. In der Einrichtung wird das ausgewählte Modell sofort simuliert.
+
+Für die [Ablauf- und Bildprüfung](../macOS/Developer/DevCheck.swift) ab macOS 14.4 genügt `./scripts/spokello-dev.sh --check`. Sie verwendet eine temporäre Datenbank und eine eigene Kennung, installiert keine App und legt PNGs unter `target/spokello-design/<ID>/` ab. Bei aktivem Bildschirm erfasst sie ausschließlich das eigene Testfenster über `SCShareableContent.currentProcess`. Bei gesperrtem oder schlafendem Bildschirm rendert sie die eigenen Ansichten mit deckender Navigation. Diese Bilder tragen das Präfix `deckend-` und eignen sich nicht zur Beurteilung von Glas.
+
 ## Installationspakete erstellen
 
 Wirf eine bereits geöffnete DMG desselben Namens aus. Wenn du eine ältere Version behalten möchtest, sichere das Image zusammen mit Prüfsumme und Buildangaben außerhalb des Ausgabeordners. Für die reguläre Paketprüfung brauchst du einen unveränderten Quellstand.
@@ -44,20 +71,20 @@ Wirf eine bereits geöffnete DMG desselben Namens aus. Wenn du eine ältere Vers
 ```sh
 ./scripts/package.sh release
 ./scripts/verify-package.sh
-(cd dist && shasum -a 256 -c Spokello-0.1.2.dmg.sha256)
+(cd dist && shasum -a 256 -c Spokello-0.1.3.dmg.sha256)
 ```
 
-Das Skript baut die Release-App erneut und erzeugt für Version `0.1.2` die folgenden Dateien.
+Das Skript baut die Release-App erneut und erzeugt für Version `0.1.3` die folgenden Dateien.
 
 | Datei unter `dist/` | Zweck |
 | --- | --- |
-| `Spokello-0.1.2.dmg` | Komprimiertes Image mit der App „Spokello installieren“ |
-| `Spokello-0.1.2.dmg.sha256` | SHA-256 der exakten Image-Datei |
-| `Spokello-0.1.2.dmg.build.txt` | Version, Buildprofil, Quellprüfsumme, Architektur, macOS-, SDK-, Rust- und Swift-Version |
-| `installer/Spokello-0.1.2-Installer.zip` | Dieselbe animierte Installationshilfe wie in der DMG |
-| `installer/Spokello-0.1.2-Installer.zip.sha256` | SHA-256 des Archivs |
-| `installer/Spokello-0.1.2-macos-arm64.zip` | Direktes App-Paket mit `Spokello.app` im Stammverzeichnis, für den [Updater](UPDATES.md) |
-| `installer/Spokello-0.1.2-macos-arm64.zip.sha256` | SHA-256 des direkten Pakets |
+| `Spokello-0.1.3.dmg` | Komprimiertes Image mit der App „Spokello installieren“ |
+| `Spokello-0.1.3.dmg.sha256` | SHA-256 der exakten Image-Datei |
+| `Spokello-0.1.3.dmg.build.txt` | Version, Buildprofil, Quellprüfsumme, Architektur, macOS-, SDK-, Rust- und Swift-Version |
+| `installer/Spokello-0.1.3-Installer.zip` | Dieselbe animierte Installationshilfe wie in der DMG |
+| `installer/Spokello-0.1.3-Installer.zip.sha256` | SHA-256 des Archivs |
+| `installer/Spokello-0.1.3-macos-arm64.zip` | Direktes App-Paket mit `Spokello.app` im Stammverzeichnis, für den [Updater](UPDATES.md) |
+| `installer/Spokello-0.1.3-macos-arm64.zip.sha256` | SHA-256 des direkten Pakets |
 
 ### Vorhandene App neu verpacken
 
@@ -91,10 +118,10 @@ Vor dem Ersetzen eines gleichnamigen Images prüft das Skript, ob es noch eingeb
 
 Für ein lokal gebautes Paket mit unveröffentlichten Änderungen vergleicht `./scripts/verify-package.sh --local` Projektversion, Fingerabdruck der Build-Eingaben und Paketdateien. Diese Variante bestätigt keinen unveränderten Quellstand.
 
-Für den [signierten Katalog](UPDATES.md) von 0.1.2 benötigst du die fünf unveränderten Desktop-Pakete und die Android-APK mit den zugehörigen SHA-256-Dateien sowie `Spokello-Update-v1.json` und `Spokello-Update-v1.sig`. Setze PACKAGE_DIR auf den Paketordner. Die Prüfung kontrolliert Signatur, Ablaufdatum und Pakete.
+Für den [signierten Katalog](UPDATES.md) von 0.1.3 benötigst du die fünf unveränderten Desktop-Pakete mit den zugehörigen SHA-256-Dateien sowie `Spokello-Update-v1.json` und `Spokello-Update-v1.sig`. Setze PACKAGE_DIR auf den Paketordner. Die Prüfung kontrolliert Signatur, Ablaufdatum und Pakete.
 
 ```sh
-python3 scripts/sign-updates.py --verify "$PACKAGE_DIR"
+python3 scripts/sign-updates.py --desktop-only --verify "$PACKAGE_DIR"
 ```
 
 Verwende `--macos-only` nur für einen Katalog, der allein für das direkte Mac-ZIP signiert wurde. Ein selbst gebautes ZIP kann sich vom veröffentlichten Paket unterscheiden.
@@ -112,13 +139,13 @@ Aus einem vertrauenswürdigen Quellordner baut und installiert `./scripts/instal
 Für ein Update einer bereits nach Programme kopierten App über die eigene DMG-Datei beendest du zuerst Spokello mit ⌘Q. Das Skript erkennt die aktuelle Struktur und die klassische DMG mit zwei Symbolen. Bei einem lokal neu verpackten Build verwende den Pfad unter `dist/installer/local/`.
 
 ```sh
-./scripts/install.sh --system --update --from-dmg dist/Spokello-0.1.2.dmg
+./scripts/install.sh --system --update --from-dmg dist/Spokello-0.1.3.dmg
 ```
 
 Der Installer verlangt die passende SHA-256-Begleitdatei. Damit erkennt er eine beschädigte Kopie. Wer beide Dateien austauschen kann, kann eine neue Prüfsumme beilegen. Vergleiche sie vor der Weitergabe zusätzlich mit einem unabhängig erhaltenen, vertrauenswürdigen Wert.
 
 Die Installation prüft Kennung, Version, Signatur, Architektur und Dateiinhalte, bevor sie das Ziel auf demselben Volume austauscht. Erst der Schalter `--update` erlaubt das Ersetzen einer erkannten App. Bei einem fehlgeschlagenen letzten Verschieben stellt das Skript den bisherigen Stand nach Möglichkeit wieder her. Sichere vorher die bisherige App, wenn du sie später wieder verwenden möchtest. Das Skript startet keine App und ändert keine persönlichen Daten, Anmeldeobjekte oder Zugriffsrechte der App.
 
-0.1.2 hat eine lokale Ad-hoc-Signatur. Die App ist weder mit einer Apple Developer ID signiert noch von Apple notarisiert. Nach einem Neubau kann macOS Berechtigungen erneut abfragen. Die Buildskripte starten keine App, laden keine Pakete hoch und erteilen keine Berechtigungen.
+0.1.3 hat eine lokale Ad-hoc-Signatur. Die App ist weder mit einer Apple Developer ID signiert noch von Apple notarisiert. Nach einem Neubau kann macOS Berechtigungen erneut abfragen. Die regulären Buildskripte starten keine App, laden keine Pakete hoch und erteilen keine Berechtigungen.
 
 Unter Arch Linux verwendet dasselbe [Skript](../scripts/install.sh) einen [eigenen Installationsweg](ARCH-LINUX.md).

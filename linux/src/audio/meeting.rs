@@ -120,7 +120,7 @@ impl Recording {
             let (before, after) = parts.split_at_mut(index);
             let left = &mut before[index - 1];
             let right = &mut after[0];
-            let carry = whisperless_core::meeting_tail_bytes(left, right);
+            let carry = spokello_core::meeting_tail_bytes(left, right);
             if carry > 0 {
                 let cut = left.len() - carry;
                 right.splice(..0, left[cut..].iter().copied());

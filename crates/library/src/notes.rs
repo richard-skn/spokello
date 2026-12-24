@@ -41,7 +41,7 @@ fn search_terms(query: &str) -> (&'static str, String) {
     // indexes a whole run. Reuse history's literal term matching across title and body.
     if query.chars().any(han_or_kana) {
         return (
-            "wl_history_match(?1,title,body,'') IS NOT NULL",
+            "sp_history_match(?1,title,body,'') IS NOT NULL",
             query.to_owned(),
         );
     }

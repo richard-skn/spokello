@@ -65,14 +65,29 @@ impl Cancellation {
 }
 
 impl Session {
-    /// Read only the chosen OpenAI file model. Reuse this job's connection for the upload.
+    /// Local setup only. No key, DNS lookup or connection until an actual request.
+    pub fn prepare(&self) {
+        let _ = self.connection();
+    }
+
+    fn connection(&self) -> Result<&(Client, Runtime), String> {
+        self.connection
+            .get_or_init(|| Ok((client()?, runtime()?)))
+            .as_ref()
+            .map_err(Clone::clone)
+    }
+
+    /// Check the selected speech provider without audio. Reuse the connection for the upload.
     pub fn check_dictation(&self, key: &str, model: &str) -> Result<(), String> {
-        check_openai_choice(model, false)?;
+        if provider_for_model(model)? == "openai" {
+            check_openai_choice(model, false)?;
+        }
         self.check_key(key, model, START_TIMEOUT)
     }
 
     fn check_key(&self, key: &str, model: &str, timeout: Duration) -> Result<(), String> {
         let (provider, id) = Provider::resolve(model)?;
+        self.job.step("model.check", None);
         let data = self.send(provider, key, |client, base| {
             client
                 .get(format!("{base}/{}", provider.check_path(id)))
@@ -104,6 +119,7 @@ impl Session {
         {
             return Err("Die Aufnahme ist für das gewählte Modell zu kurz.".into());
         }
+        self.job.step("transcribe", None);
         let data = if provider == Provider::Deepgram {
             let languages = config.language_codes()?;
             self.send(provider, key, |client, base| {
@@ -149,6 +165,7 @@ impl Session {
         self.job.check()?;
         let body = rewrite_body(config, action, text)?;
         let (provider, _) = Provider::resolve(text_credential_model(&config.text_model)?)?;
+        self.job.step("rewrite", None);
         let path = match provider {
             Provider::OpenAI => "responses",
             Provider::Anthropic => "messages",
@@ -216,18 +233,27 @@ impl Session {
             "authorization"
         };
         let base = provider.base();
-        let (client, runtime) = self
-            .connection
-            .get_or_init(|| Ok((client()?, runtime()?)))
-            .as_ref()
-            .map_err(Clone::clone)?;
+        let (client, runtime) = self.connection()?;
         runtime.block_on(self.job.run(async {
             let mut request = request(client, base).header(header, token);
             if provider == Provider::Anthropic {
                 request = request.header("anthropic-version", "2026-10-21");
             }
+            let transport_error = |error: reqwest::Error| {
+                let timed_out = error.is_timeout();
+                self.job.step(
+                    if timed_out {
+                        "http.timeout"
+                    } else {
+                        "http.network"
+                    },
+                    None,
+                );
+                if timed_out { TIMEOUT } else { NETWORK }.to_owned()
+            };
             let mut response = request.send().await.map_err(transport_error)?;
             let status = response.status();
+            self.job.step("http", Some(status.as_u16()));
             let mut body = Vec::new();
             while let Some(chunk) = response.chunk().await.map_err(transport_error)? {
                 if body.len() + chunk.len() > MAX_RESPONSE {
@@ -237,6 +263,14 @@ impl Session {
             }
             let data = serde_json::from_slice::<Value>(&body);
             if !status.is_success() {
+                if let Ok(value) = &data {
+                    self.job.provider_error(&value["error"]);
+                }
+                if matches!(status.as_u16(), 400 | 422)
+                    && data.as_ref().is_ok_and(|v| language_error(&v["error"]))
+                {
+                    return Err(LANGUAGE.into());
+                }
                 let code = data.as_ref().ok().and_then(|v| {
                     v["error"]["code"]
                         .as_str()
@@ -295,10 +329,6 @@ fn client() -> Result<Client, String> {
         .timeout(Duration::from_secs(120))
         .build()
         .map_err(|_| NETWORK.into())
-}
-
-fn transport_error(error: reqwest::Error) -> String {
-    if error.is_timeout() { TIMEOUT } else { NETWORK }.into()
 }
 
 pub(super) fn rewrite_body(config: &Config, action: &str, text: &str) -> Result<Value, String> {

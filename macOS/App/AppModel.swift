@@ -15,6 +15,7 @@ struct Notice: Identifiable {
     let text: String
     let error: Bool
     let issueID: UUID?
+    let downloadedModel: String?
 }
 
 final class InputLevel: ObservableObject {
@@ -36,6 +37,10 @@ final class AppModel: NSObject, ObservableObject {
                 refreshMenu()
             }
             if oldValue.appearance != prefs.appearance { applyAppearance() }
+            if oldValue.excluded != prefs.excluded, let target = blockedInsertionApp, prefs.excludes(target) {
+                blockedInsertionApp = nil
+                stopPermissionSetup()
+            }
             if oldValue.microphone != prefs.microphone || oldValue.excluded != prefs.excluded
                 || oldValue.meetingApps != prefs.meetingApps
             {
@@ -95,6 +100,7 @@ final class AppModel: NSObject, ObservableObject {
     @Published var setup = true {
         didSet {
             if setup != oldValue {
+                if !setup { clearProbe() }
                 refreshMenu()
                 updateMeetingDetection()
             }
@@ -104,6 +110,7 @@ final class AppModel: NSObject, ObservableObject {
     @Published var notice: Notice?
     @Published var lastIssue: IssueReport?
     @Published var issuePreview: IssueReport?
+    @Published var showingDiagnosticLog = false
     @Published var liveRecovery: String?
     @Published var liveRecoveryRequest: String?
     @Published var storedProviders = Set<String>()
@@ -136,11 +143,14 @@ final class AppModel: NSObject, ObservableObject {
     let meetingDetection = MeetingDetection()
     var meetingSiteLookup: Task<Void, Never>?
     @Published var keyBusy = false
+    @Published var expiredProvider: String?
     var keyLookupID = UUID()
     @Published var keyResult = ""
     @Published var keyProblem = false
     @Published var keyFieldID = UUID()
     @Published var granted = false
+    @Published var blockedInsertionApp: String?
+    @Published var permissionTask: Task<Void, Never>?
     @Published var inputAccess = false
     @Published var micPermission = AVAuthorizationStatus.notDetermined
     @Published var autostart = SMAppService.Status.notRegistered
@@ -172,6 +182,8 @@ final class AppModel: NSObject, ObservableObject {
     @Published var settings: Fields = [:] {
         didSet {
             if oldValue.flag("privateMode") != privateMode {
+                blockedInsertionApp = nil
+                stopPermissionSetup()
                 clearProbe()
                 retryResult = nil
                 clearDiagnostics()
@@ -279,10 +291,21 @@ final class AppModel: NSObject, ObservableObject {
         prefs.microphone.isEmpty ? !devices.isEmpty : devices.contains { $0.uid == prefs.microphone }
     }
     var shortcutsReady: Bool { shortcutError.isEmpty && prefs.visibleShortcuts.contains(where: \.enabled) }
-    var permissionsReady: Bool { hasMic && granted }
+    var needsInsertion: Bool {
+        prefs.visibleShortcuts.contains { $0.enabled && $0.destination != .note }
+    }
+    var insertionReady: Bool { !needsInsertion || (granted && blockedInsertionApp == nil) }
+    var needsInputAccess: Bool {
+        // For a normal shortcut no keyboard monitor is needed. Insertion access
+        // already covers modifier keys, so never request both by default.
+        !needsInsertion && !granted
+            && prefs.visibleShortcuts.contains { $0.enabled && MacChord.modifier(for: $0.code) != nil }
+    }
+    var permissionsReady: Bool { hasMic && insertionReady && (!needsInputAccess || inputAccess) }
     var setupPending: Bool { setup || !prefs.complete }
     var ready: Bool {
-        !isLocked && !setupPending && speechReady && permissionsReady && microphoneAvailable && shortcutsReady
+        !isLocked && !setupPending && speechReady && expiredProvider != prefs.provider
+            && permissionsReady && microphoneAvailable && shortcutsReady
     }
     var status: String {
         if isLocked { return tr("Gesperrt") }
@@ -293,8 +316,10 @@ final class AppModel: NSObject, ObservableObject {
         if setupPending { return tr("Einrichtung") }
         if !shortcutsReady { return tr("Kürzel prüfen") }
         if !speechReady { return prefs.isLocal ? tr("Modell prüfen") : tr("Schlüssel fehlt") }
+        if expiredProvider == prefs.provider { return tr("Schlüssel abgelaufen") }
         if !hasMic || !microphoneAvailable { return tr("Mikrofon prüfen") }
-        if !granted { return tr("Einfügen fehlt") }
+        if !insertionReady { return tr("Einfügen fehlt") }
+        if needsInputAccess && !inputAccess { return tr("Zugriff fehlt") }
         return privateMode ? tr("Privatmodus") : tr("Bereit")
     }
 
@@ -311,11 +336,11 @@ final class AppModel: NSObject, ObservableObject {
             try reload()
             if windowRows == .open { windowRows = .prepared }
         } catch {
-            startupError = error.localizedDescription
+            startupError = error.spokelloMessage
             return
         }
         meeting.onFailure = { [weak self] error, code in
-            self?.failureText(error, fallback: code) ?? error.localizedDescription
+            self?.failureText(error, fallback: code) ?? error.spokelloMessage
         }
         meeting.onTranscribed = { [weak self] text, plan in
             guard let self, plan == MeetingPlan(self.prefs) else { return }
@@ -390,6 +415,10 @@ final class AppModel: NSObject, ObservableObject {
 
     func refreshPermissions() {
         guard !isolated, !closing, !isLocked else { return }
+        if let target = blockedInsertionApp, MacTextTarget.canAccess(target) {
+            blockedInsertionApp = nil
+            refreshMenu()
+        }
         applyPermissions(
             microphone: MacMicrophone.permission, insertion: MacTextTarget.trusted,
             input: CGPreflightListenEventAccess())
@@ -409,11 +438,10 @@ final class AppModel: NSObject, ObservableObject {
             meeting.microphoneRevoked()
             if let take = active, !take.retry, phase == .listening {
                 cancel(silent: true)
-                refreshIssue("WL-MIC-03")
+                refreshIssue("SP-MIC-03")
                 report(tr("Der Mikrofonzugriff fehlt. Die Aufnahme wurde verworfen."), error: true, issue: true)
             }
         }
-        if insertion { accessHelper.close() }
         if changed {
             if !insertion {
                 observing?.stopObserving()
@@ -433,7 +461,7 @@ final class AppModel: NSObject, ObservableObject {
             }
             if modifierWatch != nil {
                 cancel(silent: true)
-                refreshIssue("WL-SHORTCUT-01")
+                refreshIssue("SP-SHORTCUT-01")
                 report(tr("Diktat abgebrochen.") + " " + shortcutError, error: true, issue: true)
             }
         } else if (insertion || monitoring) && shortcuts.modifiersPaused {
@@ -460,7 +488,7 @@ final class AppModel: NSObject, ObservableObject {
     func navigate(_ page: SectionID) {
         overlay.dismissMeetingHint()
         if setup || selected != page { cancelListeningProbe() }
-        accessHelper.close()
+        stopPermissionSetup()
         endEditingKey()
         stopMeter()
         stopPlayback()
@@ -472,43 +500,47 @@ final class AppModel: NSObject, ObservableObject {
 
     func dismissSetup() {
         cancelListeningProbe()
-        accessHelper.close()
+        stopPermissionSetup()
         stopMeter()
         clearPractice()
         endEditingKey()
         prefs.complete = true
         prefs.step = 0
+        prefs.choosingRoute = nil
         setup = false
         selected = .home
     }
 
     func resumeSetup() {
         guard !prefs.complete, !setup, !busy, !isLocked, !closing, reviewDraft == nil else { return }
-        goToStep(prefs.step)
+        goToStep(prefs.step, choosingRoute: prefs.choosingRoute == true)
         showApp()
     }
 
-    func goToStep(_ step: Int) {
+    func goToStep(_ step: Int, choosingRoute: Bool = false) {
         if !setup || step != prefs.step { cancelListeningProbe() }
-        accessHelper.close()
+        stopPermissionSetup()
         endEditingKey()
         clearPractice()
         stopMeter()
+        prefs.choosingRoute = step == 0 && choosingRoute ? true : nil
         prefs.step = max(0, min(Preferences.lastSetupStep, step))
         setup = true
         updateSystem()
     }
 
-    func report(_ message: String, error: Bool = false, probe: Bool = false, issue: Bool = false) {
+    func report(
+        _ message: String, error: Bool = false, probe: Bool = false, issue: Bool = false, downloadedModel: String? = nil
+    ) {
         if error && probe && showsProbe {
             probeError = message
             return
         }
-        let item = Notice(text: message, error: error, issueID: error && issue ? lastIssue?.id : nil)
+        let item = Notice(
+            text: message, error: error, issueID: error && issue ? lastIssue?.id : nil, downloadedModel: downloadedModel)
         notice = item
-        if !mainVisible && !busy && !isLocked {
-            let prefix = (item.issueID != nil ? lastIssue?.code : nil).map { $0 + " · " } ?? ""
-            overlay.toast(prefix + message, error: error)
+        if (!mainVisible || (error && issue)) && !busy && !isLocked {
+            overlay.toast(message, error: error)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + (error ? 9 : 4)) { [weak self] in
             if self?.notice?.id == item.id { self?.notice = nil }
@@ -516,7 +548,7 @@ final class AppModel: NSObject, ObservableObject {
     }
 
     func showError(_ error: Error, probe: Bool = false, issue: Bool = false) {
-        report(error.localizedDescription, error: true, probe: probe, issue: issue)
+        report(error.spokelloMessage, error: true, probe: probe, issue: issue)
     }
 
     func searchInput(_ value: String) -> String {
@@ -714,7 +746,7 @@ final class AppModel: NSObject, ObservableObject {
 
     func refresh() {
         do { try reload() } catch {
-            refreshIssue("WL-STORE-01")
+            refreshIssue("SP-STORE-01")
             showError(error, issue: true)
         }
     }
@@ -725,7 +757,7 @@ final class AppModel: NSObject, ObservableObject {
             if let message { report(message) }
         } catch {
             let result = message ?? tr("Änderung gespeichert.")
-            refreshIssue("WL-STORE-01")
+            refreshIssue("SP-STORE-01")
             report(tr("{0} Die Ansicht konnte nicht vollständig aktualisiert werden.", result), error: true, issue: true)
         }
     }
@@ -745,7 +777,7 @@ final class AppModel: NSObject, ObservableObject {
                 observing = nil
             }
         } catch {
-            showError(error, issue: recordFailure(error, fallback: "WL-STORE-01") != nil)
+            showError(error, issue: recordFailure(error, fallback: "SP-STORE-01") != nil)
             return false
         }
         refreshAfterWrite(reload, message: message)
@@ -826,16 +858,16 @@ final class AppModel: NSObject, ObservableObject {
         } catch { showError(error) }
     }
 
-    func copy(_ text: String, silently: Bool = false) {
+    func copy(_ text: String) {
         guard !text.isEmpty, !isLocked, !closing else { return }
         if isolated {
-            if !silently { report(tr("In der Vorschau bleibt die Zwischenablage unverändert.")) }
+            report(tr("In der Vorschau bleibt die Zwischenablage unverändert."))
             return
         }
         let board = NSPasteboard.general
         board.clearContents()
         if board.setString(text, forType: .string) {
-            if !silently { report(tr("Text kopiert.")) }
+            report(tr("Text kopiert."))
         } else {
             report(tr("Kopieren fehlgeschlagen."), error: true)
         }
@@ -863,6 +895,12 @@ final class AppModel: NSObject, ObservableObject {
     }
 
     func setAutostart(_ enabled: Bool) {
+        #if SPOKELLO_DEV
+            if isolated {
+                autostart = enabled ? .enabled : .notRegistered
+                return
+            }
+        #endif
         guard !isolated, !isLocked, !closing else { return }
         do {
             if enabled { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
@@ -896,7 +934,8 @@ final class AppModel: NSObject, ObservableObject {
         if !isolated { MacMenuPaste.finishPending() }
         insertionCheck?.cancel()
         insertionCheck = nil
-        accessHelper.close()
+        blockedInsertionApp = nil
+        stopPermissionSetup()
         keyFieldID = UUID()
         shortcuts.resetInput()
         if busy { cancel(silent: true) }

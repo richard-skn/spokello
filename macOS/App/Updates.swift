@@ -45,7 +45,7 @@ struct MacUpdateTarget {
             let info = bundle.infoDictionary,
             info.string("CFBundleExecutable") == "Spokello",
             let build = Int(info.string("CFBundleVersion")), build >= 10,
-            let version = info["WhisperlessVersion"] as? String,
+            let version = info[InstallerCopy.versionKey] as? String,
             let stamp = bundle.url(forResource: "Build", withExtension: "txt"),
             (try? String(contentsOf: stamp, encoding: .utf8))?.hasPrefix("Spokello \(version) (release)\n") == true
         else { return nil }
@@ -163,7 +163,7 @@ struct MacUpdateTarget {
         guard try FileManager.default.contentsOfDirectory(atPath: staging.path) == [InstallerCopy.name],
             let pair = InstallerCopy.update(from: application, to: source),
             pair.oldBuild == build, pair.newBuild == update.build,
-            try Self.metadata(application).string("WhisperlessVersion") == version,
+            try Self.metadata(application).string(InstallerCopy.versionKey) == version,
             try Self.compatible(source, version: update.version)
         else { throw CocoaError(.fileReadCorruptFile) }
         try InstallerCopy.install(source, into: application.deletingLastPathComponent(), replacing: pair) {
@@ -186,7 +186,7 @@ struct MacUpdateTarget {
         let minimum = details.string("LSMinimumSystemVersion")
         let system = ProcessInfo.processInfo.operatingSystemVersion
         let running = "\(system.majorVersion).\(system.minorVersion).\(system.patchVersion)"
-        return details.string("WhisperlessVersion") == version && !minimum.isEmpty
+        return details.string(InstallerCopy.versionKey) == version && !minimum.isEmpty
             && running.compare(minimum, options: .numeric) != .orderedAscending
             && Bundle(url: source)?.executableArchitectures?.contains(
                 NSNumber(value: NSBundleExecutableArchitectureARM64)) == true

@@ -2,7 +2,7 @@
 
 [Documentation](../README.md) · [Getting started](../GETTING-STARTED.md) · [Inside Spokello](../INSIDE.md) · [Project](../../README.md) · [Deutsch](../ANDROID.md)
 
-[Download the Android APK for 0.1.2](https://github.com/richard-skn/spokello/releases/download/v0.1.2/Spokello-0.1.2.apk) · [SHA-256 checksum](https://github.com/richard-skn/spokello/releases/download/v0.1.2/Spokello-0.1.2.apk.sha256)
+> Archived version 0.1.2. Development is paused. The source remains available. The 0.1.3 release is for desktops only.
 
 **Android 12 or later · Version 0.1.2 · Build 12 · `app.whisperless.android`**
 

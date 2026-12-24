@@ -22,7 +22,7 @@ def metadata(cargo, directory, target):
     for package in graph["packages"]:
         if package["source"] is None:
             manifest = Path(package["manifest_path"]).resolve()
-            if not manifest.is_relative_to(ROOT) or not package["name"].startswith("whisperless-"):
+            if not manifest.is_relative_to(ROOT) or not package["name"].startswith("spokello-"):
                 raise ValueError("Unbekannte lokale Abhängigkeit")
             if package["id"] not in graph["workspace_members"]:
                 graph["workspace_members"].append(package["id"])
@@ -36,9 +36,9 @@ def metadata(cargo, directory, target):
 
 
 def generate(cargo, target):
-    jobs = [(ROOT / "linux", "whisperless-desktop")]
+    jobs = [(ROOT / "linux", "spokello-desktop")]
     if target == LINUX:
-        jobs.append((ROOT, "whisperless-arch"))
+        jobs.append((ROOT, "spokello-arch"))
     # Both crates omit the root LICENSE from their tarballs. The same file
     # was verified in pentamassiv/gtk4-layer-shell-gir at c9ff4ba89735 and d7171e604199.
     license_file = (ROOT / "linux/licenses/gtk4-layer-shell-gir.MIT").read_bytes()

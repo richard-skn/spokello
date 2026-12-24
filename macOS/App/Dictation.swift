@@ -1,10 +1,11 @@
 import AVFoundation
 import AppKit
+import Carbon.HIToolbox
 
 /// A fresh job for every attempt. Retrying saved audio preserves the original record ID.
 final class Taking {
     let job = UUID().uuidString
-    let queue = DispatchQueue(label: "app.whisperless.take", qos: .userInitiated)
+    let queue = DispatchQueue(label: "app.spokello.take", qos: .userInitiated)
     let shortcut: Shortcut
     let initialTarget: MacTextTarget?
     let keepInitialField: Bool
@@ -17,6 +18,7 @@ final class Taking {
     let live: Bool
     let retry: Bool
     let copyRequested: Bool
+    var clipboardVersion: Int?
     let destination: Destination
     var started = false
     var ending = false
@@ -25,9 +27,12 @@ final class Taking {
     private(set) var contextInFlight = false
     var indication: OverlayDestination = .undetermined
     var displayedPID: pid_t?
+    var destinationBundle: String?
     var pinnedPID: pid_t?
     var focusTimer: Timer?
     var focusRead: Task<Void, Never>?
+    var speechCheck: MacSpeechCheck? = MacSpeechCheck()
+    var speechTask: Task<Void, Never>?
 
     var targetsField: Bool { !probe && !retry && destination != .note && noteCaret == nil }
     var needsConfirmation: Bool {
@@ -37,10 +42,17 @@ final class Taking {
     }
 
     func stopTracking() {
+        stopSpeechCheck()
         focusTimer?.invalidate()
         focusTimer = nil
         focusRead?.cancel()
         focusRead = nil
+    }
+
+    func stopSpeechCheck() {
+        speechCheck = nil
+        speechTask?.cancel()
+        speechTask = nil
     }
 
     func changedDestination() {
@@ -94,6 +106,14 @@ final class Taking {
 }
 
 extension AppModel {
+    // Remember only the blocked destination for an explicit setup action in this session.
+    private func insertionBlocked(in bundle: String) {
+        blockedInsertionApp =
+            !privateMode && !prefs.excludes(bundle) && TargetPolicy.allowedApp(bundle) ? bundle : nil
+        refreshPermissions()
+        refreshMenu()
+    }
+
     private func prepareEditor(_ app: NSRunningApplication) {
         if !isolated && !prefs.excludes(app.bundleIdentifier) { MacTextTarget.prepareEditor(in: app) }
     }
@@ -154,6 +174,7 @@ extension AppModel {
             _ = try? Core.call("targetStyle", ["id": take.job, "profile": profile])
         }
         take.displayedPID = app?.processIdentifier
+        take.destinationBundle = app?.bundleIdentifier
         if take.destinationChanged { lastContext = nil }
         guard prefs.showLevels else { return }
         let target = take.keepInitialField || take.target?.frontmostApp != nil ? take.target : nil
@@ -289,37 +310,68 @@ extension AppModel {
         let caret = needsField ? activeNoteCaret : nil
         let use: SpeechUse = !test && retry == nil && (key.destination == .note || caret != nil) ? .note : .dictation
         let route = prefs.forUse(use)
+        if route.isLocal { loadLocalModels() }
         let recovering = retry?.value.flag("recoverLive") == true
         let correction = recovering ? nil : correctionModel(for: use)
-        if !speechReady(for: use) || keyBusy {
+        if keyBusy {
             resetRecordingKeys()
-            if !keyBusy {
-                if setup {
-                    goToStep(2)
-                    showApp()
-                } else {
-                    navigate(.account)
-                }
-                report(
-                    route.isLocal
-                        ? tr("Wähle für {0} ein geladenes Modell unter „Audio & Sprache“.", use.title)
-                        : tr("Für {0} fehlt der Schlüssel für {1}.", use.title, route.providerName), error: true,
-                    probe: test)
-            }
+            refreshIssue("SP-KEY-05")
+            report(
+                tr("Anbieter noch nicht bereit. Versuche es gleich erneut."),
+                error: true, probe: test, issue: true)
             return
+        }
+        if !speechReady(for: use) {
+            resetRecordingKeys()
+            refreshIssue(route.isLocal ? "SP-STT-03" : "SP-KEY-01")
+            report(
+                route.isLocal
+                    ? tr("Wähle für {0} ein geladenes Modell unter „Audio & Sprache“.", use.title)
+                    : tr("Für {0} fehlt der Schlüssel für {1}.", use.title, route.providerName), error: true,
+                probe: test, issue: true)
+            return
+        }
+        if !route.isLocal, expiredProvider == route.provider {
+            resetRecordingKeys()
+            refreshIssue("SP-KEY-03")
+            report(
+                AppLanguage.coreMessage("API-Schlüssel abgelaufen. Unter „Anbieter“ ersetzen."),
+                error: true, probe: test, issue: true)
+            return
+        }
+        let languages = route.recognitionLanguages
+        if !languages.isEmpty {
+            do {
+                try Core.call("checkSpeechLanguages", ["languages": languages])
+            } catch {
+                resetRecordingKeys()
+                refreshIssue("SP-STT-04")
+                showError(error, probe: test, issue: true)
+                return
+            }
+        }
+        let external = needsField && caret == nil
+        // App exceptions apply even to the dedicated note key. Only a field target needs AX.
+        let origin = !test && retry == nil ? NSWorkspace.shared.frontmostApplication : nil
+        // Capture the intended recipient even when the microphone is also blocked.
+        // Copy, note, draft-panel and follow-focus workflows may still succeed.
+        let blocked: String?
+        if external, prefs.keepInitialField, key.destination != .fallbackNote,
+            !prefs.showInsertionPanel, !prefs.copyDictations || privateMode,
+            let app = origin, app.processIdentifier != getpid(), let bundle = app.bundleIdentifier,
+            TargetPolicy.allowedApp(bundle), !MacTextTarget.canAccess(bundle)
+        {
+            blocked = bundle
+        } else {
+            blocked = nil
         }
         if retry == nil && MacMicrophone.permission != .authorized {
             resetRecordingKeys()
-            if setup {
-                goToStep(1)
-                showApp()
-            } else {
-                navigate(.audio)
-            }
-            refreshIssue("WL-MIC-03")
+            if let blocked { insertionBlocked(in: blocked) }
+            refreshIssue("SP-MIC-03")
             report(
-                tr("Erlaube zuerst den Mikrofonzugriff und drücke dann dein Kürzel erneut."), error: true, probe: test,
-                issue: true
+                tr("Erlaube zuerst den Mikrofonzugriff und drücke dann dein Kürzel erneut."), error: true,
+                probe: test, issue: true
             )
             return
         }
@@ -336,9 +388,15 @@ extension AppModel {
         overlay.hide()
         notice = nil
         preview = ""
-        let external = needsField && caret == nil
-        // App exceptions apply even to the dedicated note key. Only a field target needs AX.
-        let origin = !test && retry == nil ? NSWorkspace.shared.frontmostApplication : nil
+        if let blocked {
+            resetRecordingKeys()
+            insertionBlocked(in: blocked)
+            refreshIssue("SP-PASTE-03")
+            report(
+                tr("Einfügen gesperrt. Klicke unter „Allgemein“ auf „Diktat einrichten“."),
+                error: true, issue: true)
+            return
+        }
         let readContext =
             external && correction != nil && key.mode != "raw" && prefs.useContext
             && !prefs.excludes(origin?.bundleIdentifier)
@@ -384,13 +442,19 @@ extension AppModel {
                 key: key, target: target, project: projectID, probe: test, live: live, retry: retry != nil,
                 copyRequested: prefs.copyDictations && !privateMode, noteCaret: caret, stillMissing: stillMissing,
                 keepInitialField: external && prefs.keepInitialField)
+            if take.targetsField, !privateMode, !excluded, let bundle, TargetPolicy.allowedApp(bundle),
+                !IsSecureEventInputEnabled()
+            {
+                // Remember only the counter, never what the user copied.
+                take.clipboardVersion = dictationBoard?.changeCount
+            }
             // A fallback note needs a second focus check after transcription, on the main thread.
             let note = !test && retry == nil && key.destination == .note
             var data: Fields = [
                 "id": retry?.id ?? take.job, "job": take.job, "mode": key.mode,
                 "model": live ? SpeechCatalog.liveModel : route.batchModel,
                 "textModel": correction ?? "", "textProvider": correction.map(SpeechCatalog.provider) ?? "",
-                "languages": route.recognitionLanguages, "live": live,
+                "languages": languages, "live": live,
                 "useDictionary": !excluded && !test && retry == nil && !privateMode && key.mode != "raw",
                 "learn": false, "test": test, "note": note, "automatic": key.destination == .fallbackNote,
                 "retry": retry != nil,
@@ -427,15 +491,20 @@ extension AppModel {
                 return
             }
 
-            if route.provider == "openai" {
+            if !route.isLocal {
                 let job = take.job
+                let provider = route.provider
                 take.queue.async { [weak self] in
-                    do { try Core.call("connect", ["id": job]) } catch {
-                        let message = error.localizedDescription
-                        DispatchQueue.main.async {
-                            guard let self, self.active?.job == job else { return }
-                            // The core retains this failure. Drain usable PCM without retrying the request.
-                            self.finishTaking(startFailure: message)
+                    let result = Result { _ = try Core.call("connect", ["id": job]) }
+                    DispatchQueue.main.async {
+                        guard let self, self.active?.job == job else { return }
+                        if case .failure(let error) = result {
+                            if (error as? AppError)?.failureCode == "SP-KEY-03" {
+                                self.expiredProvider = provider
+                            }
+                            self.finishTaking(startFailure: error.spokelloMessage)
+                        } else if self.expiredProvider == provider {
+                            self.expiredProvider = nil
                         }
                     }
                 }
@@ -451,7 +520,8 @@ extension AppModel {
             microphone.cancel()
             resetRecordingKeys()
             if recovering { syncLiveRecovery() }
-            refreshIssue(recovering ? "WL-LIVE-08" : (micStartFailed ? "WL-MIC-01" : "WL-APP-01"))
+            let fallback = recovering ? "SP-LIVE-08" : (micStartFailed ? "SP-MIC-01" : "SP-APP-01")
+            refreshIssue((error as? AppError)?.failureCode ?? fallback)
             showError(error, probe: test, issue: true)
         }
     }
@@ -483,6 +553,22 @@ extension AppModel {
     func received(_ data: Data) {
         guard let take = active, phase == .listening else { return }
         let result = Core.append(data, to: take.job)
+        if result == 0, !take.ending, let check = take.speechCheck, check.append(data) {
+            take.speechCheck = nil
+            take.speechTask = Task { @MainActor [weak self, weak take] in
+                guard let problem = await check.evaluate(), !Task.isCancelled,
+                    let self, let take, self.active === take, self.phase == .listening, !take.ending,
+                    !self.isLocked, !self.closing
+                else { return }
+                if take.live, let partial = try? Core.call("partial", ["id": take.job]) as? String,
+                    !partial.isEmpty
+                {
+                    return
+                }
+                _ = try? Core.call("signalWarning", ["id": take.job, "code": problem.code])
+                self.overlay.speechAlert(problem.message)
+            }
+        }
         if result != 0 && !take.ending {
             DispatchQueue.main.async { [weak self, weak take] in
                 guard let self, let take, self.active === take else { return }
@@ -501,13 +587,15 @@ extension AppModel {
         let presses = take.targetsField ? EditorInput() : nil
         take.released = .now
         take.ending = true
+        take.stopSpeechCheck()
+        overlay.endSpeechAlert()
         timeLimit?.cancel()
         timeLimit = nil
         partialTimer?.invalidate()
         partialTimer = nil
         if !take.retry {
             do { try microphone.stop() } catch {
-                audioError(startFailure ?? error.localizedDescription, providerFailed: startFailure != nil)
+                audioError(startFailure ?? error.spokelloMessage, providerFailed: startFailure != nil)
                 return
             }
         }
@@ -521,10 +609,11 @@ extension AppModel {
             refreshMenu()
             return
         }
-        if take.live && take.targetsField {
-            // The final packet is in Rust. Let speech recognition and target
-            // checks overlap. Only finish may use the validated text context.
-            take.queue.async { _ = try? Core.call("sealLive", ["id": job]) }
+        if take.targetsField && (take.live || take.target != nil) {
+            // Both paths start recognition while AX verifies the original field.
+            // Only finish can apply context, rewrite, save or deliver text.
+            let operation = take.live ? "sealLive" : "recognizeBuffered"
+            take.queue.async { _ = try? Core.call(operation, ["id": job]) }
         }
         if prefs.showLevels { overlay.process(destination: take.indication) }
         // Lock the recipient at release. A slow model must not route a finished
@@ -556,7 +645,7 @@ extension AppModel {
                     self.syncLiveRecovery()
                     if self.liveRecovery == job {
                         self.report(
-                            error.localizedDescription + " " + tr("Noch 2 Minuten über die Menüleiste oder im Verlauf erneut versuchen."),
+                            error.spokelloMessage + " " + tr("Im Verlauf hast du 2 Minuten zum Retten."),
                             error: true, issue: true)
                     } else {
                         self.showError(error, probe: current.probe, issue: true)
@@ -605,13 +694,12 @@ extension AppModel {
         overlay.hide()
         refreshMenu()
         guard !silent else { return }
-        if cancelled == true {
-            report(tr("Diktat abgebrochen."))
-        } else {
+        if cancelled != true {
             // A completed write cannot be undone. Never insert a queued result after Escape.
             if !take.probe { refresh() }
             if cancelled == false {
-                report(tr("Verarbeitung bereits beendet. Nichts eingefügt. Deine Speicherregeln gelten."))
+                report(
+                    tr("Verarbeitung bereits beendet. Nichts eingefügt. Deine Speicherregeln gelten."), error: true)
             } else {
                 report(tr("Abbruch nicht bestätigt. Nichts eingefügt. Prüfe den Verlauf."), error: true)
             }
@@ -656,12 +744,25 @@ extension AppModel {
         startTaking(key: key, test: false, retry: item)
     }
 
-    func shouldCopy(_ reply: Fields, take: Taking) -> Bool {
-        take.copyRequested && prefs.copyDictations && !privateMode && !isLocked && !closing && take.targetsField
-            && reply["sensitive"] as? Bool == false && reply["needsReview"] as? Bool == false
-            && reply.string("warning").isEmpty && reply.string("rewriteWarning").isEmpty
-            && !reply.string("text").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && reply.fields("saved").string("noteId").isEmpty
+    private var dictationBoard: NSPasteboard? { isolated ? nil : .general }
+
+    private enum CopyResult: String { case copied, changed, failed, skipped }
+
+    private func copyDictation(_ reply: Fields, take: Taking, missed: Bool) -> CopyResult {
+        guard take.targetsField, !privateMode, !isLocked, !closing, !IsSecureEventInputEnabled(),
+            let version = take.clipboardVersion, let board = dictationBoard,
+            let bundle = take.target?.bundleID ?? take.destinationBundle,
+            TargetPolicy.allowedApp(bundle), !prefs.excludes(bundle),
+            reply["sensitive"] as? Bool == false, reply["needsReview"] as? Bool == false,
+            reply.fields("saved").string("noteId").isEmpty
+        else { return .skipped }
+        let requested = take.copyRequested && prefs.copyDictations
+        guard missed || (requested && reply.string("warning").isEmpty && reply.string("rewriteWarning").isEmpty)
+        else { return .skipped }
+        guard MacMenuPaste.canCopy(to: board, since: version) else { return .changed }
+        // A recovery copy stays on this Mac unless regular automatic copying was requested.
+        board.prepareForNewContents(with: requested ? [] : .currentHostOnly)
+        return board.setString(reply.string("text"), forType: .string) ? .copied : .failed
     }
 
     func recordDelivery(
@@ -683,19 +784,25 @@ extension AppModel {
                 try reloadHistory()
             }
         } catch {
-            refreshIssue("WL-STORE-01")
+            refreshIssue("SP-STORE-01")
             showError(error, issue: true)
         }
     }
 
     func deliver(_ reply: Fields, take: Taking) {
         let text = reply.string("text")
-        guard !text.isEmpty, !isLocked, !closing else { return }
+        guard !isLocked, !closing else { return }
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            refreshIssue("SP-STT-01")
+            report(
+                tr("Kein Text erkannt. Prüfe den Pegel und sprich noch einmal."),
+                error: true, probe: take.probe, issue: true)
+            return
+        }
         let failureCode = reply["failureCode"] as? String
-        if let failureCode { refreshIssue(failureCode) }
+        if failureCode != nil { refreshIssue() }
         if take.probe {
             probeResults = [reply]
-            if !mainVisible { report(tr("Dein Probediktat ist in Spokello bereit.")) }
             return
         }
         if take.retry {
@@ -704,17 +811,9 @@ extension AppModel {
             if selected != .history || !mainVisible { navigate(.history) }
             return
         }
-        if reply.flag("usedOriginal") {
-            let reason = AppLanguage.coreMessage(reply.string("rewriteWarning"))
-            let source = reply.flag("locallyFormatted") ? tr("Lokal gegliedert.") : tr("Original verwendet.")
-            report(
-                reason.isEmpty ? source : "\(source) \(reason)",
-                error: failureCode != nil, issue: failureCode != nil)
-        }
-        if !reply.fields("saved").string("noteId").isEmpty {
-            report(tr("Notiz gesichert."))
-            return
-        }
+        // Optional rewriting may fall back to a usable transcript. Keep diagnostic
+        // metadata, but only interrupt for a failure that affects delivery or storage.
+        if !reply.fields("saved").string("noteId").isEmpty { return }
         let recordID = reply.fields("saved").string("id")
         let warning = AppLanguage.coreMessage(reply.string("warning"))
         // A warning from an older core still needs review.
@@ -723,7 +822,7 @@ extension AppModel {
             ? tr("Prüfe dein Diktat") : (reply["needsReview"] as? Bool == false ? "" : warning)
         let storageError = !warning.isEmpty && review.isEmpty ? warning : nil
         if let storageError {
-            if failureCode != "WL-STORE-01" { refreshIssue("WL-STORE-01") }
+            if failureCode != "SP-STORE-01" { refreshIssue("SP-STORE-01") }
             report(storageError, error: true, issue: true)
         }
         var hint: String?
@@ -738,11 +837,10 @@ extension AppModel {
             do {
                 try saveDictatedNote(text, sourceID: reply.string("id"), project: take.project)
                 recordDelivery(recordID, "note")
-                report(tr("Kein Textfeld aktiv. Notiz gesichert."))
                 return
             } catch {
-                hint = error.localizedDescription
-                report(error.localizedDescription, error: true)
+                hint = error.spokelloMessage
+                report(error.spokelloMessage, error: true)
             }
         }
         let joinWords = take.shortcut.mode == "standard" || take.shortcut.mode == "corrected"
@@ -752,16 +850,51 @@ extension AppModel {
             recordDelivery(recordID, "note")
             return
         }
-        // A fallback note has already returned. Menu insertion borrows the clipboard
-        // temporarily and must restore this new value afterwards.
-        if shouldCopy(reply, take: take) { copy(text, silently: true) }
         func offer(_ hint: String?) {
-            let details = [storageError, hint].compactMap { $0 }.joined(separator: " ")
             let switched =
                 take.keepInitialField
                 && take.displayedPID != NSWorkspace.shared.frontmostApplication?.processIdentifier
             let showPanel = review.isEmpty ? prefs.showInsertionPanel : prefs.reviewCorrections
             let menuOnly = switched || (take.targetsField && !showPanel)
+            let missed = take.targetsField && review.isEmpty
+            var problem = hint
+            if missed {
+                let attempted = take.target?.attempted == true
+                let bundle = take.target?.bundleID ?? take.destinationBundle
+                let denied =
+                    !attempted && bundle != Bundle.main.bundleIdentifier
+                    && bundle.map { !MacTextTarget.canAccess($0) } == true
+                if denied, let bundle { insertionBlocked(in: bundle) }
+                let code = denied ? "SP-PASTE-03" : (attempted ? "SP-PASTE-02" : "SP-PASTE-01")
+                let result = copyDictation(reply, take: take, missed: true)
+                let check = attempted ? take.target?.confirmationProblem : nil
+                refreshIssue(code, check: check, clipboard: result.rawValue)
+                let reason: String
+                switch result {
+                case .copied:
+                    reason =
+                        attempted
+                        ? tr("Text in die Zwischenablage kopiert. Prüfe, ob er schon im Feld steht.")
+                        : tr("Nicht eingefügt. Text in die Zwischenablage kopiert.")
+                case .changed:
+                    reason = tr("Zwischenablage inzwischen geändert. Diktat als Entwurf verfügbar.")
+                case .failed:
+                    reason = tr("Kopieren fehlgeschlagen. Diktat als Entwurf verfügbar.")
+                case .skipped:
+                    reason =
+                        denied
+                        ? tr("Kopiere den Text oder wähle „Diktat einrichten“ unter „Allgemein“.")
+                        : hint ?? tr("Zielfeld nicht sicher erkannt. Diktat als Entwurf verfügbar.")
+                }
+                // Preserve the extra confirmation for changed context or a new selection.
+                if let hint, take.target !== take.initialTarget, take.needsConfirmation, result != .skipped {
+                    problem = reason + " " + hint
+                } else {
+                    problem = reason
+                }
+                if menuOnly { overlay.toast(reason, error: true, copied: result == .copied) }
+            }
+            let details = [storageError, problem].compactMap { $0 }.joined(separator: " ")
             queueDraft(
                 text, raw: reply.string("rawText"), message: review, allowsNote: take.destination != .field,
                 sourceID: reply.string("id"), project: take.destinationChanged ? nil : take.project,
@@ -783,10 +916,14 @@ extension AppModel {
             joinWords: joinWords
         ) { error in
             if let error {
-                self.refreshIssue(target.attempted ? "WL-PASTE-02" : "WL-PASTE-01")
                 offer(error)
             } else {
-                let measure = reply.fields("saved").flag("counted") && reply["sensitive"] as? Bool == false
+                self.blockedInsertionApp = nil
+                if self.copyDictation(reply, take: take, missed: false) == .failed {
+                    self.report(tr("Kopieren fehlgeschlagen."), error: true)
+                }
+                let measure =
+                    reply.fields("saved").flag("counted") && reply["sensitive"] as? Bool == false
                     && !self.prefs.excludes(target.bundleID)
                 self.recordDelivery(
                     recordID, "confirmed", released: measure ? take.released : nil,

@@ -33,6 +33,7 @@ mod views;
 use gtk::{gio, glib, prelude::*};
 use preferences::{MODES, Prefs, Task};
 use serde_json::{Value, json};
+use spokello_core::Engine;
 use std::{
     cell::{Cell, RefCell},
     path::PathBuf,
@@ -41,10 +42,9 @@ use std::{
     time::{Duration, Instant},
 };
 use ui::*;
-use whisperless_core::Engine;
 type Result<T> = std::result::Result<T, String>;
 const ID: &str = "app.whisperless.Desktop";
-const BUILD: u32 = 12;
+const BUILD: u32 = 13;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Page {
     Home,
@@ -175,7 +175,7 @@ impl App {
             .default_width(1090)
             .default_height(760)
             .build();
-        window.add_css_class("whisperless");
+        window.add_css_class("spokello");
         window.set_size_request(790, 520);
         let header = gtk::HeaderBar::new();
         header.set_title_widget(Some(&gtk::Box::new(gtk::Orientation::Horizontal, 0)));
@@ -358,7 +358,7 @@ impl App {
         let mut p = prev.clone();
         f(&mut p);
         p.save(&self.0.dir)
-            .inspect_err(|_| self.refresh_issue(Some("WL-STORE-01")))?;
+            .inspect_err(|_| self.refresh_issue(Some("SP-STORE-01")))?;
         if p.theme != prev.theme {
             ui::theme(&self.0.theme, &p.theme)
         }
@@ -716,7 +716,7 @@ impl App {
         }
         #[cfg(target_os = "linux")]
         if restart {
-            if whisperless_core::installed_linux_app().is_err() {
+            if spokello_core::installed_linux_app().is_err() {
                 self.notice(tr!("Das Update konnte nicht sicher gestartet werden."));
                 return;
             }
@@ -921,7 +921,7 @@ fn main() -> glib::ExitCode {
     let args: Vec<_> = std::env::args().skip(1).collect();
     #[cfg(target_os = "linux")]
     if args == ["--install-verified-linux-update"] {
-        return match whisperless_core::receive_linux_update() {
+        return match spokello_core::receive_linux_update() {
             Ok(()) => glib::ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("{}", i18n::error(e));
@@ -930,7 +930,7 @@ fn main() -> glib::ExitCode {
         };
     }
     if args == ["--version"] {
-        println!("Spokello {} · GTK 4", whisperless_core::display_version());
+        println!("Spokello {} · GTK 4", spokello_core::display_version());
         return glib::ExitCode::SUCCESS;
     }
     if args == ["--help"] {
@@ -1048,7 +1048,7 @@ fn main() -> glib::ExitCode {
     {
         // Replace this process only after GTK has released the single-instance bus name.
         use std::os::unix::process::CommandExt;
-        if let Ok(program) = whisperless_core::installed_linux_app() {
+        if let Ok(program) = spokello_core::installed_linux_app() {
             let _ = std::process::Command::new(program).current_dir("/").exec();
         }
         eprintln!("{}", tr!("Update installiert. Öffne Spokello erneut."));

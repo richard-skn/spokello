@@ -20,6 +20,7 @@ mod wording;
 
 pub use engine::Engine;
 use serde_json::{Value, json};
+pub use spokello_speech::{BATCH_MODELS, CHAT_MODELS, TEXT_MODELS, text_credential_model};
 use std::{
     ffi::{CStr, CString, c_char},
     panic::{AssertUnwindSafe, catch_unwind},
@@ -33,19 +34,18 @@ pub use vault::{
     exists as has_key, exists_for as has_model_key, remove as remove_key,
     remove_for as remove_model_key,
 };
-pub use whisperless_speech::{BATCH_MODELS, CHAT_MODELS, TEXT_MODELS, text_credential_model};
 use zeroize::Zeroize;
 
 /// Decide from the speech route alone, never from an optional text provider.
 pub fn openai_speech(model: &str) -> bool {
-    whisperless_speech::provider_for_model(model).as_deref() == Ok("openai")
+    spokello_speech::provider_for_model(model).as_deref() == Ok("openai")
 }
 
 /// Local test artifacts keep the public package version and update counter.
 /// Only an explicit numeric build suffix can enter the UI or a support report.
 pub fn display_version() -> String {
     let base = env!("CARGO_PKG_VERSION");
-    match option_env!("WHISPERLESS_LOCAL_REVISION") {
+    match option_env!("SPOKELLO_LOCAL_REVISION").or(option_env!("WHISPERLESS_LOCAL_REVISION")) {
         Some(r)
             if (1..=3).contains(&r.len())
                 && !r.starts_with('0')
@@ -71,7 +71,7 @@ fn reply(action: impl FnOnce() -> ApiResult) -> *mut c_char {
     let response = match catch_unwind(AssertUnwindSafe(action)) {
         Ok(Ok(value)) => json!({"value":value}),
         Ok(Err(error)) => {
-            let code = whisperless_speech::failure_code(&error);
+            let code = spokello_speech::failure_code(&error);
             json!({"error":error,"failureCode":code})
         }
         Err(_) => {
@@ -93,9 +93,9 @@ unsafe fn input<'a>(p: *const c_char) -> Result<&'a str, String> {
 
 /// # Safety
 /// Both strings must remain valid and NUL-terminated until return.
-/// Release the result with wl_free.
+/// Release the result with sp_free.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn wl_call(operation: *const c_char, args: *const c_char) -> *mut c_char {
+pub unsafe extern "C" fn sp_call(operation: *const c_char, args: *const c_char) -> *mut c_char {
     reply(|| {
         let (op, arg) = unsafe { (input(operation)?, input(args)?) };
         let data: Value = serde_json::from_str(arg).map_err(|_| INVALID)?;
@@ -115,20 +115,18 @@ pub unsafe extern "C" fn wl_call(operation: *const c_char, args: *const c_char) 
 
 /// Validate the chosen model before replacing the OS credential. Call on a worker thread.
 pub fn validate_and_save_key(token: &str, model: &str) -> Result<(), String> {
-    vault::replace_for(model, token, |key| {
-        whisperless_speech::check_key(key, model)
-    })
+    vault::replace_for(model, token, |key| spokello_speech::check_key(key, model))
 }
 
 /// Check the OS credential without opening the local dictation library.
 pub fn check_saved_key(model: &str) -> Result<(), String> {
-    vault::with_model_key(model, |key| whisperless_speech::check_key(key, model))
+    vault::with_model_key(model, |key| spokello_speech::check_key(key, model))
 }
 
 /// # Safety
-/// key and model are UTF-8 strings borrowed only during this call. Release the result with wl_free.
+/// key and model are UTF-8 strings borrowed only during this call. Release the result with sp_free.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn wl_validate_key(key: *const c_char, model: *const c_char) -> *mut c_char {
+pub unsafe extern "C" fn sp_validate_key(key: *const c_char, model: *const c_char) -> *mut c_char {
     reply(|| {
         let (token, model) = unsafe { (input(key)?, input(model)?) };
         validate_and_save_key(token, model)?;
@@ -140,7 +138,7 @@ pub unsafe extern "C" fn wl_validate_key(key: *const c_char, model: *const c_cha
 /// Both pointers borrow their respective byte counts for this call only.
 /// A zero result preserves the original boundary on malformed input.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn wl_meeting_tail_bytes(
+pub unsafe extern "C" fn sp_meeting_tail_bytes(
     before: *const u8,
     left: usize,
     after: *const u8,
@@ -161,7 +159,7 @@ pub unsafe extern "C" fn wl_meeting_tail_bytes(
 /// # Safety
 /// id is a C string. pcm points to length bytes of little-endian signed mono PCM.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn wl_append(id: *const c_char, pcm: *const u8, length: usize) -> i32 {
+pub unsafe extern "C" fn sp_append(id: *const c_char, pcm: *const u8, length: usize) -> i32 {
     catch_unwind(|| {
         if pcm.is_null() || length > safety::MAX_SAMPLES * 2 {
             return 2;
@@ -176,9 +174,9 @@ pub unsafe extern "C" fn wl_append(id: *const c_char, pcm: *const u8, length: us
 
 /// # Safety
 /// id is a C string. count must point to a writable size_t.
-/// On success release the returned buffer with wl_free_samples using the returned sample count.
+/// On success release the returned buffer with sp_free_samples using the returned sample count.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn wl_samples(id: *const c_char, count: *mut usize) -> *mut i16 {
+pub unsafe extern "C" fn sp_samples(id: *const c_char, count: *mut usize) -> *mut i16 {
     if count.is_null() {
         return ptr::null_mut();
     }
@@ -204,9 +202,9 @@ pub unsafe extern "C" fn wl_samples(id: *const c_char, count: *mut usize) -> *mu
 }
 
 /// # Safety
-/// p and count must be an unmodified result of wl_samples. Only call once.
+/// p and count must be an unmodified result of sp_samples. Only call once.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn wl_free_samples(p: *mut i16, count: usize) {
+pub unsafe extern "C" fn sp_free_samples(p: *mut i16, count: usize) {
     if !p.is_null() {
         let mut samples = unsafe { Box::from_raw(ptr::slice_from_raw_parts_mut(p, count)) };
         samples.zeroize();
@@ -214,9 +212,9 @@ pub unsafe extern "C" fn wl_free_samples(p: *mut i16, count: usize) {
 }
 
 /// # Safety
-/// p must be an unmodified output of wl_call or wl_validate_key. Only call once.
+/// p must be an unmodified output of sp_call or sp_validate_key. Only call once.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn wl_free(p: *mut c_char) {
+pub unsafe extern "C" fn sp_free(p: *mut c_char) {
     if !p.is_null() {
         let mut bytes = unsafe { CString::from_raw(p) }.into_bytes_with_nul();
         bytes.zeroize();

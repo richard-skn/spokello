@@ -247,6 +247,8 @@ struct Preferences: Codable {
     var complete = false
     static let lastSetupStep = 4
     var step = 0
+    // Keep the five original step IDs readable by both the app and earlier profiles.
+    var choosingRoute: Bool?
     var style: GestureStyle = .hold
     var activeStyle: GestureStyle {
         get { advancedModes ? style : (standardKey.customStyle ?? style) }
@@ -569,8 +571,13 @@ struct Preferences: Codable {
 
     private static let key = "preferences.v1"
     static func read() -> Self {
-        guard let data = UserDefaults.standard.data(forKey: key),
-            let p = try? JSONDecoder().decode(Self.self, from: data),
+        guard let data = UserDefaults.standard.data(forKey: key) else {
+            var fresh = Self()
+            fresh.languages = []
+            fresh.setLocal(true)
+            return fresh
+        }
+        guard let p = try? JSONDecoder().decode(Self.self, from: data),
             p.shortcuts.map(\.id) == [0, 1, 2, 3], (0...lastSetupStep).contains(p.step),
             (15...600).contains(p.timeout)
         else { return Self() }

@@ -104,7 +104,7 @@ struct MeetingAudio {
             parts[index + 1].withUnsafeBytes { (right: UnsafeRawBufferPointer) in
                 guard let a = left.bindMemory(to: UInt8.self).baseAddress,
                     let b = right.bindMemory(to: UInt8.self).baseAddress else { return 0 }
-                return wl_meeting_tail_bytes(a, left.count, b, right.count)
+                return sp_meeting_tail_bytes(a, left.count, b, right.count)
             }
         }
         guard carry > 0, carry < parts[index].count, carry.isMultiple(of: 2) else { return }
@@ -496,7 +496,7 @@ final class MeetingSession: ObservableObject {
                 microphone.isRunning
                     ? tr("Vom Mikrofon kommen keine Audiodaten.")
                     : tr("Die ausgewählte App hat die Tonfreigabe nicht bestätigt."),
-                code: microphone.isRunning ? "WL-MIC-05" : "WL-MEET-01")
+                code: microphone.isRunning ? "SP-MIC-05" : "SP-MEET-01")
         } else if recording {
             if source?.valid(excluding: []) == false {
                 interrupt(tr("Die App für den Ton wurde geschlossen."))
@@ -517,7 +517,7 @@ final class MeetingSession: ObservableObject {
         do {
             try microphone.start(uid: model.prefs.microphone)
             started = ProcessInfo.processInfo.systemUptime
-        } catch { microphoneError(error.localizedDescription) }
+        } catch { microphoneError(error.spokelloMessage) }
     }
 
     private func receiveMicrophone(_ bytes: Data) {
@@ -551,7 +551,7 @@ final class MeetingSession: ObservableObject {
         do {
             try microphone.stop()
             finishRecording()
-        } catch { microphoneError(error.localizedDescription) }
+        } catch { microphoneError(error.spokelloMessage) }
     }
 
     private func microphoneError(_ reason: String) {
@@ -560,7 +560,7 @@ final class MeetingSession: ObservableObject {
             microphoneRevoked()
             return
         }
-        let code = recording ? "WL-MIC-02" : "WL-MIC-01"
+        let code = recording ? "SP-MIC-02" : "SP-MIC-01"
         finishRecording()
         captureFailure(reason, code: code)
     }
@@ -573,7 +573,7 @@ final class MeetingSession: ObservableObject {
         finishRecording()
         captureFailure(
             tr("Der Mikrofonzugriff fehlt. Der Ton wurde verworfen. Eigene Einträge bleiben erhalten."),
-            code: "WL-MIC-03")
+            code: "SP-MIC-03")
     }
 
     func cancelStart() {
@@ -585,7 +585,7 @@ final class MeetingSession: ObservableObject {
         issue = onFailure?(AppError(reason), code) ?? reason
     }
 
-    private func interrupt(_ reason: String, code: String = "WL-MEET-01") {
+    private func interrupt(_ reason: String, code: String = "SP-MEET-01") {
         guard phase == .starting || recording || source != nil else { return }
         if recording {
             stop()  // Drain validated microphone samples, including on an app-stream failure.
@@ -663,7 +663,7 @@ final class MeetingSession: ObservableObject {
         work = nil
         switch result {
         case .failure(let error):
-            let message = onFailure?(error, local ? "WL-STT-03" : "WL-STT-02") ?? error.localizedDescription
+            let message = onFailure?(error, local ? "SP-STT-03" : "SP-STT-02") ?? error.spokelloMessage
             issue = tr("Abschnitt {0} ist fehlgeschlagen. {1}", part + 1, message)
             phase = .stopped
         case .success(let text):
@@ -756,7 +756,7 @@ final class MeetingSession: ObservableObject {
             try Core.call("saveNote", fields)
             discard()
             model.refreshAfterWrite(model.reloadNotes, message: tr("Meeting als Notiz gesichert."))
-        } catch { issue = model.failureText(error, fallback: "WL-STORE-01") }
+        } catch { issue = model.failureText(error, fallback: "SP-STORE-01") }
     }
 
     func discard() {

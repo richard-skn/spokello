@@ -2,7 +2,7 @@
 
 # Spokello für Android
 
-**[Android 0.1.2 herunterladen](https://github.com/richard-skn/spokello/releases/download/v0.1.2/Spokello-0.1.2.apk) · [SHA-256-Prüfsumme](https://github.com/richard-skn/spokello/releases/download/v0.1.2/Spokello-0.1.2.apk.sha256)**
+> Archivstand 0.1.2. Die Weiterentwicklung pausiert. Der Quellcode bleibt erhalten. Version 0.1.3 erscheint nur für den Desktop.
 
 Für Android ab 12 gibt es die APK **0.1.2** (Build 12, `app.whisperless.android`). Auf Android diktierst du in einen bearbeitbaren Entwurf und kannst ihn anschließend kopieren oder teilen. Die App ersetzt keine Systemtastatur.
 

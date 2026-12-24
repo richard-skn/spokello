@@ -7,7 +7,7 @@ stop() { printf 'Spokello: %s\n' "$1" >&2; exit 1; }
 
 [[ $# == 0 || ( $# == 1 && $1 == --github ) ]] || stop 'Aufruf: bash install.sh [--github]'
 [[ $EUID != 0 && $HOME == /* && $HOME != / ]] || stop 'Bitte ohne sudo im eigenen Benutzerkonto ausführen.'
-version=0.1.2
+version=0.1.3
 system=$(uname -sm)
 case "$system" in
     'Linux x86_64')
@@ -19,15 +19,15 @@ case "$system" in
         case "$id:$release" in
             arch:*|omarchy:*)
                 file="$prefix-${version/-/}-1-x86_64.pkg.tar.zst"
-                sha=92741ca2d7e7c5a6c65495afff4d73e75d947ec24a91acbe238594f7843c8165
+                sha=b4cf4d4fb4271ada4694f67b713b134177a86f639574737d2188292c8c8c322d
                 manager=(pacman -U --needed) ;;
             debian:13)
                 file="${prefix}_${version}-1_amd64.deb"
-                sha=2beea88dd4f216ba0a2a31c3aaaaa774080560990d9120d7cb1104af94cc3e76
+                sha=a75ab1ab2b1812bdd915b54149e3e647c6a89670d07b9cf184f4c134f3ad40e1
                 manager=(apt install) ;;
             fedora:44)
                 file="$prefix-$version-1.x86_64.rpm"
-                sha=9a9d4d816e2c4c9fe1568da0f4514f5cf4a8907b7d6a0d68aed8b0657e8619e5
+                sha=eedd8baf1cd117ab110146d0680f1d3112680d6c6cd4e0c99efc3b689de4e586
                 manager=(dnf install) ;;
             *) stop 'Unterstützt werden Arch/Omarchy, Debian 13 und Fedora 44 auf x86_64.' ;;
         esac
@@ -38,7 +38,7 @@ case "$system" in
     'Darwin arm64')
         [[ $(sw_vers -productVersion | cut -d. -f1) -ge 14 ]] || stop 'macOS 14 oder neuer erforderlich.'
         file="Spokello-$version-macos-arm64.zip"
-        sha=33b114aabd4d2b9cf4c6d6f6049c776759a292f9497407934458be8bca77e6ab
+        sha=7fbc0b727e4e4ec72b94ab3a9bbf414020a7098fd0de72cfe98dade2bd206720
         hash=(shasum -a 256)
         base="$HOME/Applications"
         [[ ! -L $base ]] || stop 'Der persönliche Programme-Ordner ist ein Link.'
@@ -54,7 +54,7 @@ case "$system" in
 esac
 
 cd -P -- "$(dirname "$0")"
-work=$(mktemp -d "$base/.whisperless.XXXXXXXX")
+work=$(mktemp -d "$base/.spokello.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 trap 'exit 130' HUP INT TERM
 if [[ ${1-} == --github ]]; then

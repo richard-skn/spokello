@@ -2,7 +2,7 @@
 
 # Eigene Schreibweisen und Projektwörter
 
-In Spokello 0.1.2 findest du **Wörterbuch** in der Seitenleiste auf Mac, Windows und Linux. Für diese Funktion brauchst du weder ein Konto noch ein KI-Modell.
+In Spokello 0.1.3 findest du **Wörterbuch** in der Seitenleiste auf Mac, Windows und Linux. Für diese Funktion brauchst du weder ein Konto noch ein KI-Modell.
 
 ## Die erste Schreibweise ausprobieren
 
@@ -35,7 +35,7 @@ Für Tabellenexporte gilt die Reihenfolge **Schreibweise**, Tabulator, **erkannt
 
 ```json
 {
-  "whisperless": "dictionary/1",
+  "spokello": "dictionary/1",
   "entries": [
     {"term": "Spokello", "alias": "Spokelo, Spo kello"},
     {"term": "macOS"}
@@ -52,7 +52,7 @@ Mehrere Formen stehen auch in `dictionary/1` gemeinsam als Zeichenkette in `alia
 
 ## Codex oder einen anderen MCP-Client einbinden
 
-**Lokale MCP-Pfade** · Bei einer systemweiten Mac-Installation liegt der Helfer unter `/Applications/Spokello.app/Contents/Helpers/spokello-mcp`, unter Linux in `/usr/bin/spokello-mcp` und bei Windows unter `%LOCALAPPDATA%\Programs\Whisperless\spokello-mcp.exe`. Trage im Client den tatsächlichen absoluten Pfad ein. Löse Umgebungsvariablen vorher auf. Passe den Pfad bei einer Installation im eigenen Programme-Ordner an. Ein direkter Cargo-Build erzeugt `target/release/whisperless-mcp`. Der Server akzeptiert weiter die bisherigen Werkzeugnamen mit `whisperless_` und das bisherige JSON-Feld.
+**Lokale MCP-Pfade** · Bei einer systemweiten Mac-Installation liegt der Helfer unter `/Applications/Spokello.app/Contents/Helpers/spokello-mcp`, unter Linux in `/usr/bin/spokello-mcp` und bei Windows unter `%LOCALAPPDATA%\Programs\Whisperless\spokello-mcp.exe`. Trage im Client den tatsächlichen absoluten Pfad ein. Löse Umgebungsvariablen vorher auf. Passe den Pfad bei einer Installation im eigenen Programme-Ordner an. Ein direkter Cargo-Build erzeugt `target/release/spokello-mcp`. Der Server akzeptiert weiter die bisherigen Werkzeugnamen mit `whisperless_` und das bisherige JSON-Feld.
 
 MCP ist hier ein optionaler Weg, aus einer bewusst zusammengestellten Liste Schreibweisen nachzuschlagen oder neue vorzuschlagen. Für normale Diktate reicht das Wörterbuch in der App.
 
@@ -60,7 +60,7 @@ MCP ist hier ein optionaler Weg, aus einer bewusst zusammengestellten Liste Schr
 2. Prüfe den angezeigten Pfad. **Konfiguration kopieren** erzeugt einen Eintrag für die [Codex-Konfiguration](https://learn.chatgpt.com/docs/extend/mcp?surface=cli). Das Einfügen und Aktivieren im Client entscheidest du selbst. Verwende einen vertrauenswürdigen, dauerhaft installierten Helfer. Nach einem Verschieben oder einer Neuinstallation kann sich sein Pfad ändern.
 3. Ein Beispielauftrag an Codex wäre „Bereite nur für die beiden Schreibweisen Spokello und macOS einen Wörterbuchvorschlag vor. Spokelo ist die fehlerhaft erkannte Form. Gib mir das JSON zum Prüfen.“ Füge den Vorschlag in die Importansicht ein und prüfe die Vorschau.
 
-Der lokale [Helfer](../crates/library/src/bin/whisperless-mcp.rs) spricht über die Standardein- und -ausgabe. Pro Prozess ist genau eine der folgenden Betriebsarten möglich.
+Der lokale [Helfer](../crates/library/src/bin/spokello-mcp.rs) spricht über die Standardein- und -ausgabe. Pro Prozess ist genau eine der folgenden Betriebsarten möglich.
 
 | Startargumente | Was der Client damit tun kann |
 | --- | --- |

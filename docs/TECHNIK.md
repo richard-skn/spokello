@@ -18,10 +18,10 @@ Bei einem manuellen [Meeting in GTK](MEETINGS.md#meetings-in-gtk) kann die gesam
 
 Auf dem Mac bindet die App die Rust-Bibliothek direkt ein. [Swift](../macOS/App/Bridge.swift) ruft sie über eine kleine [C-Schnittstelle](../macOS/Bridge.h) im selben Prozess auf. Ein lokaler Webserver ist dafür nicht erforderlich.
 
-- `wl_call` überträgt einen Befehl und seine Parameter als JSON. Swift wertet Ergebnis oder Fehler aus und gibt den von Rust reservierten Speicher mit `wl_free` frei.
-- `wl_append` erhält für die Dauer des Aufrufs die Aufnahme-ID und einen PCM-Datenblock. Die App übergibt die Tonblöcke direkt. Ein Diktat verwendet vorzeichenbehaftete 16-Bit-Werte in Little-Endian-Reihenfolge, mono mit 24 kHz.
-- `wl_samples` liefert eine gespeicherte Aufnahme zum Anhören. Swift erzeugt daraus im Arbeitsspeicher ein WAV und gibt die Samples mit `wl_free_samples` frei.
-- `wl_validate_key` nimmt den Zugangsschlüssel und die Modellkennung getrennt von den gewöhnlichen Einstellungen entgegen.
+- `sp_call` überträgt einen Befehl und seine Parameter als JSON. Swift wertet Ergebnis oder Fehler aus und gibt den von Rust reservierten Speicher mit `sp_free` frei.
+- `sp_append` erhält für die Dauer des Aufrufs die Aufnahme-ID und einen PCM-Datenblock. Die App übergibt die Tonblöcke direkt. Ein Diktat verwendet vorzeichenbehaftete 16-Bit-Werte in Little-Endian-Reihenfolge, mono mit 24 kHz.
+- `sp_samples` liefert eine gespeicherte Aufnahme zum Anhören. Swift erzeugt daraus im Arbeitsspeicher ein WAV und gibt die Samples mit `sp_free_samples` frei.
+- `sp_validate_key` nimmt den Zugangsschlüssel und die Modellkennung getrennt von den gewöhnlichen Einstellungen entgegen.
 
 Die [GTK-App](../linux/src/capture.rs) und die [Linux-Kommandozeile](ARCH-LINUX.md) rufen den Rust-Kern direkt auf. Die [Android-App](ANDROID.md) hat eine eigene Implementierung und einen eigenen Veröffentlichungsstand.
 

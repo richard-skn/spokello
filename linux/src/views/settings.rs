@@ -125,7 +125,7 @@ impl App {
                     app.refresh()
                 }
                 Err(e) => {
-                    app.refresh_issue(Some("WL-STORE-01"));
+                    app.refresh_issue(Some("SP-STORE-01"));
                     app.refresh();
                     app.notice(&e)
                 }
@@ -440,7 +440,7 @@ impl App {
         );
         let app = self.clone();
         let copy = switch(
-            tr!("Diktate automatisch kopieren"),
+            tr!("Auch nach erfolgreichem Einfügen kopieren"),
             p.copy_dictations && !self.private(),
             move |v| {
                 app.save(|p| p.copy_dictations = v);
@@ -453,8 +453,14 @@ impl App {
         item(
             &card,
             "edit-copy-symbolic",
-            tr!("Automatisch kopieren"),
-            "",
+            tr!("Auch nach erfolgreichem Einfügen kopieren"),
+            if self.private() {
+                tr!("Im Privatmodus wird nichts automatisch kopiert.")
+            } else {
+                tr!(
+                    "Wenn das Einfügen scheitert oder unklar bleibt, wird das Diktat automatisch kopiert."
+                )
+            },
             &copy,
         );
         let speed = gtk::SpinButton::with_range(1., 500., 1.);
@@ -489,6 +495,18 @@ impl App {
         page.append(&self.background_settings());
         page.append(&self.update_panel());
         let list = panel();
+        if !self.private() {
+            let app = self.clone();
+            item(
+                &list,
+                "dialog-information-symbolic",
+                tr!("Diagnosebericht"),
+                "",
+                &button(tr!("Protokoll öffnen"), move || {
+                    library::diagnostic_log(&app)
+                }),
+            );
+        }
         let app = self.clone();
         item(
             &list,
@@ -510,7 +528,7 @@ impl App {
             tr!("Spokello beenden"),
             &tr!(
                 "Version {0} · Build {1}",
-                whisperless_core::display_version(),
+                spokello_core::display_version(),
                 BUILD
             ),
             &button(tr!("Beenden"), move || app.quit()),

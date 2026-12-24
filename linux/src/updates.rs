@@ -91,7 +91,7 @@ impl App {
             return;
         }
         if let Ok(info) = self.call("desktopRelease", json!({
-            "build": BUILD, "version": whisperless_core::display_version(), "configured": !self.prefs().setup
+            "build": BUILD, "version": spokello_core::display_version(), "configured": !self.prefs().setup
         })) {
             release.replace(info);
             if matches!(self.0.page.get(), Page::Home | Page::General) {
@@ -371,7 +371,7 @@ impl App {
         }
         let engine = self.engine();
         work_raw(
-            move || match whisperless_core::install_linux_update(&expected) {
+            move || match spokello_core::install_linux_update(&expected) {
                 Ok(()) => Ok(None),
                 // Keep the retry button after a cancelled permission prompt, but
                 // never advertise a missing or damaged package as ready.

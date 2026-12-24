@@ -2,12 +2,12 @@
 
 [Documentation](../README.md) · [Getting started](../GETTING-STARTED.md) · [Inside Spokello](../INSIDE.md) · [Project](../../README.md) · [Deutsch](../ARCH-LINUX.md)
 
-[Get 0.1.2 for Arch x86_64 and Omarchy](GITHUB-INSTALLATION.md#arch-linux-and-omarchy) · [Install, configure shortcuts and start at sign-in](ARCH-PAKET.md)
+[Get 0.1.3 for Arch x86_64 and Omarchy](GITHUB-INSTALLATION.md#arch-linux-and-omarchy) · [Install, configure shortcuts and start at sign-in](ARCH-PAKET.md)
 
 The [GTK desktop app](../../linux/src/main.rs) and the command line share a Rust core. If you just want to run the app, [verify the desktop package](ARCH-PAKET.md#install-the-desktop-package) and install it from your download directory.
 
 ```sh
-sudo pacman -U ./spokello-desktop-0.1.2-1-x86_64.pkg.tar.zst
+sudo pacman -U ./spokello-desktop-0.1.3-1-x86_64.pkg.tar.zst
 ```
 
 Open **Spokello** from the application menu. Installation leaves the app and its user service stopped until you start them.
@@ -20,12 +20,12 @@ Use a current x86_64 Arch system with [Rust and Cargo](https://archlinux.org/pac
 
 ```sh
 python3 scripts/package-desktop-arch.py
-sudo pacman -U ./target/arch-desktop/spokello-desktop-0.1.2-1-x86_64.pkg.tar.zst
+sudo pacman -U ./target/arch-desktop/spokello-desktop-0.1.3-1-x86_64.pkg.tar.zst
 ```
 
 The [packager](../../scripts/package-desktop-arch.py) builds both programs in release mode for `x86_64-unknown-linux-gnu` with `--locked`. GTK uses [linux/Cargo.lock](../../linux/Cargo.lock) and the CLI uses the [workspace lockfile](../../Cargo.lock). [desktop-notices.py](../../scripts/desktop-notices.py) collects notices for both dependency trees from the local Cargo cache. Review [dependencies and licenses](ABHAENGIGKEITEN.md) separately.
 
-For local speech recognition, add `--local-whisper target/linux-whisper` with a [prepared CPU helper](LINUX.md#build-the-desktop-packages), or install a trusted system copy of `whisper-cli`. The published 0.1.2 desktop package includes the helper.
+For local speech recognition, add `--local-whisper target/linux-whisper` with a [prepared CPU helper](LINUX.md#build-the-desktop-packages), or install a trusted system copy of `whisper-cli`. The published 0.1.3 desktop package includes the helper.
 
 ### Package prebuilt binaries in CI
 
@@ -36,13 +36,13 @@ python3 scripts/desktop-notices.py \
     --target x86_64-unknown-linux-gnu \
     --out target/arch-input/ThirdPartyNotices.txt
 python3 scripts/package-desktop-arch.py \
-    --gtk target/arch-input/whisperless-gtk \
-    --cli target/arch-input/whisperless \
+    --gtk target/arch-input/spokello-gtk \
+    --cli target/arch-input/spokello \
     --notices target/arch-input/ThirdPartyNotices.txt \
     --out target/arch-desktop
 ```
 
-Keep the resulting `spokello-desktop-0.1.2-1-x86_64.pkg.tar.zst` and its `.sha256` file together. The packager inspects the ELF files without executing them. It checks architecture, version, dynamic loader, OpenSSL and GTK imports. The highest glibc symbol version imported by either binary sets the minimum glibc requirement. [PKGINFO.in](../../linux/packaging/arch/PKGINFO.in) lists the other dependencies.
+Keep the resulting `spokello-desktop-0.1.3-1-x86_64.pkg.tar.zst` and its `.sha256` file together. The packager inspects the ELF files without executing them. It checks architecture, version, dynamic loader, OpenSSL and GTK imports. The highest glibc symbol version imported by either binary sets the minimum glibc requirement. [PKGINFO.in](../../linux/packaging/arch/PKGINFO.in) lists the other dependencies.
 
 For repeatable builds use identical inputs and tool versions. `SOURCE_DATE_EPOCH` sets timestamps. The fallback is the current Git revision's timestamp, or Unix time zero without Git. The script writes [`.PKGINFO`](https://alpm.archlinux.page/specifications/PKGINFO.5.html) and `.MTREE` with SHA-256 digests, then checks the compressed package contents. It preserves existing files that differ. Choose a fresh `--out` directory for changed inputs. Packaging neither signs nor publishes the result.
 
@@ -50,7 +50,7 @@ For repeatable builds use identical inputs and tool versions. `SOURCE_DATE_EPOCH
 
 | Path | Purpose |
 | --- | --- |
-| `/usr/bin/whisperless` | Opens GTK without arguments. Forwards desktop options such as `--background` to GTK and CLI commands including `--help` and `--version` to the CLI. |
+| `/usr/bin/spokello` | Opens GTK without arguments. Forwards desktop options such as `--background` to GTK and CLI commands including `--help` and `--version` to the CLI. |
 | `/usr/bin/whisperless-gtk` and `/usr/bin/whisperless-cli` | Run either program directly. |
 | `/usr/share/applications/app.whisperless.Desktop.desktop` | Application menu entry with actions for notes and meetings. |
 | `/usr/share/icons/hicolor/scalable/apps/app.whisperless.Desktop.svg` | Icon for the menu entry and GTK application ID. |
@@ -58,13 +58,13 @@ For repeatable builds use identical inputs and tool versions. `SOURCE_DATE_EPOCH
 | `/usr/share/doc/whisperless/` | Quick guide, build information and dependency notices. |
 | `/usr/share/licenses/whisperless/LICENSE` | Spokello license. |
 
-The [user service](../../linux/packaging/common/whisperless.service) runs `whisperless-gtk --background`. With [`Type=dbus`](https://man.archlinux.org/man/systemd.service.5.en), service state follows the bus name `app.whisperless.Desktop`. The [graphical session target](https://man.archlinux.org/man/systemd.special.7.en) controls ordering and shutdown. Manually launched instances stay independent. Before sending `--quit`, the unit confirms that the main process still owns the bus name. There is no D-Bus activation file or system-wide autostart entry. An inactive unit can coexist with a running app.
+The [user service](../../linux/packaging/common/spokello.service) runs `whisperless-gtk --background`. With [`Type=dbus`](https://man.archlinux.org/man/systemd.service.5.en), service state follows the bus name `app.whisperless.Desktop`. The [graphical session target](https://man.archlinux.org/man/systemd.special.7.en) controls ordering and shutdown. Manually launched instances stay independent. Before sending `--quit`, the unit confirms that the main process still owns the bus name. There is no D-Bus activation file or system-wide autostart entry. An inactive unit can coexist with a running app.
 
 For recording, the desktop needs [`pw-dump` from PipeWire](https://archlinux.org/packages/extra/x86_64/pipewire/files/) and [`pw-record` from pipewire-audio](https://archlinux.org/packages/extra/x86_64/pipewire-audio/files/). For insertion, the [desktop adapter](../../linux/src/desktop/editable.rs) checks the editable field through [AT-SPI](https://archlinux.org/packages/extra/x86_64/at-spi2-core/). If focus or identity is unclear, review the destination and copy manually. [Public updates](UPDATES.md) need no GitHub sign-in. Installing them from the app requires [Polkit](https://archlinux.org/packages/extra/x86_64/polkit/files/) and an authentication agent.
 
 ## Build the standalone CLI
 
-The following installation paths are for terminal use. If you already installed the desktop package, skip to [CLI setup](#set-up-the-cli) and use `whisperless-cli` for an explicit CLI invocation. The standalone Pacman package `spokello-cli` conflicts with the desktop package [`spokello`](LINUX.md#package-names-in-012).
+The following installation paths are for terminal use. If you already installed the desktop package, skip to [CLI setup](#set-up-the-cli). The standalone Pacman package `spokello-cli` conflicts with the desktop package [`spokello`](LINUX.md#package-names-in-012).
 
 ### Check prerequisites
 
@@ -98,8 +98,8 @@ Run the installer as your regular user. No API key is needed. Cargo can fetch mi
 
 ```sh
 ./scripts/install.sh --cli
-"$HOME/.local/bin/whisperless" --version
-"$HOME/.local/bin/whisperless" --help
+"$HOME/.local/bin/spokello" --version
+"$HOME/.local/bin/spokello" --help
 ```
 
 The last two commands access neither the microphone nor stored keys. Use this full path throughout if `~/.local/bin` is outside your search path.
@@ -114,7 +114,7 @@ End any active dictation and run the following from the desired source tree.
 
 Before building and again before replacing the executable, the script checks ownership of the installed file and `~/.local/bin/.whisperless.sha256` and compares their digests. Missing or mismatched metadata leaves the old installation in place. Establish the files' origin before continuing. The local digest guards against accidental replacement. It cannot authenticate a download.
 
-To uninstall, stop recording, [remove your own shortcuts](ARCH-PAKET.md#check-and-remove-bindings) and [remove local provider keys](#manage-provider-keys) if desired. Remove only your executable and `.whisperless.sha256` from `~/.local/bin`. [Notes and statistics](#local-data-and-privacy) remain separate.
+To uninstall, stop recording, [remove your own shortcuts](ARCH-PAKET.md#check-and-remove-bindings) and [remove local provider keys](#manage-provider-keys) if desired. Remove only your executable and `.whisperless.sha256` from `~/.local/bin`. Remove the `spokello` symlink only if it points to your installed `whisperless` executable. [Notes and statistics](#local-data-and-privacy) remain separate.
 
 For clipboard failures, check [`pacman -Q wl-clipboard`](https://man.archlinux.org/man/pacman.8.en). Use the [Omarchy updater](https://github.com/omacom/omarchy/blob/v4.6.1/bin/omarchy-update) or a [complete Arch upgrade](https://wiki.archlinux.org/title/System_maintenance#Partial_upgrades_are_unsupported). Recheck the dependencies and rebuild if system libraries changed. Avoid partial downgrades and never substitute a symlink for another OpenSSL version.
 
@@ -142,7 +142,7 @@ Run [package-arch.py](../../scripts/package-arch.py) from a clean checkout with 
 
 This builds offline for `x86_64-unknown-linux-gnu`. On a different host OS, supply a cross-linker, the Rust target libraries and OpenSSL 4 headers and libraries. The script does not set up the toolchain.
 
-The result is `dist/Spokello-0.1.2-Arch-x86_64.tar.gz` and a checksum. The archive contains the program, its digest, build information, the [quick guide](ARCH-PAKET.md), two installation scripts and [license notices](ABHAENGIGKEITEN.md). Preserve any different archive with the same name before rebuilding.
+The result is `dist/Spokello-0.1.3-Arch-x86_64.tar.gz` and a checksum. The archive contains the program, its digest, build information, the [quick guide](ARCH-PAKET.md), two installation scripts and [license notices](ABHAENGIGKEITEN.md). Preserve any different archive with the same name before rebuilding.
 
 Verify the complete archive independently before running anything inside. In the extracted directory, `./scripts/check-arch.sh --prebuilt` checks the Linux loader and OpenSSL 4 files. `./scripts/install.sh --prebuilt` checks the copied binary's SHA-256 and ELF header without executing it.
 
@@ -214,13 +214,13 @@ For Deepgram use `spokello dictate --copy --model deepgram/nova-3`. Add `--input
 
 | Command | Result |
 | --- | --- |
-| `whisperless status` | Show activity and local OpenAI key availability. Add `--model MODEL` for another provider. Secret Service may prompt to unlock. |
-| `whisperless press raw --copy` and `whisperless release raw` | Start and finish a hold, copying the recognized wording. |
-| `whisperless toggle --copy` | Start with one invocation and finish with the next. |
-| `whisperless press prompt --note` and `whisperless release prompt` | Turn the dictation into an instruction and save it as a note. |
+| `spokello status` | Show activity and local OpenAI key availability. Add `--model MODEL` for another provider. Secret Service may prompt to unlock. |
+| `spokello press raw --copy` and `spokello release raw` | Start and finish a hold, copying the recognized wording. |
+| `spokello toggle --copy` | Start with one invocation and finish with the next. |
+| `spokello press prompt --note` and `spokello release prompt` | Turn the dictation into an instruction and save it as a note. |
 | `spokello cancel` | Cancel a dictation or microphone check. Data already transmitted cannot be recalled. |
-| `whisperless stats` | Show local counters and estimated time saved. |
-| `whisperless notes` | Confirm with `j` to show up to five notes on `/dev/tty`. Each new page requires confirmation. Consider who can see the terminal and its scrollback. |
+| `spokello stats` | Show local counters and estimated time saved. |
+| `spokello notes` | Confirm with `j` to show up to five notes on `/dev/tty`. Each new page requires confirmation. Consider who can see the terminal and its scrollback. |
 
 Choose exactly one destination. `--note` saves a persistent note. For `--copy`, the [CLI](../../crates/arch-cli/src/system.rs) checks the Wayland socket and [`--sensitive` support](https://github.com/bugaevc/wl-clipboard/blob/v2.3.0/src/wl-copy.c#L104-L123) before recording. A relative `WAYLAND_DISPLAY` resolves under `XDG_RUNTIME_DIR`. The fallback is `wayland-0`. Copying can still fail later. There is no automatic CLI text history for recovery.
 
@@ -252,7 +252,7 @@ Add `--input NODE` and your chosen model to every `press` and `toggle`. Omit rec
 
 The desktop can launch `release` before `press`. The control channel waits about 250 ms for a receiver. If no dictation is active and the channel is free, `release` reports an error and leaves a temporary marker for that mode. The next matching `press` within two seconds consumes the marker without starting. Other modes and `toggle` are unaffected. A matching release during a key check stops preparation before recording.
 
-`cancel` also waits for a receiver. If the channel is free and no acknowledgment arrives, it blocks all new dictations, including toggles, for two seconds. The level meter starts independently. A busy channel may mean output is already underway. If stopping fails, check the terminal or notification and run `whisperless status`.
+`cancel` also waits for a receiver. If the channel is free and no acknowledgment arrives, it blocks all new dictations, including toggles, for two seconds. The level meter starts independently. A busy channel may mean output is already underway. If stopping fails, check the terminal or notification and run `spokello status`.
 
 ### Screen locks and cancellation
 

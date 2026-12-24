@@ -110,7 +110,7 @@ final class NoteSession: ObservableObject {
             didSave?()
             return true
         } catch {
-            issue = error.localizedDescription
+            issue = error.spokelloMessage
             return false
         }
     }
@@ -123,7 +123,7 @@ final class NoteSession: ObservableObject {
             load(item, project: project)
             return true
         } catch {
-            issue = error.localizedDescription
+            issue = error.spokelloMessage
             return false
         }
     }

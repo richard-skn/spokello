@@ -20,7 +20,7 @@ A dictated reply belongs in the text field you are editing. A quick note belongs
 | Cloud editing or analysis | The text model can receive the selected text or transcript. A cloud summary can receive a locally transcribed note or meeting. |
 | History and notes | [SQLite](../crates/library) stores local content, projects and optional counters. The database is protected by file permissions and has no separate database encryption. A saved note is independent of its original history item. |
 | Private mode | Changes local retention. Check the selected providers separately to control whether data leaves your device. |
-| Clipboard | Automatic copying is optional. Manual copying replaces the system clipboard. Other apps with clipboard access may read it. |
+| Clipboard | If insertion fails or cannot be verified, Spokello copies eligible dictation text automatically. Copies after successful insertion are optional. Other apps can read clipboard contents. |
 
 Provider credentials use the system store on each desktop. See [data, retention and deletion](en/DATEN.md) for the differences between deleting a history entry, a saved note and a recording.
 

@@ -2,15 +2,15 @@
 
 [Documentation](../README.md) · [Getting started](../GETTING-STARTED.md) · [Inside Spokello](../INSIDE.md) · [Project](../../README.md) · [Deutsch](../LINUX.md)
 
-[Download the Linux desktop bundle for 0.1.2](https://github.com/richard-skn/spokello/releases/download/v0.1.2/Spokello-0.1.2-Linux.zip) directly from GitHub. No account is required.
+[Download the Linux desktop bundle for 0.1.3](https://github.com/richard-skn/spokello/releases/download/v0.1.3/Spokello-0.1.3-Linux.zip) directly from GitHub. No account is required.
 
-Choose the 0.1.2 desktop package for dictation, notes, history, meetings and background shortcuts. It includes the `whisperless-cli` command. The standalone CLI package is for [terminal use only](#use-the-command-line). Package managers treat the two packages as alternatives.
+Choose the 0.1.3 desktop package for dictation, notes, history, meetings and background shortcuts. It includes the `spokello` command. The standalone CLI package is for [terminal use only](#use-the-command-line). Package managers treat the two packages as alternatives.
 
 For **Arch Linux or Omarchy**, use the [Pacman and Hyprland guide](ARCH-PAKET.md). Those packages use OpenSSL 4. The Debian and Fedora packages below use OpenSSL 3.
 
 ## Package names in 0.1.2
 
-The package manager now lists **`spokello 0.1.2-1`** for the desktop app. The last `1` is the package revision. The 0.1.1 package was named `whisperless`. The standalone command-line package is called `spokello-cli`.
+The package manager now lists **`spokello 0.1.3-1`** for the desktop app. The last `1` is the package revision. The 0.1.1 package was named `whisperless`. The standalone command-line package is called `spokello-cli`.
 
 **One-time upgrade** · Save your work and quit Spokello. Verify the new desktop package and install it directly with `sudo apt install ./FILE.deb`, `sudo dnf install ./FILE.rpm` or `sudo pacman -U ./FILE.pkg.tar.zst`. Substitute the actual file starting with `spokello-desktop`. Check that only the previous package is being replaced. There is no need to uninstall it first. The old app accepts only the previous package name. In-app updates work again after this step.
 
@@ -18,7 +18,7 @@ Check the result with `dpkg-query -W spokello`, `rpm -q spokello` or `pacman -Q 
 
 ## Install on Debian or Fedora
 
-0.1.2 targets **x86_64** with glibc 2.39 or later, GTK 4.12 or later and GTK4 Layer Shell 1.0 or later. The desktop packages rely on your distribution for these libraries. Check your system in a terminal.
+0.1.3 targets **x86_64** with glibc 2.39 or later, GTK 4.12 or later and GTK4 Layer Shell 1.0 or later. The desktop packages rely on your distribution for these libraries. Check your system in a terminal.
 
 ```sh
 grep -E '^(PRETTY_NAME|ID|VERSION_ID)=' /etc/os-release
@@ -28,8 +28,8 @@ getconf GNU_LIBC_VERSION
 
 | Distribution and direct download | Key system packages |
 | --- | --- |
-| [Debian 13 Trixie, amd64, DEB](https://github.com/richard-skn/spokello/releases/download/v0.1.2/spokello-desktop_0.1.2-1_amd64.deb) | [libgtk-4-1](https://packages.debian.org/trixie/libgtk-4-1), [libgtk4-layer-shell0](https://packages.debian.org/trixie/libgtk4-layer-shell0), [libssl3t64](https://packages.debian.org/trixie/libssl3t64), [pipewire-bin](https://packages.debian.org/trixie/amd64/pipewire-bin/filelist), [systemd](https://packages.debian.org/trixie/amd64/systemd/filelist) |
-| [Fedora 44, x86_64, RPM](https://github.com/richard-skn/spokello/releases/download/v0.1.2/spokello-desktop-0.1.2-1.x86_64.rpm) | [gtk4](https://packages.fedoraproject.org/pkgs/gtk4/gtk4/fedora-44.html), [gtk4-layer-shell](https://packages.fedoraproject.org/pkgs/gtk4-layer-shell/gtk4-layer-shell/fedora-44.html), [openssl-libs](https://packages.fedoraproject.org/pkgs/openssl/openssl-libs/fedora-44.html), [pipewire-utils](https://packages.fedoraproject.org/pkgs/pipewire/pipewire-utils/fedora-44.html), [systemd](https://packages.fedoraproject.org/pkgs/systemd/systemd/fedora-44.html) |
+| [Debian 13 Trixie, amd64, DEB](https://github.com/richard-skn/spokello/releases/download/v0.1.3/spokello-desktop_0.1.3-1_amd64.deb) | [libgtk-4-1](https://packages.debian.org/trixie/libgtk-4-1), [libgtk4-layer-shell0](https://packages.debian.org/trixie/libgtk4-layer-shell0), [libssl3t64](https://packages.debian.org/trixie/libssl3t64), [pipewire-bin](https://packages.debian.org/trixie/amd64/pipewire-bin/filelist), [systemd](https://packages.debian.org/trixie/amd64/systemd/filelist) |
+| [Fedora 44, x86_64, RPM](https://github.com/richard-skn/spokello/releases/download/v0.1.3/spokello-desktop-0.1.3-1.x86_64.rpm) | [gtk4](https://packages.fedoraproject.org/pkgs/gtk4/gtk4/fedora-44.html), [gtk4-layer-shell](https://packages.fedoraproject.org/pkgs/gtk4-layer-shell/gtk4-layer-shell/fedora-44.html), [openssl-libs](https://packages.fedoraproject.org/pkgs/openssl/openssl-libs/fedora-44.html), [pipewire-utils](https://packages.fedoraproject.org/pkgs/pipewire/pipewire-utils/fedora-44.html), [systemd](https://packages.fedoraproject.org/pkgs/systemd/systemd/fedora-44.html) |
 
 **Before installing**, compare the SHA-256 digest of the download with a trusted value obtained independently. A checksum shipped alongside a file cannot establish its origin on its own. The DEB and RPM lack distribution signatures. Keep your system's signature policy in place.
 
@@ -50,9 +50,9 @@ If you downloaded just the DEB or RPM, work in the download directory. Run the f
 **Debian 13**
 
 ```sh
-sha256sum 'spokello-desktop_0.1.2-1_amd64.deb'
-dpkg-deb --contents 'spokello-desktop_0.1.2-1_amd64.deb'
-sudo apt install './spokello-desktop_0.1.2-1_amd64.deb'
+sha256sum 'spokello-desktop_0.1.3-1_amd64.deb'
+dpkg-deb --contents 'spokello-desktop_0.1.3-1_amd64.deb'
+sudo apt install './spokello-desktop_0.1.3-1_amd64.deb'
 ```
 
 **Fedora 44**
@@ -60,14 +60,14 @@ sudo apt install './spokello-desktop_0.1.2-1_amd64.deb'
 The RPM has no OpenPGP package signature. A system that [requires RPM signatures](https://rpm.org/docs/6.0.x/man/rpm-config.5) may reject it. If that happens, wait for a signed package from a trusted source. On systems that accept digest verification, use the following commands.
 
 ```sh
-sha256sum 'spokello-desktop-0.1.2-1.x86_64.rpm'
-rpm -qpl 'spokello-desktop-0.1.2-1.x86_64.rpm'
-sudo dnf install './spokello-desktop-0.1.2-1.x86_64.rpm'
+sha256sum 'spokello-desktop-0.1.3-1.x86_64.rpm'
+rpm -qpl 'spokello-desktop-0.1.3-1.x86_64.rpm'
+sudo dnf install './spokello-desktop-0.1.3-1.x86_64.rpm'
 ```
 
 ## Set up the desktop app
 
-1. Open **Spokello** from the application menu or run `/usr/bin/whisperless` as your regular user. If an old CLI starts, check `command -v whisperless` for a copy earlier on your path, then launch `/usr/bin/whisperless-gtk` directly.
+1. Open **Spokello** from the application menu or run `/usr/bin/spokello` as your regular user. If an old CLI starts, check `command -v spokello` for a copy earlier on your path, then launch `/usr/bin/whisperless-gtk` directly.
 2. Complete setup and check your microphone under **Audio & Language**. Recording requires an unlocked graphical session with a user D-Bus, logind, PipeWire and a running session manager. With WirePlumber, `wpctl status` lists inputs. Choose your microphone rather than a system audio monitor.
 3. For [local recognition](LOKAL.md), open **Providers → Local & Open Source**, choose the task, download a model with **Download** and select **Use**. The desktop package already includes the CPU helper. Cloud providers need an accessible Secret Service keyring, receive your audio and may charge you.
 4. Dictate a short sentence in the window. Configure a free shortcut under **Shortcuts** and try it in an empty text field. Review history and audio retention under **Privacy**. See [quick copy, live recovery and diagnostic previews](UEBERGABE.md).
@@ -78,10 +78,10 @@ Direct insertion requires an editable text field that AT-SPI can identify unambi
 
 ## Work in the background
 
-Enable **General → Run in the background** to keep shortcuts available after closing the window. Finish or discard an active meeting first. Launching the menu entry or `whisperless-gtk` brings the same instance back. Use `whisperless-gtk --background` to start without a window. Starting in the background does not start a recording.
+Enable **General → Run in the background** to keep shortcuts available after closing the window. Finish or discard an active meeting first. Launching the menu entry or `spokello` brings the same instance back. Use `spokello --background` to start without a window. Starting in the background does not start a recording.
 
-- Cancel a desktop recording with `whisperless-gtk --cancel`.
-- Quit completely with **Quit Spokello**, Ctrl+Q or `whisperless-gtk --quit`.
+- Cancel a desktop recording with `spokello --cancel`.
+- Quit completely with **Quit Spokello**, Ctrl+Q or `spokello --quit`.
 
 Installation leaves automatic startup off. Choose **one** of these methods if you want Spokello to start with your graphical session.
 
@@ -105,16 +105,16 @@ To uninstall, disable automatic startup, quit Spokello and run `sudo apt remove 
 
 ## Use the command line
 
-The desktop package includes `/usr/bin/whisperless-cli`. Separate CLI packages install the same command and documentation under `/usr/share/doc/spokello-cli/`. The CLI packager supports DEB and RPM on x86_64 and ARM64, and Pacman on x86_64. There is no separate in-app updater for the CLI.
+The desktop package already supports all CLI commands through `/usr/bin/spokello`. Separate CLI packages install the same command and documentation under `/usr/share/doc/spokello-cli/`. The CLI packager supports DEB and RPM on x86_64 and ARM64, and Pacman on x86_64. There is no separate in-app updater for the CLI.
 
-If you have a standalone `Spokello-…-Linux-x86_64.tar.gz` or `…-Linux-aarch64.tar.gz` archive, verify its digest and extract it as a regular user. Substitute `./bin/whisperless` for `whisperless-cli` in the commands below.
+If you have a standalone `Spokello-…-Linux-x86_64.tar.gz` or `…-Linux-aarch64.tar.gz` archive, verify its digest and extract it as a regular user. Substitute `./bin/spokello` for `spokello` in the commands below.
 
 Portable CLI builds require glibc 2.31 or later and OpenSSL 3. Distribution libraries can raise that minimum. For example, [Debian Bookworm's libssl3](https://packages.debian.org/bookworm/libssl3) requires glibc 2.34. The Arch archive uses glibc 2.39 or later and OpenSSL 4. There is no prebuilt client for musl distributions such as Alpine.
 
 ### Check your microphone and choose a destination
 
 1. Use a terminal on your unlocked desktop. Recording requires an active logind session, `/usr/bin/loginctl`, a private `XDG_RUNTIME_DIR`, PipeWire with a session manager and `/usr/bin/pw-record`. Hyprland also requires `/usr/bin/hyprctl`.
-2. Run `whisperless-cli --help` to see the available commands. Run `whisperless-cli mic test` and speak for five seconds. The level check stays local. Add `--input NODE` to select a source by PipeWire node name or serial number, both here and when dictating.
+2. Run `spokello --help` to see the available commands. Run `spokello mic test` and speak for five seconds. The level check stays local. Add `--input NODE` to select a source by PipeWire node name or serial number, both here and when dictating.
 3. Choose exactly one destination per dictation. `--note` saves the text in your local library. `--copy` replaces your clipboard and requires Wayland plus `/usr/bin/wl-copy` with [`--sensitive` support](https://github.com/bugaevc/wl-clipboard/releases/tag/v2.3.0). Other apps can still keep copies.
 
 Debian's [pipewire-bin](https://packages.debian.org/trixie/amd64/pipewire-bin/filelist) provides the recorder. Spokello checks the available options before starting. [Debian 13's wl-clipboard 2.2.1](https://packages.debian.org/trixie/wl-clipboard) lacks `--sensitive`, so the example saves a note. For desktop notifications you also need `/usr/bin/notify-send` and a running notification service.
@@ -124,13 +124,13 @@ Debian's [pipewire-bin](https://packages.debian.org/trixie/amd64/pipewire-bin/fi
 The desktop package includes [whisper.cpp 1.9.6](https://github.com/ggml-org/whisper.cpp/releases/tag/v1.9.6). Spokello looks for `/usr/lib/whisperless/whisper-cli` first. For a custom or standalone build without this helper, install a trusted copy at `/usr/bin/whisper-cli` or `/usr/local/bin/whisper-cli`. The helper and its parent directories must be owned by root and protected against writes by group and others.
 
 ```sh
-whisperless-cli models
-whisperless-cli models download local/tiny
-whisperless-cli dictate --model local/tiny --languages en --note
-whisperless-cli notes
+spokello models
+spokello models download local/tiny
+spokello dictate --model local/tiny --languages en --note
+spokello notes
 ```
 
-`models` reports helper and model availability. Tiny downloads about 32 MB from [Hugging Face](https://huggingface.co/ggerganov/whisper.cpp). Spokello checks the file size and SHA-256 digest. Ctrl+C cancels the download. Other choices are `local/base`, `local/small`, `local/medium` and `local/turbo`. Use `whisperless-cli models remove local/tiny` to remove just that file.
+`models` reports helper and model availability. Tiny downloads about 32 MB from [Hugging Face](https://huggingface.co/ggerganov/whisper.cpp). Spokello checks the file size and SHA-256 digest. Ctrl+C cancels the download. Other choices are `local/base`, `local/small`, `local/medium` and `local/turbo`. Use `spokello models remove local/tiny` to remove just that file.
 
 **Specify `--model local/tiny` or another local model on every invocation.** Omitting the model selects OpenAI. Once downloaded, a local model can work offline. Local recognition excludes `--live` and `--text-model` and never falls back to a cloud service on failure.
 
@@ -141,11 +141,11 @@ Wait for **Aufnahme läuft.**, speak, then press Enter on an empty line to proce
 Cloud dictation sends audio to the selected provider and can incur charges. You need system CA certificates, an accessible Secret Service keyring and `/usr/bin/secret-tool` from [libsecret-tools on Debian](https://packages.debian.org/trixie/amd64/libsecret-tools/filelist) or `libsecret` on Arch. Enter your key only at the hidden prompt.
 
 ```sh
-whisperless-cli key set deepgram/nova-3
-whisperless-cli dictate --model deepgram/nova-3 --note
+spokello key set deepgram/nova-3
+spokello dictate --model deepgram/nova-3 --note
 ```
 
-Run `whisperless-cli --help` for model IDs. All models from a provider share one key. For ElevenLabs, fetching the model list only confirms that the list is accessible. A billable dictation is needed to confirm Scribe access.
+Run `spokello --help` for model IDs. All models from a provider share one key. For ElevenLabs, fetching the model list only confirms that the list is accessible. A billable dictation is needed to confirm Scribe access.
 
 The default mode structures the text. With OpenAI, text editing is on by default. With other cloud providers, formatting stays local unless you explicitly add `--text-model` to send the transcript to OpenAI as well. Use `dictate raw` to keep the recognized wording. Review names, numbers and negatives before sharing.
 
@@ -153,7 +153,7 @@ The default mode structures the text. With OpenAI, text editing is on by default
 
 `--private` disables statistics for one dictation. An explicit `--note` still saves the text. The CLI keeps no automatic text history. The SQLite database for notes and statistics sits alongside the models in `$XDG_DATA_HOME/whisperless/` or `~/.local/share/whisperless/`. File permissions restrict access. The database has no additional encryption.
 
-Cancel an active CLI dictation with `whisperless-cli cancel`. Remove unwanted models and saved keys before uninstalling. For example, `whisperless-cli key remove --model deepgram/nova-3` deletes the local entry for all models from that provider. Revoke the key with the provider separately if needed. Remove the standalone CLI package with its package manager, or remove only the extracted directory for a portable copy. Personal data stays in place.
+Cancel an active CLI dictation with `spokello cancel`. Remove unwanted models and saved keys before uninstalling. For example, `spokello key remove --model deepgram/nova-3` deletes the local entry for all models from that provider. Revoke the key with the provider separately if needed. Remove the standalone CLI package with its package manager, or remove only the extracted directory for a portable copy. Personal data stays in place.
 
 ## Build the desktop packages
 

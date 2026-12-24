@@ -60,7 +60,7 @@ pub fn notes(app: &App) -> gtk::Box {
         summary: gtk::Button::with_label(tr!("Zusammenfassen")),
     });
     let surface = column(0);
-    surface.add_css_class("wl-notebook");
+    surface.add_css_class("sp-notebook");
     surface.set_overflow(gtk::Overflow::Hidden);
     surface.set_vexpand(true);
     let split = row(0);
@@ -103,7 +103,7 @@ pub fn notes(app: &App) -> gtk::Box {
 impl Editor {
     fn sidebar(self: &Rc<Self>) -> gtk::Box {
         let left = column(10);
-        left.add_css_class("wl-notelist");
+        left.add_css_class("sp-notelist");
         left.set_width_request(208);
         left.set_hexpand(false);
         self.search.set_placeholder_text(Some(tr!("Suchen")));
@@ -179,7 +179,7 @@ impl Editor {
         pad(&pane, 17, 17);
         pane.set_hexpand(true);
         let tools = row(6);
-        self.project.add_css_class("wl-project-picker");
+        self.project.add_css_class("sp-project-picker");
         tools.append(&self.project);
         tools.append(&filler());
         tools.append(&self.app.note_mic(&self.body));
@@ -201,8 +201,8 @@ impl Editor {
         accessible(&self.remove, tr!("Notiz löschen"));
         tools.append(&self.remove);
         pane.append(&tools);
-        self.title.remove_css_class("wl-editor-body");
-        self.title.add_css_class("wl-note-title");
+        self.title.remove_css_class("sp-editor-body");
+        self.title.add_css_class("sp-note-title");
         self.title.set_vexpand(false);
         self.title.set_pixels_below_lines(1);
         let title = scroll(&self.title);
@@ -215,7 +215,7 @@ impl Editor {
         self.title_placeholder.set_wrap(false);
         self.title_placeholder.set_halign(gtk::Align::Fill);
         self.title_placeholder.set_can_target(false);
-        self.title_placeholder.add_css_class("wl-note-title");
+        self.title_placeholder.add_css_class("sp-note-title");
         header.add_overlay(&self.title_placeholder);
         pane.append(&header);
         let overlay = gtk::Overlay::new();
@@ -261,7 +261,7 @@ impl Editor {
         self.placeholder.set_halign(gtk::Align::Start);
         self.placeholder.set_valign(gtk::Align::Start);
         self.placeholder.set_can_target(false);
-        self.placeholder.add_css_class("wl-note-empty");
+        self.placeholder.add_css_class("sp-note-empty");
         overlay.add_overlay(&self.placeholder);
         pane.append(&overlay);
 
@@ -654,13 +654,13 @@ impl Editor {
 
     fn note_row(self: &Rc<Self>, item: &Value) -> gtk::Overlay {
         let row = gtk::Overlay::new();
-        row.add_css_class("wl-note-wrap");
+        row.add_css_class("sp-note-wrap");
         let button = gtk::Button::new();
         let content = column(4);
         let caption = label(field(item, "title"));
         truncate(&caption);
         caption.set_margin_end(23);
-        caption.add_css_class("wl-note-caption");
+        caption.add_css_class("sp-note-caption");
         let (day, time) = date(&item["updatedAt"]);
         let location = projects::name(&self.projects.borrow(), &item["projectId"]).to_owned();
         let stamp = if location.is_empty() {
@@ -681,7 +681,7 @@ impl Editor {
         button.set_child(Some(&content));
         row.set_child(Some(&button));
         button.add_css_class("flat");
-        button.add_css_class("wl-note-row");
+        button.add_css_class("sp-note-row");
         if self.active.borrow()["id"] == item["id"] {
             row.add_css_class("current");
         }
@@ -981,7 +981,7 @@ fn note_menu(id: &str, favorite: bool) -> gtk::MenuButton {
         .valign(gtk::Align::Start)
         .build();
     accessible(&button, tr!("Notizaktionen"));
-    button.add_css_class("wl-note-menu");
+    button.add_css_class("sp-note-menu");
     let target = id.to_variant();
     button.set_create_popup_func(move |button| {
         let menu = gio::Menu::new();

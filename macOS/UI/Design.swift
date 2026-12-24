@@ -67,9 +67,10 @@ extension Color {
 struct Wordmark: View {
     var size: CGFloat = 17
     var animated = false
+    var continuous = false
     var body: some View {
         HStack(spacing: 9) {
-            WhisperMark(size: size * 1.78, animated: animated)
+            SpokelloMark(size: size * 1.78, animated: animated, continuous: continuous)
             Text("Spokello").font(.system(size: size, weight: .bold))
         }.accessibilityElement(children: .combine)
     }
@@ -77,10 +78,11 @@ struct Wordmark: View {
 
 private let compactWave: [CGFloat] = [0.32, 1, 0.50, 1, 0.32]
 
-/// One short wave when the mark appears. It never starts a repeating timer.
-struct WhisperMark: View {
+/// Decorative animation without a repeating timer. Continuous marks use Core Animation.
+struct SpokelloMark: View {
     let size: CGFloat
     var animated = true
+    var continuous = false
     @Environment(\.accessibilityReduceMotion) private var reduced
     @UIState private var pulse = false
 
@@ -103,6 +105,14 @@ struct WhisperMark: View {
             }
         }
         .frame(width: size, height: size)
+        .opacity(continuous ? 0 : 1)
+        .overlay {
+            if continuous {
+                VoiceTrace(size: size, heights: bars, iris: iris)
+                    .frame(width: small ? size : 466, height: small ? size : 116)
+                    .allowsHitTesting(false)
+            }
+        }
         .background(
             LinearGradient(
                 colors: [
@@ -114,7 +124,7 @@ struct WhisperMark: View {
         .shadow(color: .black.opacity(0.17), radius: size * 0.10, y: size * 0.055)
         .accessibilityHidden(true)
         .task(id: reduced) {
-            guard animated, !reduced else {
+            guard animated, !continuous, !reduced else {
                 pulse = false
                 return
             }

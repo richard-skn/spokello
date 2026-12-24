@@ -2,16 +2,16 @@
 
 # Versionen und Freigaben
 
-[Spokello 0.1.2](GITHUB-INSTALLATION.md) für macOS, Windows, Linux und [Android](ANDROID.md) verwendet Build **12** und den Tag `v0.1.2`. Für Linux gelten die [neuen Paketnamen](LINUX.md#paketname-ab-012).
+[Spokello 0.1.3](GITHUB-INSTALLATION.md) für macOS, Windows und Linux verwendet Build **13** und den Tag `v0.1.3`. Für Linux gelten die [Paketnamen seit Version 0.1.2](LINUX.md#paketname-ab-012).
 
 ## Versionsnummern
 
-Jede neue Auslieferung erhält eine höhere Versionsnummer und eine höhere numerische Buildnummer. Der Tag lautet `v<Version>`, zum Beispiel `v0.1.2`. Freigegebene Paketdateien und Versionsmarken bleiben unverändert. Eine Korrektur wird als neue Version bereitgestellt.
+Jede neue Auslieferung erhält eine höhere Versionsnummer und eine höhere numerische Buildnummer. Der Tag lautet `v<Version>`, zum Beispiel `v0.1.3`. Freigegebene Paketdateien und Versionsmarken bleiben unverändert. Eine Korrektur wird als neue Version bereitgestellt.
 
 | Angabe | Wo sie gepflegt wird |
 | --- | --- |
 | Version der Rust-Pakete | [Kern](../crates/core/Cargo.toml), [CLI](../crates/arch-cli/Cargo.toml), [GTK-App](../linux/Cargo.toml) und die zugehörigen Lockdateien |
-| macOS | Die [Info.plist](../macOS/Resources/Info.plist) enthält die Kurzversion und die numerische Buildnummer `CFBundleVersion`. Bei 0.1.2 lautet die Kurzversion `0.1.2`. |
+| macOS | Die [Info.plist](../macOS/Resources/Info.plist) enthält die Kurzversion und die numerische Buildnummer `CFBundleVersion`. Bei 0.1.3 lautet die Kurzversion `0.1.3`. |
 | Linux und Windows | Die [GTK-App](../linux/src/main.rs) verwendet dieselbe Buildnummer wie die Desktop-Ausgabe. Die Paketnamen folgen dem jeweiligen Paketformat. |
 | Android | Das [Buildskript](../android/build.py) übernimmt Version und Buildnummer aus den Metadaten von Rust-Kern und Mac-App. Eine neue APK wird separat freigegeben. |
 
@@ -28,13 +28,13 @@ Im eingerichteten Klon prüfen die [Git-Hooks](../scripts/git_guard.py) vorgemer
 3. Verwende für den GitHub-Entwurf die erzeugte Beschreibung, bei der GitHub CLI mit `--notes-file "$PAKETORDNER/RELEASE-NOTES.md"`. Ergänze bei Bedarf Installation, bekannte Einschränkungen und abweichende Plattformversionen außerhalb des Blocks. Vor der Veröffentlichung und danach den tatsächlich auf GitHub gespeicherten Text mit `--check-notes` prüfen. Veröffentliche bei Abweichungen erst nach der Korrektur.
 
 ```sh
-python3 -IB scripts/sign-updates.py --notes
+python3 -IB scripts/sign-updates.py --desktop-only --notes
 # Sobald ein autorisierter Entwurf existiert
 gh release view "$TAG" -R richard-skn/spokello --json body --jq .body > "$ARBEITSORDNER/entwurf.md"
-python3 -IB scripts/sign-updates.py --check-notes "$ARBEITSORDNER/entwurf.md"
+python3 -IB scripts/sign-updates.py --desktop-only --check-notes "$ARBEITSORDNER/entwurf.md"
 ```
 
-Wähle für alle Schritte denselben Umfang. Für den Mac allein gilt `--macos-only`, für alle Desktop-Pakete `--desktop-only` und für Desktop mit Android entfällt der Schalter. Für Linux 0.1.2 den [einmaligen Namenswechsel](LINUX.md#paketname-ab-012) in der Beschreibung nennen.
+Verwende für 0.1.3 durchgehend `--desktop-only`. Auf Linux gilt die [Paketumbenennung seit 0.1.2](LINUX.md#paketname-ab-012).
 
 ## Von der Quelle zum Paket
 

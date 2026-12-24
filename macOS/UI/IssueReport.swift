@@ -27,10 +27,12 @@ struct IssueReport: Identifiable {
         func encode(_ text: String) -> String? {
             text.addingPercentEncoding(withAllowedCharacters: allowed)?.replacingOccurrences(of: "%20", with: "+")
         }
-        guard code.utf8.count <= 24, code.range(of: #"^WL-[A-Z0-9]+-[0-9]{2}\z"#, options: .regularExpression) != nil,
+        guard code.utf8.count <= 24, code.range(of: #"^SP-[A-Z0-9]+-[0-9]{2}\z"#, options: .regularExpression) != nil,
             title.utf8.count <= 92, title.hasPrefix(prefix), !title.contains("\n"), !status.isEmpty,
             body.utf8.count <= 430, !stage.isEmpty, body.components(separatedBy: "\n").count == 6,
-            body.hasPrefix("Spokello \(source)diagnostic v1\ncode = \(code)\nstage = \(stage)\nstatus = \(status)\n\(origin)app = "),
+            body.hasPrefix(
+                "Spokello \(source)diagnostic v1\ncode = \(code)\nstage = \(stage)\nstatus = \(status)\n\(origin)app = "
+            ),
             body.hasSuffix("\n\(origin)platform = macOS"),
             (title + body).unicodeScalars.allSatisfy({ $0.isASCII && metadata.contains($0) }),
             let subject = encode(title), let description = encode(body),
@@ -62,20 +64,25 @@ extension AppModel {
     }
 
     func failureText(_ error: Error, fallback: String) -> String {
-        let code = recordFailure(error, fallback: fallback)
-        return error.localizedDescription + (code.map { " · " + $0 } ?? "")
+        _ = recordFailure(error, fallback: fallback)
+        return error.spokelloMessage
     }
 
     var canPreviewIssue: Bool {
         !privateMode && !isLocked && !closing && !busy && !keyBusy && !transformBusy
-            && issuePreview == nil && reviewDraft == nil && exportPanel == nil && retryResult == nil
-            && liveRecoveryRequest == nil
+            && !showingDiagnosticLog && issuePreview == nil && reviewDraft == nil && exportPanel == nil
+            && retryResult == nil && liveRecoveryRequest == nil
     }
 
-    func refreshIssue(_ fallback: String? = nil) {
+    func refreshIssue(_ fallback: String? = nil, check: String? = nil, clipboard: String? = nil) {
         guard !privateMode, !isLocked, !closing else { return }
         do {
-            if let fallback { try Core.call("recordIssue", ["code": fallback]) }
+            if let fallback {
+                var data: Fields = ["code": fallback]
+                if let check { data["check"] = check }
+                if let clipboard { data["clipboard"] = clipboard }
+                try Core.call("recordIssue", data)
+            }
             lastIssue = (try Core.call("issueReport") as? Fields).flatMap { IssueReport($0) }
         } catch {
             // Never attach an unrelated report to the current error.
@@ -118,6 +125,7 @@ extension AppModel {
     }
 
     func clearDiagnostics() {
+        showingDiagnosticLog = false
         clearIssue()
         liveRecovery = nil
         liveRecoveryRequest = nil
@@ -144,6 +152,67 @@ extension AppModel {
                 try issue.writeLog(to: file)
                 completion(true)
             } catch { completion(false) }
+        }
+    }
+}
+
+/// The local timeline is never part of a public issue or its URL.
+struct DiagnosticLogView: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @UIState private var log = ""
+    @UIState private var error = ""
+    @UIState private var confirm = false
+
+    private func load(clear: Bool = false) {
+        guard !model.privateMode, !model.isLocked, !model.closing else { return }
+        do {
+            if clear { try Core.call("clearDiagnosticLog") }
+            let entries = try Core.list("diagnosticLog")
+            log = entries.map { entry in
+                let time = Date(timeIntervalSince1970: Double(entry.value.int("at")))
+                return time.formatted(date: .numeric, time: .standard) + "  " + entry.value.string("detail")
+            }.joined(separator: "\n\n")
+            error = ""
+        } catch { self.error = error.spokelloMessage }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Label(tr("Lokales Protokoll"), systemImage: "stethoscope")
+                .font(NoteStyle.title).accessibilityAddTraits(.isHeader)
+            Text(tr("Bis zu 50 Einträge für höchstens 7 Tage. Ohne Diktate, Ton oder Schlüssel."))
+                .fixedSize(horizontal: false, vertical: true)
+            ScrollView {
+                if log.isEmpty {
+                    Text(
+                        model.settings.int("historyDays") == 0
+                            ? tr("Der Verlauf ist ausgeschaltet.") : tr("Noch keine Einträge.")
+                    )
+                    .foregroundStyle(.secondary).padding()
+                } else {
+                    Text(verbatim: log).font(.system(size: 12, design: .monospaced))
+                        .textSelection(.enabled).lineSpacing(3)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.quiet, in: RoundedRectangle(cornerRadius: 10))
+            if !error.isEmpty { Text(error).foregroundStyle(.red) }
+            HStack {
+                Button(tr("Löschen"), role: .destructive) { confirm = true }
+                    .disabled(log.isEmpty || model.busy)
+                Button(tr("Aktualisieren")) { load() }.disabled(model.busy)
+                Spacer()
+                Button(tr("Schließen")) { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(22).frame(width: 616, height: 440)
+        .protectedWhileLocked(model.isLocked || model.privateMode)
+        .onAppear { load() }
+        .alert(tr("Protokoll löschen?"), isPresented: $confirm) {
+            Button(tr("Abbrechen"), role: .cancel) {}
+            Button(tr("Löschen"), role: .destructive) { load(clear: true) }
         }
     }
 }

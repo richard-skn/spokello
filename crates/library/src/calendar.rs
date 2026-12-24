@@ -59,7 +59,7 @@ pub(super) fn event(db: &Connection, v: &Value, at: i64) -> DbResult<Value> {
     };
     if [title, description]
         .iter()
-        .any(|s| whisperless_credentials::sensitive_for_transfer(s))
+        .any(|s| spokello_credentials::sensitive_for_transfer(s))
     {
         return Err(Error(
             "Mögliche Zugangsdaten erkannt. Der Text bleibt auf diesem Gerät.",
@@ -89,7 +89,7 @@ pub(super) fn event(db: &Connection, v: &Value, at: i64) -> DbResult<Value> {
                 )
             };
             return Ok(Value::String(serde_json::to_string_pretty(&json!({
-                "whisperless":"appointment/1","uid":uid,"title":title,"summary":description,
+                "spokello":"appointment/1","uid":uid,"title":title,"summary":description,
                 "startUtc":iso(&from),"endUtc":iso(&to)
             }))?));
         }

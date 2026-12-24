@@ -7,8 +7,8 @@ mod terminal;
 
 use control::Runtime;
 use serde_json::Value;
+use spokello_core::{BATCH_MODELS as FILE_MODELS, Engine, LOCAL_MODELS, TEXT_MODELS};
 use std::{env, path::PathBuf, process::ExitCode, sync::Arc};
-use whisperless_core::{BATCH_MODELS as FILE_MODELS, Engine, LOCAL_MODELS, TEXT_MODELS};
 
 type Result<T> = std::result::Result<T, String>;
 const LIVE_MODEL: &str = "gpt-live-transcribe";
@@ -382,23 +382,23 @@ fn run(action: Action) -> Result<()> {
         Action::Set(model) => {
             let _guard = Runtime::open()?.exclusive()?;
             let token = terminal::key(model)?;
-            whisperless_core::validate_and_save_key(&token, model)?;
+            spokello_core::validate_and_save_key(&token, model)?;
             println!("Schlüssel für {model} im Secret Service hinterlegt.");
             println!("{}", check_summary(model));
         }
         Action::Check(model) => {
             let _guard = Runtime::open()?.exclusive()?;
-            whisperless_core::check_saved_key(model)?;
+            spokello_core::check_saved_key(model)?;
             println!("{model} · {}", check_summary(model));
         }
         Action::Remove(model) => {
             let _guard = Runtime::open()?.exclusive()?;
-            whisperless_core::remove_model_key(model)?;
+            spokello_core::remove_model_key(model)?;
             println!("Gemeinsamen Anbieterschlüssel für {model} aus dem Secret Service entfernt.");
         }
         Action::Status(model) => {
             println!("{}", Runtime::open()?.activity()?);
-            let key = whisperless_core::has_model_key(model)?;
+            let key = spokello_core::has_model_key(model)?;
             println!(
                 "Schlüssel für {model} {}",
                 if key {

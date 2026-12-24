@@ -172,7 +172,7 @@ private struct NoteBrowser: View {
             items = (extend ? items : []) + results.prefix(80)
             listError = nil
         } catch {
-            listError = error.localizedDescription
+            listError = error.spokelloMessage
             items = []
             more = false
         }
@@ -583,7 +583,7 @@ struct NoteProjects: View {
                     if scope == project.id { scope = "" }
                     if editing == project.id { edit(nil) }
                     model.refreshAfterWrite(model.reload)
-                } catch { issue = error.localizedDescription }
+                } catch { issue = error.spokelloMessage }
             }.disabled(model.busy || model.isLocked)
         } message: { project in
             Text(
@@ -614,7 +614,7 @@ struct NoteProjects: View {
             edit(nil)
             model.refreshAfterWrite(model.reload)
             if created { onCreate?(saved.string("id")) }
-        } catch { issue = error.localizedDescription }
+        } catch { issue = error.spokelloMessage }
     }
 }
 
@@ -741,7 +741,7 @@ private struct NoteProposal: View {
                     preview = true
                 case .failure(let error):
                     issue =
-                        input == nil ? model.failureText(error, fallback: "WL-TEXT-01") : error.localizedDescription
+                        input == nil ? model.failureText(error, fallback: "SP-TEXT-01") : error.spokelloMessage
                 }
             }
         }
@@ -752,6 +752,6 @@ private struct NoteProposal: View {
         do {
             try model.noteSession.accept(result, for: request, append: append)
             dismiss()
-        } catch { issue = error.localizedDescription }
+        } catch { issue = error.spokelloMessage }
     }
 }

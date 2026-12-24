@@ -40,7 +40,7 @@ BEGIN
             VALUE "ProductVersion", "{version}\0"
             VALUE "FileDescription", "Spokello\0"
             VALUE "FileVersion", "{numeric}\0"
-            VALUE "OriginalFilename", "whisperless-gtk.exe\0"
+            VALUE "OriginalFilename", "spokello-gtk.exe\0"
         END
     END
     BLOCK "VarFileInfo"
@@ -89,10 +89,7 @@ END
             Err(e) => panic!("cannot run {tool:?}: {e}"),
             Ok(status) => assert!(status.success(), "{tool:?} failed"),
         }
-        println!(
-            "cargo:rustc-link-arg-bin=whisperless-gtk={}",
-            object.display()
-        );
+        println!("cargo:rustc-link-arg-bin=spokello-gtk={}", object.display());
         return;
     }
     println!("cargo:warning=Set WINDRES for Windows file properties before packaging Spokello.");

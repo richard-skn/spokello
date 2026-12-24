@@ -212,10 +212,10 @@ const SEARCH_FAILED: &str =
 fn search_url(query: &str) -> Result<Url> {
     let query = query.trim();
     if !(2..=80).contains(&query.len())
-        || whisperless_credentials::sensitive(query)
+        || spokello_credentials::sensitive(query)
         || query
             .split([' ', '/', '.'])
-            .any(|token| whisperless_credentials::classify(token).is_some())
+            .any(|token| spokello_credentials::classify(token).is_some())
         || !query
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b" ._/-".contains(&b))
@@ -492,7 +492,7 @@ impl Models {
         }
         drop(verified);
         drop(transfer);
-        Ok(json!({"models":rows, "runtime":whisperless_speech::local_runtime_available()}))
+        Ok(json!({"models":rows, "runtime":spokello_speech::local_runtime_available()}))
     }
 
     pub fn checked(&self, m: &Model) -> Result<PathBuf> {
@@ -532,7 +532,7 @@ impl Models {
 
     pub fn ready(&self, id: &str) -> Result<()> {
         self.checked(find(id)?)?;
-        if !whisperless_speech::local_runtime_available() {
+        if !spokello_speech::local_runtime_available() {
             return Err(
                 "Die lokale Erkennung braucht whisper-cli. Prüfe die Installation von whisper.cpp."
                     .into(),

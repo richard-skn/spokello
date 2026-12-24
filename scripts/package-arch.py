@@ -37,10 +37,10 @@ def build():
     cargo = Path("/usr/bin/cargo") if Path("/etc/arch-release").is_file() else Path.home() / ".cargo/bin/cargo"
     env = cargo_environment()
     subprocess.run([cargo, "build", "--locked", "--offline", "--release", "--target", TRIPLE,
-                    "--target-dir", "target", "-p", "whisperless-arch", "--bin", "whisperless"],
+                    "--target-dir", "target", "-p", "spokello-arch", "--bin", "spokello"],
                    cwd=ROOT, env=env, check=True)
     subprocess.run(["./scripts/dependency-report.py", "--arch", "--notices"], cwd=ROOT, env=env, check=True)
-    binary = (ROOT / "target" / TRIPLE / "release/whisperless").read_bytes()
+    binary = (ROOT / "target" / TRIPLE / "release/spokello").read_bytes()
     if (binary[:7] != b"\x7fELF\x02\x01\x01" or binary[16:20] != b"\x03\0\x3e\0"
             or b"libssl.so.4\0" not in binary or b"libcrypto.so.4\0" not in binary):
         raise SystemExit("Unerwarteter Programmtyp oder abweichende OpenSSL-Version.")

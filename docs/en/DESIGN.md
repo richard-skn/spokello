@@ -2,7 +2,43 @@
 
 [Documentation](../README.md) · [Getting started](../GETTING-STARTED.md) · [Inside Spokello](../INSIDE.md) · [Project](../../README.md) · [Deutsch](../DESIGN.md)
 
-The 0.1.2 desktop interface uses **Iris**, a violet accent on neutral surfaces. Three different signals matter during a dictation. The app mark identifies Spokello, the moving bars show audio activity and the destination icon identifies the recipient app. It stays with the original field when that option is enabled. Only the separate [field check](MAC-SYSTEM.md) determines whether the app may insert text.
+## Mac setup
+
+The [guided setup](../../macOS/UI/GuidedSetup.swift) is part of the Mac app. It uses the same permissions, downloads, Keychain and dictation code as the workspace. [Spokello Dev](BUILD.md#spokello-dev) shares its layout and simulates these actions. Its **Entwicklung** menu also offers the previous layout for comparison.
+
+### One decision at a time
+
+Keep the current task, choice and action in one centered group. Omit the sidebar, numbered progress and previews of future tasks. Show a sentence at the cursor before asking for access. Practice takes a cue from [Wispr Flow’s introduction](https://docs.wisprflow.ai/articles/3152211871). Keep Spokello’s waveform, interaction patterns and choice of local or hosted recognition.
+
+| View | What to show | What to check |
+| --- | --- | --- |
+| Language | Waveform, example sentence and app language. Start with the system language. | Switching language updates the sample, navigation and **Set up later** immediately. Dictation language is independent. |
+| Recognition | This Mac or a provider. Explain offline use, audio transfer and possible charges. Start dictation language on **Automatic**. | Remember the last choice for each path. Defer model names, keys and downloads until after permissions. |
+| Permissions | Microphone and insertion or input monitoring as required. Give a reason and readable status for each. Name the next missing access on the button. | Skip existing grants. Show insertion instructions on demand. A note-only workflow needs no access to other apps’ text fields. |
+| Model or API key | Local model, download size and device suitability, or a provider with its own models and key. | Show size before download. Switching providers updates the model list. The sample key is read-only. |
+| Practice | Show the active shortcut and result in the window. Expand keyboard and microphone settings on demand. | Test hold, toggle and Space. Practice is optional. Route missing requirements to the relevant step. |
+| Finish | Show the menu bar symbol, private mode with actual retention information and launch at login. | Open the overview with its main navigation. |
+
+### Layout, glass and motion
+
+- Place the round back arrow on the left and **Set up later** on the right, aligned below the window controls. Both controls are 35 pt high with a 24 pt inset at either edge. Keep the center clear. ⌘[ goes back. **Set up later** preserves the current choices. Resume setup from the status area in the overview.
+- The 46 pt [footer](../../macOS/UI/GuidedSetup.swift) shows the bundle version at the trailing edge with 25 pt insets. Only the development build adds a preview label on the left.
+- Keep the primary action centered below the content and reachable when scrolling. Return invokes it. The [practice keys](../../macOS/UI/SetupVisuals.swift) depress slightly. A click leaves no tint or outline. Keyboard focus follows the shape of each key. Space triggers practice.
+- Limit content width to 480 pt. Use system type at 31 pt for titles, 15 pt for explanations and 14 pt for the primary action. Keep Iris colors from [Design.swift](../../macOS/UI/Design.swift). Reinforce status and selection with weight, symbols and words. Give controls accessible names.
+- Reserve [Liquid Glass](https://developer.apple.com/design/human-interface-guidelines/materials) for navigation. The [navigation](../../macOS/UI/SetupAppearance.swift) uses regular glass on the top controls and main sidebar on macOS 26 and later. Allow the [system tint setting](https://developer.apple.com/videos/play/wwdc2026/102/?id=206) to apply. Keep fields and explanations on quiet surfaces. Use the existing sidebar material on earlier systems and opaque outlined surfaces with Reduce Transparency or Increase Contrast.
+- The [waveform](../../macOS/UI/SetupAppearance.swift) belongs with the example on the first page. It keeps moving during the swipe and leaves with the sentence. Keep the header free of branding throughout setup. The small mark in the [sidebar](../../macOS/UI/Shell.swift) uses the same 2.4 second rhythm. Core Animation scales only the bars. The wave does not measure microphone input.
+- Inset the sidebar by 5 pt over the uniform `page` background. Let the system material tint the glass. Keep the lower-left corner free of gradients throughout setup and in the workspace. Glass and outline follow the same shape with a 20 pt corner radius. The straight edges end at the curves.
+- Keep the [native title bar](../../macOS/App/Main.swift) in place while opening Overview. Leave window button placement to macOS.
+- During a [page turn](../../macOS/UI/SetupMotion.swift) the form follows horizontal movement. Settle within 280 ms on release or return within 220 ms on cancellation. Let the old text fade before the new text is legible. Keep the primary action in place. Vertical scrolling, momentum and an active practice key must never turn a page. Require explicit action to grant access, download, connect or finish.
+- **Open Spokello** moves the content of the last page up. The back arrow fades out in place. The [overview](../../macOS/UI/Shell.swift) follows from below at the same speed and settles in 380 ms. Keep the last button label stable. **Set up later** uses a short fade.
+- With Reduce Motion, show a still mark, a still waveform and the full sentence immediately. Skip page motion, including the transition to the overview. Keep keyboard actions immediate and pause the wave while the app is obscured. Never delay interaction to finish an animation.
+- Check matching states in light and dark. At 858 × 575, 960 × 680 and 1120 × 794 pt, review wrapping, focus, return paths and reachable actions. Include long translations, reduced effects and a configured profile. Inspect glass in a real window.
+
+New profiles start with Whisper Small selected and automatic language detection. The download requires confirmation. Previous profiles keep their settings. **Set up later** preserves progress and leaves a completed profile ready for use.
+
+## Current desktop interface
+
+The 0.1.3 desktop interface uses **Iris**, a violet accent on neutral surfaces. Three different signals matter during a dictation. The app mark identifies Spokello, the moving bars show audio activity and the destination icon identifies the recipient app. It stays with the original field when that option is enabled. Only the separate [field check](MAC-SYSTEM.md) determines whether the app may insert text.
 
 The Mac app uses AppKit and SwiftUI with system fonts and native menus. macOS supplies the destination icons. The display needs no web view, remote fonts or animation service. The GTK app uses the same visual priorities with platform-specific controls and shortcuts. The five bars of the Spokello menu bar logo respond to the microphone level on Mac. Reduce Motion keeps the recording indicator still.
 
@@ -30,7 +66,7 @@ The [window](../../macOS/App/Main.swift) uses native traffic-light controls, a t
 - The [sidebar](../../macOS/UI/Shell.swift) is 206 points wide. Navigation scrolls independently of the status area. Rows are 34 points high or 30 below a window height of 650 points. The selected row has a 10-point radius, semibold text and a tinted fill. Hover uses a softer fill.
 - A standard `PageColumn` centers up to 930 points of content with 30-point horizontal margins. The overview allows 1,090 points and uses the available height without a page scroll.
 - The [overview](../../macOS/UI/Overview.swift) tightens spacing below 635 points of content height. At 880 × 735 points or more, the main figure, chart and supporting metrics grow. The recent group fits three, two, one or no complete rows. Its heading disappears with the last row. Private mode hides recent text.
-- [Setup](../../macOS/UI/Setup.swift) gives one task to each of five screens. Center the content within 530 points and use a 30-point heading. Keep **Continue** and **Open Spokello** below the scroll area. Below 470 points of available content height, spacing contracts and the illustration above the provider picker disappears.
+- [Setup](../../macOS/UI/GuidedSetup.swift) has six screens. The content is up to 480 points wide with a 31-point heading. The primary action stays below the scroll area.
 
 ## Color and material
 
@@ -50,7 +86,7 @@ The following sRGB colors come from `InterfaceTone` in the released [Mac compone
 
 Use `whisper` for selected text, selected symbols and small actions. Pair `whisperAction` with `actionLabel` for a primary button. Their brightness reverses in dark mode. Aim for at least 4.5 to 1 contrast for normal text on solid surfaces, including the selection. Translucent surfaces, system text and disabled controls can look different over an actual desktop.
 
-`WorkspaceMaterial` places an `NSVisualEffectView` behind each main region. The sidebar tint is 75% opaque in light mode and 72% in dark mode. Setup uses 84% and the workspace 94%. Reduce Transparency and Increase Contrast both switch to opaque backgrounds.
+[Setup and sidebar](../../macOS/UI/SetupAppearance.swift) use the window background and system glass where available. Reduce Transparency and Increase Contrast select the solid fallback. The main workspace retains its native material.
 
 ## Shared controls
 
@@ -59,10 +95,11 @@ Use `whisper` for selected text, selected symbols and small actions. Pair `whisp
 - **Actions.** `PrimaryButton` uses a 10-point radius and minimum height of 36 points. The setup speech button measures 188 × 38 points with an 11-point radius. `SecondaryButton` has a thin border. `TextAction` provides compact in-app commands with rectangular hit areas, 62% opacity when pressed and 50% when disabled. Native menus retain their own affordances.
 - **Search and help.** Search uses a nine-point radius and a one-point focus stroke in `supportingText`. `HelpButton` opens a 360-point-wide explanation on the current page. Put longer explanations there. Keep consequential warnings beside the recording, upload, deletion or retention action.
 - **Status.** Use a text label alongside the indicator. Violet means active work, green means ready and orange indicates a missing prerequisite. A warning symbol identifies missing access and a lock indicates private mode. Accessible labels name the condition. The menu uses a red recording symbol to distinguish capture from speech processing and local metering.
+- **Model downloads.** Reserve an 18 pt slot for the [status indicator](../../macOS/UI/Shell.swift) and leave 10 pt before the text. A neutral arrow with a progress ring replaces just the dot. The two lines continue to describe the active setup. Keep the percentage on the model card. After verification, show a green checkmark and brief confirmation. Skip the spring animation with reduced motion. Recording takes priority.
 
 ## Keep actions close to their effects
 
-**First use and permissions.** The [practice keyboard](../../macOS/UI/SetupVisuals.swift) renders the actual binding. A press can come from a pointer, Space or assistive technology. The first exercise works without audio or a network request. Setup and **Permissions** share the [permission controls](../../macOS/UI/Permissions.swift). The floating guide is 316 points wide. It marks the icon with a dashed outline only when the running app can be dragged into the system list. macOS makes the permission decision.
+**First use and permissions.** Confirm microphone and insertion access separately. [Practice](../../macOS/UI/Audio.swift) runs in the active window and shows the recognized text there. The development build uses a simulated shortcut exercise.
 
 **Audio and providers.** Show the active device for **System default** and keep an unavailable choice visible as **Not connected**. Idle levels are dots. Local metering belongs in **Audio & Language**. The spoken example belongs in setup. The button changes its label and symbol during recording and displays progress while processing. Place the result or error below the sentence, with model names and [timings](SPRACHE.md) in text. Show **Compare original** only when versions differ. Omit a timing bar if the values are missing or inconsistent. In the [model list](../../macOS/UI/LocalModelsPanel.swift), show the download size and device suitability before asking the user to proceed.
 
@@ -83,6 +120,7 @@ The mark uses seven white rounded bars on a dark gradient. Small [icon exports](
 | Audio level | The [recording strip](../../macOS/App/Overlay.swift) measures 164 × 58 points. Thirteen bars follow a symmetrical arc at 7.2-point center spacing. New levels contribute 68% on attack and 20% on release. |
 | Destination | A 32-point icon changes without resetting the bars. An unknown app shows a question mark. A note has a note icon. VoiceOver names the app and distinguishes an unresolved field from a confirmed target. |
 | Processing | The last meter shape blends over 160 ms into a wave of 13 bars. The wave repeats every 1.3 seconds without a timer until processing ends. Reduced motion keeps the indicator still. **General → Recording strip → Preview** uses two seconds of synthetic levels and one second of processing without microphone input. |
+| Dictation errors | Startup checks and successful use of the original transcript stay silent. After five seconds without a usable signal or voice, a single warning appears above the recording strip without taking focus. It disappears after three seconds or when recording stops. Reduce Motion retains the red outline and VoiceOver announcement. |
 
 Center the strip 24 points above the bottom of the visible work area. The strip has no controls and never takes focus. On multiple displays, use the screen containing the largest share of the target window. If bounds are unavailable or off screen, stay near the pointer. The interactive picker follows the pointer after a click.
 

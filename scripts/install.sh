@@ -129,7 +129,7 @@ case $os in
             packages=("$desktop_work"/spokello-*-x86_64.pkg.tar.zst)
             [[ ${#packages[@]} == 1 && -f ${packages[0]} && ! -L ${packages[0]} ]] || stop 'Kein eindeutiges GTK-Paket.'
             /usr/bin/sudo /usr/bin/pacman -U "${packages[0]}"
-            printf '%s\n' 'Installiert. Öffne Spokello im App-Menü oder mit /usr/bin/whisperless-gtk.'
+            printf '%s\n' 'Installiert. Öffne Spokello im App-Menü.'
             exit 0
         fi
         [[ ! -L $HOME/.local ]] || stop '~/.local ist ein symbolischer Link.'
@@ -161,7 +161,7 @@ check_target() {
     if [[ $os == 'Darwin arm64' ]]; then
         for legacy in /Applications/Whisperless.app "$HOME/Applications/Whisperless.app"; do
             [[ ! -e $legacy && ! -L $legacy ]] ||
-                stop 'Whisperless gefunden. Verwende für den Wechsel den grafischen Spokello-Installer.'
+                stop 'Ältere Version gefunden. Verwende für den Wechsel den grafischen Spokello-Installer.'
         done
         if [[ -e $target ]]; then
             [[ $update == 1 ]] || stop 'Die App existiert bereits. Für ein Update --update verwenden.'
@@ -183,7 +183,7 @@ check_target() {
 check_target
 mkdir -p "$dir"
 [[ -d $dir && ! -L $dir && -w $dir ]] || stop "Keine Schreibrechte für $dir."
-work=$(mktemp -d "$dir/.whisperless-install.XXXXXXXX")
+work=$(mktemp -d "$dir/.spokello-install.XXXXXXXX")
 mountdir="$work/image"
 mounted=0
 complete=0
@@ -204,7 +204,7 @@ cleanup() {
             mv "$work/old-checksum" "$stamp" || return 1
         fi
     fi
-    [[ $work == "$dir"/.whisperless-install.???????? && -d $work && ! -L $work ]] || return 1
+    [[ $work == "$dir"/.spokello-install.???????? && -d $work && ! -L $work ]] || return 1
     # Never descend into an image left mounted by an interrupted attach.
     [[ ! -d $mountdir ]] || rmdir "$mountdir" || return 1
     rm -rf -- "$work"
@@ -252,8 +252,8 @@ else
             stop 'Die Datei ist kein passendes x86_64-Linux-Programm.'
     else
         ./scripts/check-arch.sh --build
-        /usr/bin/cargo build --release --locked --target-dir "$PWD/target" -p whisperless-arch --bin whisperless
-        install -m 700 "$PWD/target/release/whisperless" "$staged"
+        /usr/bin/cargo build --release --locked --target-dir "$PWD/target" -p spokello-arch --bin spokello
+        install -m 700 "$PWD/target/release/spokello" "$staged"
         "$staged" --version
     fi
     (cd "$work" && sha256sum whisperless) > "$work/checksum"

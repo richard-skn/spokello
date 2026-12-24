@@ -6,21 +6,21 @@ You can dictate into a text field, keep a quick note or take notes during a meet
 
 ## Install the desktop app
 
-[Download release](https://github.com/richard-skn/spokello/releases/tag/v0.1.2) · [SHA-256 checksums](https://github.com/richard-skn/spokello/releases/download/v0.1.2/SHA256SUMS)
+[Download release](https://github.com/richard-skn/spokello/releases/tag/v0.1.3) · [SHA-256 checksums](https://github.com/richard-skn/spokello/releases/download/v0.1.3/SHA256SUMS)
 
 Download the package for your system. GitHub offers a separate source archive for developers. You can install the app without a GitHub account.
 
 | Platform | Package and installation |
 | --- | --- |
-| macOS 14 or later, Apple silicon | Open the [disk image](https://github.com/richard-skn/spokello/releases/download/v0.1.2/Spokello-0.1.2.dmg) and run **Spokello installieren**. This build is signed locally and has yet to be notarized by Apple. |
-| Windows 10 or 11, x64 | Run the [per-user setup](https://github.com/richard-skn/spokello/releases/download/v0.1.2/Spokello-0.1.2-windows-x86_64.exe). This build has no Authenticode signature. |
-| Linux on x86_64 | Extract the [Linux ZIP](https://github.com/richard-skn/spokello/releases/download/v0.1.2/Spokello-0.1.2-Linux.zip) and run `bash install.sh` in the extracted directory. It selects the package for Arch, Omarchy, Debian 13 or Fedora 44. |
+| macOS 14 or later, Apple silicon | Open the [disk image](https://github.com/richard-skn/spokello/releases/download/v0.1.3/Spokello-0.1.3.dmg) and run **Spokello installieren**. This build is signed locally and has yet to be notarized by Apple. |
+| Windows 10 or 11, x64 | Run the [per-user setup](https://github.com/richard-skn/spokello/releases/download/v0.1.3/Spokello-0.1.3-windows-x86_64.exe). This build has no Authenticode signature. |
+| Linux on x86_64 | Extract the [Linux ZIP](https://github.com/richard-skn/spokello/releases/download/v0.1.3/Spokello-0.1.3-Linux.zip) and run `bash install.sh` in the extracted directory. It selects the package for Arch, Omarchy, Debian 13 or Fedora 44. |
 
 Before installing, compare the file with the release checksums, quit any running copy of Spokello and leave your system protections enabled. See [installation and verification](en/INSTALLATION.md) for platform-specific steps.
 
 ## Updates
 
-**Upgrading from Whisperless** · Back up important notes and quit your previous copy. Install [Spokello 0.1.2](https://github.com/richard-skn/spokello/releases/tag/v0.1.2) once by hand. The Alpha updater expects the old package names. Use the installer in the Mac disk image and confirm the replacement, run the Windows installer, upgrade the existing Linux package or install the [signed Android 0.1.2 APK](ANDROID.md) in place. Keep your existing data folders.
+**Upgrading from the alpha** · Back up important notes and quit your previous copy. Install [Spokello 0.1.3](https://github.com/richard-skn/spokello/releases/tag/v0.1.3) once by hand. The Alpha updater expects the old package names. Use the installer in the Mac disk image and confirm the replacement, run the Windows installer or upgrade the existing Linux package. Keep your existing data folders.
 
 **Linux 0.1.1 or earlier** · Install the [renamed desktop package](en/LINUX.md#package-names-in-012) once through your package manager. Keep the old package installed until the replacement is confirmed.
 
@@ -35,6 +35,12 @@ With automatic updates enabled, Spokello checks [GitHub Releases](https://github
 On Mac, quit any other running copy of Spokello first. Use **Spokello → Spokello beenden** or <kbd>⌘</kbd>&nbsp;<kbd>Q</kbd> to quit the copy you want to update. Closing the window can leave the app running.
 
 [How updates work](en/UPDATES.md) · [Install manually](en/INSTALLATION.md)
+
+## First run on Mac
+
+Select the app language, then choose on-device recognition or a provider. New profiles start with automatic language detection and Whisper Small selected. The model downloads only when you confirm. Grant microphone and text insertion access, download a model or verify your provider key, then try a short dictation in the setup window. The practice text stays out of your history. A connected provider receives the audio if you choose cloud recognition.
+
+Use **Set up later** to pause. Existing profiles keep their settings and open the overview after an update.
 
 ## Choose a model
 

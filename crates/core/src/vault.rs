@@ -38,10 +38,7 @@ mod macos {
             -128 | -25293 | -25308 => {
                 "Kein Zugriff auf den Schlüsselbund. Entsperre ihn und erlaube Spokello den Zugriff.".into()
             }
-            _ => format!(
-                "Der Schlüsselbund ist nicht verfügbar (macOS {}).",
-                err.code()
-            ),
+            _ => "Schlüsselbund nicht verfügbar. Entsperre ihn und versuche es erneut.".into(),
         }
     }
 
@@ -72,7 +69,7 @@ fn valid(key: &[u8]) -> bool {
 // Service names are derived only from the speech adapter's fixed allowlist.
 // The previous OpenAI item retains its service and case-sensitive account name.
 fn service(model: &str) -> Result<String, String> {
-    let provider = whisperless_speech::credential_provider(model)?;
+    let provider = spokello_speech::credential_provider(model)?;
     Ok(format!(
         "{}{provider}",
         backend::SERVICE.trim_end_matches("openai")
@@ -106,12 +103,12 @@ pub fn exists_for(model: &str) -> Result<bool, String> {
 // this worker. No audio, action or continuation can be sent after a timeout.
 #[cfg(target_os = "macos")]
 fn request_key(model: &str) -> Result<Option<Zeroizing<Vec<u8>>>, String> {
+    use spokello_speech::KEY_WAIT;
     use std::{
         sync::{Mutex, mpsc},
         thread,
         time::Duration,
     };
-    use whisperless_speech::KEY_WAIT;
     static LOOKUP: Mutex<()> = Mutex::new(());
     let (send, receive) = mpsc::channel();
     let model = model.to_owned();

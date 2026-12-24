@@ -34,27 +34,37 @@ Other drafts wait in the menu while you review one. Their clocks keep running. U
 
 ## Grant only the access you need
 
-Open **Permissions** from the sidebar, a warning in **Overview** or **Manage permissions…** in the menu. **Allow** requests access. **Manage** opens the corresponding system settings.
+Choose **Set up dictation** during setup or at the top of **General → Permissions**. If a permission is missing, the same action is available in Overview and the menu bar. Spokello asks only for the access required by enabled shortcuts and skips existing grants. Confirm each request in macOS. Spokello never asks for your Mac password.
 
 | Control | Purpose |
 | --- | --- |
-| **Microphone** | Capture speech. The system prompt appears after an explicit request. |
-| **Insert text** | Inspect the focused field and insert text through macOS Accessibility. This permission can allow more than text insertion. Grant it only to an app you trust. |
-| **Input Monitoring** | Optional Input Monitoring for individual modifier keys where required. A regular registered combination can avoid this requirement. |
+| **Microphone** | The first request is for recording. Denial stops setup. Trying again opens the microphone settings. Grant access there to continue automatically. |
+| **Insert text** | Needed for an active shortcut that can insert into other apps. This can allow more than text insertion. Grant it only to an app you trust. |
+| **Input Monitoring** | Only requested for notes-only configurations using individual modifier keys without insertion access. A normal shortcut such as ⌘X needs no monitoring. |
 
-Spokello does not need Full Disk Access. Make permission changes yourself in **System Settings → Privacy & Security**. The floating guide identifies the appropriate section. It closes when access is granted, when you leave the page or after two minutes.
+Setup advances when all required permissions are active. Cancel, leave the page, close the window or lock the screen to stop further requests. Existing grants remain in place. Each wait in System Settings lasts up to two minutes. **Manage** opens the settings after setup. Spokello does not need Full Disk Access.
+
+If insertion access is missing, three steps appear below the text insertion row. A small window keeps the same instructions visible when System Settings opens. Use **+** to select Spokello. **After an update?** explains how to check the selected apps and replace a stale entry. The guide closes silently when macOS reports the required access.
 
 The visible permissions page refreshes every two seconds. Spokello checks again when the window gains focus or the menu opens. After leaving a visible setup, permissions, settings or overview screen, a two-second poll can continue for up to two minutes. Closing the main window stops that poll. Losing insertion access clears temporary conversation links.
 
 ### If insertion stays blocked
 
-1. In **Permissions**, open **Insert text**. Look for Accessibility (**Accessibility**). For macOS 27.2 the guide uses **Device Control & Data Access** (device control and data access).
-2. If the entry is missing, use **Show in Finder** to locate the running copy. Use the installed app in Applications. Through macOS 27.2, the guide can offer that local app as a drag item. Add it to the system list by dragging or with **+** where available.
-3. If the switch is on but Spokello still reports no access, save drafts, quit via **Quit Spokello** and reopen the installed copy. A [locally signed update](BUILD.md) can change the app's identity. If necessary and supported, remove only the trusted Spokello entry with **−**, re-add the same installed copy with **+** and confirm on the Mac.
-4. Where macOS offers target-specific access, limit permission to the intended app and inspect the selection with the information button. The guide for macOS 27.3 and later points to **Datenschutz & Sicherheit → Bypass System & App Protections** and **Choose apps**. The exact controls depend on the installed system.
+On macOS 27.3 and later, a build with 27.3 SDK support can request the specific app that blocked dictation. Spokello holds its identifier in memory only, and skips it in private mode or for excluded apps. Access to another app is insufficient. If Spokello is missing, click **+**. If a menu opens, choose the option to select an app. Open **Applications**, select **Spokello.app** and click **Add**. This also works without a **Recently Requested** entry. If prompted, click **Choose Apps** and select the apps in which you want to dictate. When only a destination is missing, the guide points to the info button next to the existing entry. Confirm the selection in macOS. With **Ask First**, macOS may ask again. [Apple explains per-app access](https://support.apple.com/en-us/149699).
+
+The shortcut checks the original app silently. Missing permission for a pinned recipient stops capture and shows a permission hint before microphone startup. Workflows that can still use another destination, a copy, a note or the insertion panel continue. When access prevents final insertion, the dictation stays available as a draft.
+
+1. In **General → Permissions**, choose **Set up dictation** or **Manage**. In **Privacy & Security**, look for **System & App Protection Override** on macOS 27.3 or later, **Device Control & Data Access** on 27.2 or **Accessibility** on earlier releases.
+2. If the entry is missing, click **+** below the list. If a menu opens, choose the option to select an app. Select the running **Spokello.app** in **Applications** or the folder shown in the guide. Click **Add** and confirm the desired destinations in macOS.
+3. If Spokello is listed but still reports no access, save drafts, quit via **Quit Spokello** and reopen the installed copy. A [locally signed update](BUILD.md) can change the app's identity. If necessary and supported, remove only the trusted Spokello entry with **−**, re-add the same installed copy with **+** and confirm on the Mac.
+4. Where macOS offers target-specific access, limit permission to the intended app and inspect the selection with the information button. The guide for macOS 27.3 and later points to **Privacy & Security → System & App Protection Override** and **Choose apps**. The exact controls depend on the installed system.
 5. When macOS reports access, the menu offers **Test insertion…** for an empty field. Confirm the named destination and remove the sample text afterward. This action uses no microphone, speech model, conversation context or history. A focus change invalidates the previous approval. Individual apps can still refuse a write.
 
 ## Select a microphone
+
+Before opening the microphone, Spokello checks the selected recognition route, known credential expiry and the syntax of language hints. A remote session starts while early audio is being buffered. A syntactically valid language hint can still be rejected by the service.
+
+The [voice check](../../macOS/System/MacSpeechCheck.swift) runs once on the first five seconds of dictation. Weak input prompts the user to check the microphone. For audible input, SoundAnalysis looks for speech or whispering. If neither is detected, a three-second message explains that recording continues. Recording continues. The check uses the existing in-memory audio without creating a file or sending another request. The selected model still handles language identification. Inconclusive checks stay silent.
 
 Under **Audio & Language**, **System default** follows the current macOS input. Selecting a specific device stores its unique identifier without changing the system default. The list updates on connection and disconnection. If the chosen device is missing, use the sidebar status to return to the picker. Configure speech routes for dictation, notes and meetings separately. Each provider uses its own [credential entry](DATEN.md).
 
@@ -83,7 +93,7 @@ The default **Dictate** shortcut selects a writing style locally, such as a shor
 
 The [shortcut adapter](../../macOS/System/MacHotkeys.swift) checks normal combinations against known system assignments and requests exclusive registration. A changed set takes effect only after all new registrations succeed. Repeated key-down events without a release are ignored.
 
-Until initial setup is completed or skipped, a shortcut returns to setup without opening the microphone. Reopening setup later and closing its window allows normal dictation to continue. The first exercise only recognizes gestures. The spoken exercise needs its window active. Switching pages or losing focus cancels that recording and resets the gesture. Regular dictation continues across app changes.
+Until initial setup is completed, a shortcut returns to setup without opening the microphone. **Set up later** pauses this process. If setup was completed before, closing it allows normal dictation to continue. The first exercise only recognizes gestures. The spoken exercise needs its window active. Switching pages or losing focus cancels that recording and resets the gesture. Regular dictation continues across app changes.
 
 ### Single Option keys and Fn
 
@@ -136,6 +146,8 @@ If the editor cannot report all text or selection details, choose **Dictation re
 
 ## ChatGPT, Codex and Claude
 
+The Codex web editor can expose an empty paragraph as one line feed with the caret at offset zero. Spokello checks the exact original value and selection before writing. Only for this placeholder in `com.openai.codex` does it expect the first edit to replace the line feed. Other newlines and existing drafts remain subject to the usual checks.
+
 The Mac clients have additional focus checks. If the app exposes a group or web area, Spokello follows only an explicit focus link. Focused static text can lead directly to its parent editor. If the app explicitly reports no focused element, its active window may name one. In each case, the multiline editor must belong to the same process and window and confirm focus. Spokello neither scans other windows nor moves the focus itself.
 
 When following focus, it checks for an app change before opening a live connection. An eligible Electron app may be asked to expose its accessibility tree through `AXManualAccessibility`, including after a last-minute focus change before release. Once successful, the request is not repeated for consecutive queries to that process. This cannot grant macOS permission.
@@ -144,7 +156,7 @@ A generic window title alone does not force confirmation for these verified mult
 
 ### Menu paste and clipboard behavior
 
-**General → Dictations → Paste via app menu** starts on. Spokello first tries the verified app's Paste command in these chat fields, recognized browsers including Zen and web editors. Other editors prefer direct AX insertion. Menu paste is available when direct insertion cannot replace just the selection or you explicitly retry an unconfirmed draft. Automatic insertion never borrows the clipboard for a result marked sensitive. Private mode and app exclusions disable this route. This is independent of **Copy automatically**.
+**General → Dictations → Paste via app menu** starts on. Spokello first tries the verified app's Paste command in these chat fields, recognized browsers including Zen and web editors. Other editors prefer direct AX insertion. Menu paste is available when direct insertion cannot replace just the selection or you explicitly retry an unconfirmed draft. Automatic insertion never borrows the clipboard for a result marked sensitive. Private mode and app exclusions disable this route. The temporary menu paste is independent of clipboard recovery and **Copy after successful insertion too**.
 
 The menu action requires confirmed field focus. If AX attributes are not directly writable, the editor must also report that it is enabled and editable. An explicit lack of focus blocks both routes. The Paste command must belong to the same process, carry the standard **⌘V** shortcut and be enabled before execution. It may become enabled only after text reaches the clipboard. A connection failure or contradictory field information blocks insertion.
 
@@ -154,7 +166,9 @@ The [menu adapter](../../macOS/System/MacMenuPaste.swift) briefly uses the local
 
 For direct AX input to an empty chat field **inside a web document**, the writable whole value takes priority. This accommodates editors that can ignore a write to an empty selection. A silent change after the last check can still be lost. A partially selected draft or a caret inside existing text never authorizes replacing the whole field.
 
-For a verifiable write, one background task reads the destination field immediately. If necessary, it checks again at 20, 50, 90, 140, 230, 360 and 510 ms from the start of verification. It skips missed checks, stops on confirmation and ignores replies after 650 ms. Under load the app may take longer to show the result. An edit in the target app, a different destination or a protected field can end the check early. The entire result must match. A caret move or matching prefix alone cannot confirm a paste. No automatic second write follows. History and statistics refresh afterwards unless the app locks or quits.
+If a regular dictation cannot be inserted or verified, Spokello tries to [copy the text to the clipboard](DATEN.md#drafts-and-clipboard). An orange clipboard icon on the notification means the copy succeeded. Check the field before using ⌘V. A newer copy takes priority. Spokello uses the change counter to distinguish its own temporary menu paste.
+
+For a verifiable write, one background task reads the destination field immediately. If necessary, it checks again at 20, 50, 90, 140, 230, 360, 510, 640 and 810 ms from the start of verification. It skips missed checks, stops on confirmation and ignores replies after 950 ms. Under load the app may take longer to show the result. An edit in the target app, a different destination or a protected field can end the check early. The entire result must match. A caret move or matching prefix alone cannot confirm a paste. No automatic second write follows. History and statistics refresh afterwards unless the app locks or quits.
 
 After an unconfirmed write, selecting a target again compares its current content with the complete dictation. If it already contains the text, direct repetition in that field is blocked. Other empty fields remain available. Different formatting, partial text, late updates and manual copies can defeat this duplicate check.
 

@@ -9,8 +9,10 @@
 ## Auf dem Mac
 
 1. Öffne **Anbieter → Lokal · Open Source**. Dein bisheriges Modell bleibt aktiv. Für einen schnellen Einstieg mit wenig Speicher eignet sich **Tiny**. Mit mehr Speicher und Rechenzeit kannst du auch **Small** testen.
-2. Drücke **Laden** und warte, bis die Datei geprüft ist. **Verwenden für** ordnet sie Diktaten, Notizen oder Meetings zu. Diese Wahl lässt sich auch unter **Audio & Sprache** treffen. In der Ersteinrichtung verbindet **Laden & nutzen** beide Schritte für das Diktat.
+2. Drücke **Laden** und warte, bis die Datei geprüft ist. **Verwenden für** ordnet sie Diktaten, Notizen oder Meetings zu. Diese Wahl lässt sich auch unter **Audio & Sprache** treffen. In der Mac-Ersteinrichtung aktiviert **Laden & nutzen** das Modell nach bestandener Prüfung automatisch für das erste Diktat. Sobald **Aktiv** erscheint, kannst du weitergehen. Bei Abbruch oder Fehler bleibt die bisherige Wahl erhalten.
 3. Nutze dein übliches Tastenkürzel. Eine begonnene Aufnahme behält ihr Modell. Bei einer bereits vorhandenen Datei kann vor der Zuweisung eine erneute Prüfung nötig sein.
+
+Während des Downloads zeigt ein grauer Ring um den Pfeil unten links den Fortschritt. Die Prozentzahl steht beim Modell. Nach erfolgreicher Prüfung erscheint für vier Sekunden ein grüner Haken mit einer kurzen Meldung. Danach zeigt der Punkt wieder die aktuelle Bereitschaft an.
 
 Mit **Abbrechen** stoppst du einen Download. Zum Entfernen eines aktiven Modells wähle zuerst für alle zugeordneten Aufgaben ein anderes Modell. Das Papierkorbsymbol löscht die Datei nach Bestätigung. Notizen und Verlauf bleiben erhalten.
 
@@ -70,15 +72,15 @@ Bei weniger als 30 Sekunden verwendet der Helfer den kurzen Verarbeitungsweg. Ab
 
 ## Mit der Linux-Kommandozeile
 
-Für die [Kommandozeile](ARCH-LINUX.md) gelten dieselben Linux-Pfade für den Helfer wie in GTK. Bei installierten Paketen lautet der Befehl `whisperless-cli`.
+Für die [Kommandozeile](ARCH-LINUX.md) gelten dieselben Linux-Pfade für den Helfer wie in GTK. Bei installierten Paketen lautet der Befehl `spokello`.
 
 ```sh
-whisperless-cli models
-whisperless-cli models download local/small
-whisperless-cli dictate --copy --model local/small
+spokello models
+spokello models download local/small
+spokello dictate --copy --model local/small
 ```
 
-Mit **Strg+C** brichst du den [Download](../crates/arch-cli/src/main.rs) ab. Gib `--model local/small` bei jedem lokalen Diktat an. Ohne Modellauswahl nutzt die Kommandozeile OpenAI. `--live` und `--text-model` sind mit einem lokalen Modell ausgeschlossen. `--copy` ersetzt die Zwischenablage und benötigt [Wayland und ein geeignetes wl-copy](ARCH-PAKET.md#benötigte-pakete). Mit `whisperless-cli models remove local/small` entfernst du die Modelldatei.
+Mit **Strg+C** brichst du den [Download](../crates/arch-cli/src/main.rs) ab. Gib `--model local/small` bei jedem lokalen Diktat an. Ohne Modellauswahl nutzt die Kommandozeile OpenAI. `--live` und `--text-model` sind mit einem lokalen Modell ausgeschlossen. `--copy` ersetzt die Zwischenablage und benötigt [Wayland und ein geeignetes wl-copy](ARCH-PAKET.md#benötigte-pakete). Mit `spokello models remove local/small` entfernst du die Modelldatei.
 
 ## Mac-Helfer bauen und prüfen
 

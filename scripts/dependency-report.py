@@ -122,7 +122,7 @@ def main():
     parser.add_argument("--notices", action="store_true", help="Lokale Lizenztexte aus geprüften Cargo-Archiven sammeln")
     options = parser.parse_args()
     arch = options.arch
-    package = "whisperless-arch" if arch else "whisperless-core"
+    package = "spokello-arch" if arch else "spokello-core"
     target = "x86_64-unknown-linux-gnu" if arch else "aarch64-apple-darwin"
     filename = "dependency-report-arch.json" if arch else "dependency-report.json"
     cargo = Path.home() / ".cargo/bin/cargo"

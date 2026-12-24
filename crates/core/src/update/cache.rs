@@ -16,8 +16,8 @@ use std::{
 };
 #[cfg(windows)]
 use {
+    spokello_library::windows::{file_info, open_directory},
     std::os::windows::fs::OpenOptionsExt,
-    whisperless_library::windows::{file_info, open_directory},
     windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT,
 };
 
