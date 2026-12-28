@@ -264,6 +264,10 @@ if [[ $os == 'Linux x86_64' ]]; then
     [[ -x $staged ]] && check_arch_sum "$work" "$work/checksum" || stop 'Unvollständiges Installationspaket.'
 fi
 check_target
+if [[ $os == 'Darwin arm64' && -e $target ]]; then
+    source scripts/mac-signing.sh
+    mac_check_replacement "$target" "$staged"
+fi
 if [[ -e $target ]]; then mv "$target" "$work/previous"; fi
 if [[ $os == 'Linux x86_64' ]]; then
     if [[ -e $stamp ]]; then mv "$stamp" "$work/old-checksum"; fi

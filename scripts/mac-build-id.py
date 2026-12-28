@@ -12,6 +12,7 @@ INPUTS = (
     "macOS/Resources/Localization/*.json", "macOS/Resources/*.lproj/InfoPlist.strings", "locales/errors/*.json",
     "locales/release.json",
     "scripts/build.sh", "scripts/mac-build-id.py", "scripts/build-local-whisper.sh",
+    "scripts/mac-signing.sh", "macOS/Resources/Spokello.entitlements",
     "scripts/icon.swift", "scripts/installer-copy.swift", "scripts/dependency-report.py",
 )
 

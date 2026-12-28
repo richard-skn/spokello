@@ -2,7 +2,7 @@
 
 # Versioning and release practices
 
-[Spokello 0.1.4](https://github.com/richard-skn/spokello/releases/tag/v0.1.4) for macOS uses build **14** and tag `v0.1.4`. [Windows and Linux](https://github.com/richard-skn/spokello/releases/tag/v0.1.3) stay on **0.1.3, build 13**. Source version fields stay in sync across platforms.
+[Spokello 0.1.5](https://github.com/richard-skn/spokello/releases/tag/v0.1.5) for macOS uses build **15** and tag `v0.1.5`. [Windows and Linux](https://github.com/richard-skn/spokello/releases/tag/v0.1.3) stay on **0.1.3, build 13**. Source version fields stay in sync across platforms.
 
 ## Keep versions in sync
 
@@ -27,7 +27,7 @@ gh release view "$TAG" -R richard-skn/spokello --json body --jq .body > "$WORK_D
 python3 -IB scripts/sign-updates.py --macos-only --check-notes "$WORK_DIR/draft.md"
 ```
 
-Use `--macos-only` for 0.1.4 and `--desktop-only` for the five desktop packages in 0.1.3. For Linux 0.1.2, see the [one-time package rename](LINUX.md#package-names-in-012).
+Use `--macos-only` for 0.1.5 and `--desktop-only` for the five desktop packages in 0.1.3. For Linux 0.1.2, see the [one-time package rename](LINUX.md#package-names-in-012).
 
 ## Prepare a release
 

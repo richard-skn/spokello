@@ -15,6 +15,8 @@ case $mode in
     release) (umask 022; ./scripts/build.sh release) ;;
 esac
 [[ ! -L dist && ! -L dist/release && ! -L dist/installer && ! -L $archives ]] || stop 'Ungültiger Paketordner.'
+source scripts/mac-signing.sh
+mac_signing_init release
 app="$PWD/dist/release/Spokello.app"
 [[ -d $app && ! -L $app ]] && invalid=$(find "$app" ! -type d ! -type f -print -quit) && [[ -z $invalid ]] ||
     stop 'Die Release-App fehlt oder enthält ungültige Dateien.'
@@ -80,7 +82,7 @@ entries=("$work/source"/*)
 [[ ${#entries[@]} == 1 && ${entries[0]} == "$installer" && -d $installer ]] &&
     invalid=$(find "$work/source" ! -type d ! -type f -print -quit) && [[ -z $invalid ]] ||
     stop 'Das Archiv enthält keinen eindeutigen Installer.'
-codesign --verify --deep --strict "$installer"
+mac_verify_signature "$installer" app.whisperless.installer
 diff -qr "$app" "$installer/Contents/Helpers/Spokello.app" >/dev/null ||
     stop 'Die eingebettete App weicht vom Release ab.'
 cp "$app/Contents/Resources/Icon.icns" "$work/source/.VolumeIcon.icns"
@@ -101,6 +103,8 @@ xcrun SetFile -a C "$volume"
 hdiutil detach "$volume" -quiet
 mounted=0
 hdiutil convert -quiet -format UDZO -o "$work/$name" "$work/image.dmg"
+mac_sign "$work/$name" app.whisperless.installer.dmg
+mac_verify_signature "$work/$name" app.whisperless.installer.dmg
 hdiutil verify -quiet "$work/$name"
 (cd "$work" && shasum -a 256 "$name" > "$name.sha256")
 cp "$app/Contents/Resources/Build.txt" "$work/$name.build.txt"

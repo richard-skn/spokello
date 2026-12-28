@@ -1291,16 +1291,26 @@ impl Engine {
                     if !matches!(clipboard, "copied" | "changed" | "skipped" | "failed") {
                         return Err(INVALID.into());
                     }
-                    if fields.len() == 3 && code == "SP-PASTE-02" {
+                    if fields.len() == 3 {
                         let check = field(&data, "check")?;
                         if !matches!(
-                            check,
-                            "no_reply"
-                                | "input_changed"
-                                | "target_unverified"
-                                | "unreadable"
-                                | "text_mismatch"
-                                | "cursor_unverified"
+                            (code, check),
+                            (
+                                "SP-PASTE-01",
+                                "field_missing"
+                                    | "field_lost"
+                                    | "confirmation_required"
+                                    | "write_blocked"
+                            ) | (
+                                "SP-PASTE-02",
+                                "no_reply"
+                                    | "input_changed"
+                                    | "target_unverified"
+                                    | "unreadable"
+                                    | "text_unchanged"
+                                    | "text_mismatch"
+                                    | "cursor_unverified"
+                            )
                         ) {
                             return Err(INVALID.into());
                         }

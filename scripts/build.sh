@@ -7,6 +7,8 @@ stop() { printf 'Spokello: %s\n' "$1" >&2; exit 1; }
 mode=${1:-debug}
 [[ $# -le 1 && ( $mode == debug || $mode == release ) ]] || stop 'Aufruf: ./scripts/build.sh [debug|release]'
 [[ $(uname -sm) == 'Darwin arm64' ]] || stop 'Der Build braucht einen Mac mit Apple Silicon.'
+source scripts/mac-signing.sh
+mac_signing_init "$mode"
 cargo="$HOME/.cargo/bin/cargo"
 [[ -x "$cargo" ]] || stop 'Cargo fehlt in ~/.cargo/bin.'
 [[ -f scripts/icon.swift ]] || stop 'scripts/icon.swift fehlt.'
@@ -103,11 +105,16 @@ xcrun swiftc -parse-as-library -swift-version 5 -module-name Spokello \
 
 ./scripts/build-local-whisper.sh "$bundle"
 install -m 755 "target/$mode/spokello-mcp" "$bundle/Helpers/spokello-mcp"
-codesign --force --sign - --timestamp=none "$bundle/Helpers/spokello-mcp"
 [[ $(/usr/bin/python3 -I scripts/mac-build-id.py) == "$stamp" ]] || stop 'Quellstand während des Builds geändert.'
-codesign --force --sign - --timestamp=none "$work/Spokello.app"
-codesign --verify --strict "$work/Spokello.app"
+# The Whisper build already signed its temporary executable ad hoc for its version check.
+if [[ $mac_identity != - ]]; then
+    mac_sign "$bundle/Helpers/whisper-cli" app.whisperless.macos.whisper-cli
+fi
+mac_sign "$bundle/Helpers/spokello-mcp" app.whisperless.macos.spokello-mcp
+mac_sign "$work/Spokello.app" app.whisperless.macos
+mac_verify_app "$work/Spokello.app"
 if [[ $mode == release ]]; then
+    if [[ -d $app ]]; then mac_check_replacement "$app" "$work/Spokello.app"; fi
     # Inspect the final signed bundle. Never print matched strings from the binary.
     if LC_ALL=C /usr/bin/grep -aFrq -e "$HOME" -e "$PWD" -e "$cargo_home" -e "$rustup_home" \
         -e '/Users/' -e '/var/folders/' -- "$bundle"; then

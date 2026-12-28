@@ -17,7 +17,9 @@ if [[ ${1:-} == --local-repack ]]; then out="$out/local"; fi
 version=$(plutil -extract WhisperlessVersion raw "$app/Contents/Info.plist")
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9a-zA-Z.+-]+)?$ &&
    $(head -n 1 "$app/Contents/Resources/Build.txt") == "Spokello $version (release)" ]] || stop 'Kein Release.'
-codesign --verify --deep --strict "$app"
+source scripts/mac-signing.sh
+mac_signing_init release
+mac_verify_app "$app"
 mkdir -p "$out"
 name="Spokello-$version-Installer.zip"
 update="Spokello-$version-macos-arm64.zip"
@@ -70,8 +72,8 @@ windowSources=(scripts/installer-*.swift macOS/System/Localization.swift)
 xcrun swiftc "${flags[@]}" -warnings-as-errors -O -whole-module-optimization -file-prefix-map "$PWD=." -file-prefix-map "$HOME=~" \
    -Xlinker -dead_strip -Xlinker -oso_prefix -Xlinker "$PWD/" \
    "${windowSources[@]}" -o "$contents/MacOS/SpokelloInstaller"
-codesign --force --sign - --timestamp=none "$bundle"
-codesign --verify --strict --deep "$bundle"
+mac_sign "$bundle" app.whisperless.installer
+mac_verify_signature "$bundle" app.whisperless.installer
 ditto -c -k --keepParent --norsrc --noextattr --noacl "$bundle" "$work/$name"
 ditto -x -k "$work/$name" "$work/verify"
 codesign --verify --strict --deep "$work/verify/Spokello installieren.app"

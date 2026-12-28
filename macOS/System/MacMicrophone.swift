@@ -125,6 +125,12 @@ private struct MicError: LocalizedError {
 
 /// Used exclusively on the sample queue. An error stays terminal even after a successful earlier drain.
 struct MicPackets {
+    struct StoppedBeforeAudio: LocalizedError {
+        var errorDescription: String? {
+            tr("Das Mikrofon war noch nicht bereit. Bitte halte das Kürzel etwas länger.")
+        }
+    }
+
     static var sourceChanged: String { tr("Die Mikrofoneingabe hat sich geändert. Bitte prüfe die Geräteauswahl.") }
     private var bytes = Data()
     private var received = false
@@ -161,9 +167,7 @@ struct MicPackets {
         if closing { closed = true }
         defer { bytes = Data() }
         if let error { throw error }
-        guard !closing || received else {
-            throw MicError(tr("Das Mikrofon war noch nicht bereit. Bitte halte das Kürzel etwas länger."))
-        }
+        guard !closing || received else { throw StoppedBeforeAudio() }
         return bytes
     }
 }

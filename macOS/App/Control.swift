@@ -421,7 +421,7 @@ extension AppModel {
         }
     }
 
-    func audioError(_ message: String, providerFailed: Bool = false) {
+    func audioError(_ message: String, providerFailed: Bool = false, beforeFirstPacket: Bool = false) {
         let probe = active?.probe == true
         if busy { cancel(silent: true) }
         stopMeter()
@@ -430,8 +430,10 @@ extension AppModel {
         if providerFailed {
             refreshIssue()
             if lastIssue == nil { refreshIssue("SP-LIVE-07") }
+        } else if !hasMic {
+            refreshIssue("SP-MIC-03")
         } else {
-            refreshIssue(hasMic ? "SP-MIC-02" : "SP-MIC-03")
+            refreshIssue(beforeFirstPacket ? "SP-MIC-04" : "SP-MIC-02")
         }
         report(message, error: true, probe: probe, issue: true)
     }

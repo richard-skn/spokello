@@ -213,9 +213,11 @@ final class MacTextTarget {
 
     func isCurrent(allowBackground: Bool = false) -> Bool {
         // A menu paste must still belong to this tab after fetching the editor contents.
-        !attempted && focus.matchesCurrent(allowBackground: allowBackground)
-            && focus.field.editorState(allowIncomplete: !original.complete)?.stamp == original
-            && focus.matchesCurrent(allowBackground: allowBackground) && focus.field.confirms(original)
+        guard !attempted, focus.matchesCurrent(allowBackground: allowBackground) else { return false }
+        let inactive = allowBackground && focus.isInBackground
+        return focus.field.editorState(allowIncomplete: !original.complete, inactive: inactive)?.stamp == original
+            && focus.matchesCurrent(allowBackground: allowBackground)
+            && focus.field.confirms(original, inactive: inactive)
     }
 
     @MainActor func insert(
@@ -228,7 +230,7 @@ final class MacTextTarget {
         // element can receive a background write. A menu action never can.
         let keep = keepInitialField
         let inputValid = { [focus] in
-            (keep && focus.isInBackground) || presses == EditorInput()
+            presses == EditorInput() || (keep && focus.isInBackground)
         }
         guard !attempted, !input.isEmpty, !input.utf8.contains(0),
             inputAtRelease == nil || inputValid(),
@@ -237,20 +239,28 @@ final class MacTextTarget {
             throw InsertionError(tr("Wähle das gewünschte Eingabefeld und bestätige das Einfügen."))
         }
         let field = focus.field
-        guard let state = field.editorState(allowIncomplete: !original.complete), state.stamp == original else {
+        let inactive = keep && focus.isInBackground
+        guard let state = field.editorState(allowIncomplete: !original.complete, inactive: inactive),
+            state.stamp == original
+        else {
             throw InsertionError(tr("Text oder Auswahl haben sich geändert. Bitte prüfe das Ziel."))
         }
         let text = joinWords && focus.chatComposer ? state.draft?.joining(input) ?? input : input
         let placeholder = focus.isCodexComposer && state.draft?.isEmptyParagraph == true
         func directAttribute() -> String? {
-            if placeholder && field.canWrite(kAXValueAttribute) { return kAXValueAttribute }
+            // An inactive empty editor may no longer have a usable caret.
+            if placeholder || (inactive && state.draft?.text.isEmpty == true),
+                field.canWrite(kAXValueAttribute)
+            {
+                return kAXValueAttribute
+            }
             return state.draft?.writeAttribute(
                 canWriteSelection: field.canWrite(kAXSelectedTextAttribute),
                 canWriteValue: field.canWrite(kAXValueAttribute),
                 webComposer: focus.chatComposer && focus.webArea != nil)
         }
         var direct = directAttribute()
-        if focus.menuPaste && allowMenuPaste && frontmostApp != nil && (preferMenu || direct == nil) {
+        if !inactive && focus.menuPaste && allowMenuPaste && frontmostApp != nil && (preferMenu || direct == nil) {
             var targetValid = true
             do {
                 try MacMenuPaste.insert(
@@ -280,11 +290,11 @@ final class MacTextTarget {
             }
             let wholeValue = attribute == kAXValueAttribute
             // Recheck the contents and their owner. A tab can recycle the same AX field.
-            guard (try? field.selection()) == draft.range,
+            guard (try? field.selection(inactive: inactive)) == draft.range,
                 let current = (field.attribute(kAXValueAttribute) as? String)
                     ?? (wholeValue ? nil : field.editorText(limit: draft.text.utf16.count)),
                 current.utf8.elementsEqual(draft.text.utf8), focus.matchesCurrent(allowBackground: keep),
-                field.confirms(original, requireValue: wholeValue),
+                field.confirms(original, requireValue: wholeValue, inactive: inactive),
                 frontmostApp != nil || (keep && focus.isInBackground),
                 !IsSecureEventInputEnabled(), inputValid()
             else { throw InsertionError(tr("Die aktive Eingabe hat sich geändert.")) }
@@ -303,14 +313,16 @@ final class MacTextTarget {
             readback.withLock { $0 = reason }
             return false
         }
+        // An unchanged replacement still needs the selection as evidence.
+        let mayReadBack = { (keep && !unchanged) || inputValid() }
         let stillCurrent = { [focus] in
             guard !Task.isCancelled else { return false }
-            guard inputValid() else { return failed("input_changed") }
+            guard mayReadBack() else { return failed("input_changed") }
             guard focus.matchesCurrent(afterWrite: true, allowBackground: keep) else {
                 return failed("target_unverified")
             }
             guard !Task.isCancelled else { return false }
-            guard inputValid() else { return failed("input_changed") }
+            guard mayReadBack() else { return failed("input_changed") }
             return true
         }
         let verify = {
@@ -319,20 +331,26 @@ final class MacTextTarget {
             // and range attributes can lag by several frames. Never accept just
             // a matching prefix, or fall back from an unreadable full value.
             do {
-                if let count: Int = try field.optionalMarker(kAXNumberOfCharactersAttribute),
-                    !(0...max(32_768, limit)).contains(count)
-                {
+                let count: Int? = try field.optionalMarker(kAXNumberOfCharactersAttribute)
+                if let count, !(0...max(32_768, limit)).contains(count) {
                     return failed("unreadable")
                 }
                 // A length request can block while the editor changes tabs or
                 // becomes protected. Recheck before requesting any actual text.
                 guard stillCurrent() else { return false }
+                // The write has already happened. A global click is not evidence
+                // of failure. Only inspect the pinned field at the expected length.
+                if !inputValid(), count != expected.utf16.count {
+                    return failed("input_changed")
+                }
                 guard let actual: String = try field.optionalMarker(kAXValueAttribute) else {
                     return failed("unreadable")
                 }
                 guard !Task.isCancelled else { return false }
-                guard inputValid() else { return failed("input_changed") }
-                guard ActiveDraft.equalText(actual, expected) else { return failed("text_mismatch") }
+                guard mayReadBack() else { return failed("input_changed") }
+                guard ActiveDraft.equalText(actual, expected) else {
+                    return failed(ActiveDraft.equalText(actual, draft.text) ? "text_unchanged" : "text_mismatch")
+                }
                 if unchanged {
                     // A preselected phrase can already match an ignored write.
                     guard draft.range.length > 0, let cursor = try field.selection(),
@@ -530,27 +548,42 @@ struct FrontFocus {
         else { return nil }
         let application = AXUIElementCreateApplication(app.processIdentifier)
         AXUIElementSetMessagingTimeout(application, 0.15)
-        guard let window = application.element(kAXFocusedWindowAttribute, ifNoValue: inactive?.window),
-            window.belongs(to: app.processIdentifier),
-            inactive.map({ CFEqual($0.window, window) }) ?? true
+        guard let focusedWindow = application.element(kAXFocusedWindowAttribute, ifNoValue: inactive?.window),
+            focusedWindow.belongs(to: app.processIdentifier)
         else { return nil }
+        let window = inactive?.window ?? focusedWindow
+        let otherWindow = !CFEqual(window, focusedWindow)
         AXUIElementSetMessagingTimeout(window, 0.15)
         if inactive != nil {
             do {
                 let minimized: Bool? = try window.optionalMarker(kAXMinimizedAttribute)
-                guard !app.isHidden, minimized != true,
+                guard !app.isHidden, minimized != true, window.belongs(to: app.processIdentifier),
                     window.attribute(kAXRoleAttribute) as? String == kAXWindowRole
                 else { return nil }
+                if otherWindow {
+                    // A retained AX object can outlive a closed window. Check
+                    // membership without inspecting the other window's editor.
+                    AXUIElementSetMessagingTimeout(focusedWindow, 0.15)
+                    guard focusedWindow.attribute(kAXRoleAttribute) as? String == kAXWindowRole,
+                        let windows = application.attribute(kAXWindowsAttribute) as? [AnyObject],
+                        windows.contains(where: { CFEqual($0, focusedWindow) }),
+                        windows.contains(where: { CFEqual($0, window) })
+                    else { return nil }
+                }
             } catch { return nil }
         }
         var raw: CFTypeRef?
-        let status = AXUIElementCopyAttributeValue(application, kAXFocusedUIElementAttribute as CFString, &raw)
+        let status: AXError =
+            otherWindow
+            ? .noValue
+            : AXUIElementCopyAttributeValue(application, kAXFocusedUIElementAttribute as CFString, &raw)
         var field: AXUIElement
         var indirect = false
-        if (status == .noValue || status == .attributeUnsupported) && raw == nil {
+        let windowOnly = inactive != nil && status == .success && raw.map { CFEqual($0, window) } == true
+        if windowOnly || ((status == .noValue || status == .attributeUnsupported) && raw == nil) {
             // Some inactive applications no longer advertise a first responder.
             // Only reuse the retained object in the same window, never a sibling.
-            let retained = status == .noValue ? inactive?.field : nil
+            let retained = status == .noValue || windowOnly ? inactive?.field : nil
             guard let nested = window.element(kAXFocusedUIElementAttribute, ifNoValue: retained) else {
                 guard status == .noValue else { return nil }
                 return FrontFocus(app: app, bundle: bundle, window: window, field: nil)
@@ -712,7 +745,14 @@ private struct TargetFocus {
     var pid: pid_t { app.processIdentifier }
     var isInBackground: Bool {
         guard !app.isTerminated, let active = NSWorkspace.shared.frontmostApplication else { return false }
-        return active.processIdentifier != pid
+        if active.processIdentifier != pid { return true }
+        guard !IsSecureEventInputEnabled(), MacTextTarget.canAccess(bundleID) else { return false }
+        let application = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(application, 0.15)
+        guard let current = application.element(kAXFocusedWindowAttribute), current.belongs(to: pid) else {
+            return false
+        }
+        return !CFEqual(current, window)
     }
     let bundleID: String
     let appName: String
@@ -1200,7 +1240,7 @@ extension AXUIElement {
 
     // Resolving the recipient involves several calls to the other app. Read the
     // text and both selection representations together *after* those calls.
-    fileprivate func confirms(_ expected: EditorStamp, requireValue: Bool = false) -> Bool {
+    fileprivate func confirms(_ expected: EditorStamp, requireValue: Bool = false, inactive: Bool = false) -> Bool {
         guard case .readable(let draft) = expected else {
             return !requireValue && editorState(allowIncomplete: true)?.stamp == expected
         }
@@ -1211,7 +1251,7 @@ extension AXUIElement {
             ])
             guard let value = fields[1] else {
                 // Editors with only AXStringForRange must never receive an AXValue replacement.
-                return !requireValue && editorState()?.stamp == expected
+                return !requireValue && editorState(inactive: inactive)?.stamp == expected
             }
             guard let text = value as? String, text.utf16.count <= 32_768,
                 fields[0] == nil || fields[0] as? Int == text.utf16.count,
@@ -1220,18 +1260,20 @@ extension AXUIElement {
             else { return false }
             if fields[2] == nil && fields[3] == nil {
                 return text.isEmpty && fields[0] as? Int == 0 && draft.range == NSRange(location: 0, length: 0)
-                    && attribute(kAXFocusedAttribute) as? Bool == true
+                    && (inactive || attribute(kAXFocusedAttribute) as? Bool == true)
             }
             let ranges = fields[3] as? [AnyObject]
             return TargetPolicy.selection(fields[2] ?? ranges?.first, ranges: ranges) == draft.range
         } catch { return false }
     }
 
-    fileprivate func selection() throws -> NSRange? {
+    fileprivate func selection(inactive: Bool = false) throws -> NSRange? {
         let primary: CFTypeRef? = try optionalMarker(kAXSelectedTextRangeAttribute)
         let ranges: [AnyObject]? = try optionalMarker(kAXSelectedTextRangesAttribute)
         if primary == nil && ranges == nil {
-            guard attribute(kAXFocusedAttribute) as? Bool == true,
+            // Only a previously captured and revalidated, still empty field
+            // has a unique insertion point when it loses its visible caret.
+            guard inactive || attribute(kAXFocusedAttribute) as? Bool == true,
                 attribute(kAXNumberOfCharactersAttribute) as? Int == 0,
                 attribute(kAXValueAttribute) as? String == ""
             else { return nil }
@@ -1278,9 +1320,11 @@ extension AXUIElement {
         return (text, length)
     }
 
-    fileprivate func editorState(limit: Int = 32_768, allowIncomplete: Bool = false) -> EditorState? {
+    fileprivate func editorState(limit: Int = 32_768, allowIncomplete: Bool = false, inactive: Bool = false)
+        -> EditorState?
+    {
         do {
-            let range = try selection()
+            let range = try selection(inactive: inactive)
             guard range != nil || allowIncomplete else { return nil }
             let (text, count) = try readText(limit: limit)
             if let text, let range {

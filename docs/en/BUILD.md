@@ -2,7 +2,7 @@
 
 [Documentation](../README.md) · [Getting started](../GETTING-STARTED.md) · [Inside Spokello](../INSIDE.md) · [Project](../../README.md) · [Deutsch](../BUILD.md)
 
-Spokello 0.1.4 targets **Apple silicon running macOS 14 or later**. To install an existing package, follow the [installation guide](INSTALLATION.md). To build from source, run the commands below from the repository root.
+Spokello 0.1.5 targets **Apple silicon running macOS 14 or later**. To install an existing package, follow the [installation guide](INSTALLATION.md). To build from source, run the commands below from the repository root.
 
 ## Build the app
 
@@ -19,11 +19,23 @@ The [build script](../../scripts/build.sh) runs `cargo build --locked` for the R
 
 `SPOKELLO_LOCAL_REVISION=2 ./scripts/build.sh release` appends `+local.2` to the local version label. Use an integer from 1 through 999 with no leading zeros. The published package version and `CFBundleVersion` stay unchanged. Omit the variable to build without this suffix.
 
+### Developer ID for Mac releases
+
+For direct distribution, install a [Developer ID Application](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/) identity with its private key in your Mac keychain. Place a copy of the public DER certificate at `~/Library/Application Support/Spokello Build/DeveloperID.cer`. Keep that directory private to your user account. Keep the private key in Keychain and out of the project.
+
+`./scripts/build.sh release` and `./scripts/package.sh release` then use [that identity](../../scripts/mac-signing.sh) automatically. The helpers, app, installer and final DMG receive secure timestamps from Apple. All executables use the hardened runtime. Only the main app gets the [audio input entitlement](../../macOS/Resources/Spokello.entitlements). Users still grant microphone access. The developer name is visible in the signature.
+
+With the directory present, a missing certificate, unavailable key or failed timestamp stops the build. When renewing, replace the public file with the new certificate for the same team. Rebuild with `./scripts/package.sh release`. Both repack commands preserve the existing app and require it to already carry the configured signature.
+
+Macs without the directory can still build ad hoc. Debug and Spokello Dev always use ad hoc signing. An ad hoc build cannot replace an existing Developer ID build through the updated scripts.
+
+macOS may request permissions again on the first transition from ad hoc signing. Keep the `app.whisperless.macos` identifier and the same Apple team across updates. [Notarization](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) and [signing the update catalog](UPDATES.md) remain separate steps.
+
 ### Speech recognition
 
 Both variants also include a signed [MCP server](WOERTERBUCH.md) at `Contents/Helpers/spokello-mcp`. A client must start it explicitly.
 
-Both builds include a locally signed `Contents/Helpers/whisper-cli`. The [helper build](../../scripts/build-local-whisper.sh) downloads pinned archives of whisper.cpp 1.9.6 and CMake 4.5.1, checks their SHA-256 digests before extraction and reuses verified archives from `target/local-whisper/`. CMake runs inside the build directory. The helper uses embedded Metal support and links only to system libraries. Its server and HTTP client are disabled. The app passes audio through standard input.
+Both builds include a signed `Contents/Helpers/whisper-cli`. The [helper build](../../scripts/build-local-whisper.sh) downloads pinned archives of whisper.cpp 1.9.6 and CMake 4.5.1, checks their SHA-256 digests before extraction and reuses verified archives from `target/local-whisper/`. CMake runs inside the build directory. The helper uses embedded Metal support and links only to system libraries. Its server and HTTP client are disabled. The app passes audio through standard input.
 
 Model weights are a [separate download](LOKAL.md). The bundle includes licenses for whisper.cpp, ggml and Whisper in `Contents/Resources/WhisperNotices.txt`. A release also includes `ThirdPartyNotices.txt` in that directory. The [dependency inventory](ABHAENGIGKEITEN.md) needs Python 3 and the corresponding cached Cargo archives to generate it before signing. In the app, choose **Spokello → Rust package notices…** to read the Rust package notices.
 
@@ -56,18 +68,18 @@ Use a clean working tree for the regular package verification. Eject an older im
 ```sh
 ./scripts/package.sh release
 ./scripts/verify-package.sh
-(cd dist && shasum -a 256 -c Spokello-0.1.4.dmg.sha256)
+(cd dist && shasum -a 256 -c Spokello-0.1.5.dmg.sha256)
 ```
 
-Packaging rebuilds the release app. The normal outputs for 0.1.4 are relative to `dist/`.
+Packaging rebuilds the release app. The normal outputs for 0.1.5 are relative to `dist/`.
 
 | File | Purpose |
 | --- | --- |
-| `Spokello-0.1.4.dmg` | Compressed image with **Install Spokello** |
-| `Spokello-0.1.4.dmg.sha256` | Checksum for that exact image |
-| `Spokello-0.1.4.dmg.build.txt` | Copy of the app's build record |
-| `installer/Spokello-0.1.4-Installer.zip` | The same animated installer as the DMG |
-| `installer/Spokello-0.1.4-macos-arm64.zip` | Direct package for the [updater](UPDATES.md), with only `Spokello.app` at the root |
+| `Spokello-0.1.5.dmg` | Compressed image with **Install Spokello** |
+| `Spokello-0.1.5.dmg.sha256` | Checksum for that exact image |
+| `Spokello-0.1.5.dmg.build.txt` | Copy of the app's build record |
+| `installer/Spokello-0.1.5-Installer.zip` | The same animated installer as the DMG |
+| `installer/Spokello-0.1.5-macos-arm64.zip` | Direct package for the [updater](UPDATES.md), with only `Spokello.app` at the root |
 
 Each ZIP also has a matching `.sha256` file. The [packaging script](../../scripts/package-installer.sh) embeds the app at `Contents/Helpers/Spokello.app` inside the installer. The installer has its own identifier, requests no recording access and does not start the app. [dmg-art.swift](../../scripts/dmg-art.swift) draws the artwork in AppKit and writes the Finder layout while the working image is mounted without a Finder window. Finder versions and view preferences can affect the presentation.
 
@@ -90,9 +102,9 @@ For use in the shared Applications folder, the installer ZIP and direct update Z
 
 [Package verification](../../scripts/verify-package.sh) checks the build record and checksums, mounts the DMG read-only, compares the embedded app with the release bundle and ejects the image. It verifies identifiers, signatures, architecture, dependency notices and Finder metadata, including window dimensions, artwork and icon placement. It also unpacks both ZIPs, checks their structure and signatures, and compares their apps with the local release. It neither installs nor launches the app. Publishing an update also requires a [signed update catalog](UPDATES.md).
 
-To verify the signed 0.1.4 [catalog](UPDATES.md), provide the direct Mac ZIP, its checksum file and both catalog files. Run `python3 -IB scripts/sign-updates.py "$PACKAGE_DIR" --macos-only --verify`.
+To verify the signed 0.1.5 [catalog](UPDATES.md), provide the direct Mac ZIP, its checksum file and both catalog files. Run `python3 -IB scripts/sign-updates.py "$PACKAGE_DIR" --macos-only --verify`.
 
-A checksum beside a download detects damaged bytes. Someone who can replace both files can also supply a new checksum. Compare against a trusted, independently obtained value before distributing a package. The scripts sign locally and never upload files or grant permissions. 0.1.4 has an ad hoc signature and no Apple notarization. Developer ID signing and notarization are separate distribution steps. A rebuild may prompt macOS to request permissions again.
+A checksum beside a download detects damaged bytes. Someone who can replace both files can also supply a new checksum. Compare against a trusted, independently obtained value before distributing a package. The scripts sign locally and never upload packages or grant permissions. The published 0.1.5 app is signed with a Developer ID and has not been notarized by Apple.
 
 ## Install your build
 
@@ -105,7 +117,7 @@ The installer checks the signature, build and directory identity again before sw
 **In Terminal**, run `./scripts/install.sh` from a trusted checkout to build and install under `~/Applications/Spokello.app`. Add `--system` for a writable `/Applications`. If a copy already exists in the other location, select that location explicitly. To update the system-wide copy from your own DMG after quitting the app, run
 
 ```sh
-./scripts/install.sh --system --update --from-dmg dist/Spokello-0.1.4.dmg
+./scripts/install.sh --system --update --from-dmg dist/Spokello-0.1.5.dmg
 ```
 
 For a local repack, use the image in `dist/installer/local/`. Keep the matching checksum alongside it. The script accepts the current installer image and the older two-icon layout. Only `--update` authorizes replacement. The script verifies identity, version, signature, architecture and staged contents on the destination volume. If the final move fails, it attempts to restore the previous app. It leaves personal data, login items and permissions alone and does not launch the app.

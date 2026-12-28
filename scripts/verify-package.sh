@@ -21,7 +21,9 @@ esac
 [[ ! -L dist && ! -L dist/release && ! -L dist/installer && ! -L $archives ]] || stop 'Der Ausgabeordner ist ein symbolischer Link.'
 app="$PWD/dist/release/Spokello.app"
 check_tree "$app"
-codesign --verify --deep --strict "$app"
+source scripts/mac-signing.sh
+mac_signing_init verify
+mac_verify_app "$app"
 version=$(plutil -extract WhisperlessVersion raw "$app/Contents/Info.plist")
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9a-zA-Z.+-]+)?$ ]] || stop 'Ungültige Version.'
 name="Spokello-$version.dmg"
@@ -53,6 +55,7 @@ cmp -s "$image.build.txt" "$app/Contents/Resources/Build.txt" || stop 'Die Build
 [[ $(head -n 1 "$image.build.txt") == "Spokello $version (release)" &&
    $(sed -n '2p' "$image.build.txt") == "$stamp" ]] || stop 'Die App stammt nicht aus dem erwarteten Git-Stand.'
 hdiutil verify -quiet "$image"
+mac_verify_signature "$image" app.whisperless.installer.dmg
 
 zip="Spokello-$version-Installer.zip"
 package="$archives/$zip"
@@ -105,7 +108,7 @@ entries=("$work/installer"/*)
    $(plutil -extract CFBundleIdentifier raw "$installer/Contents/Info.plist") == app.whisperless.installer &&
    $(plutil -extract CFBundleExecutable raw "$installer/Contents/Info.plist") == SpokelloInstaller &&
    $(plutil -extract WhisperlessVersion raw "$installer/Contents/Info.plist") == "$version" ]] || stop 'Falscher Installer.'
-codesign --verify --strict --deep "$installer"
+mac_verify_signature "$installer" app.whisperless.installer
 diff -qr "$app" "$installer/Contents/Helpers/Spokello.app" >/dev/null ||
     stop 'Die eingebettete App im Archiv weicht vom Release ab.'
 if [[ -f $app/Contents/Resources/Localization/en.json ]]; then

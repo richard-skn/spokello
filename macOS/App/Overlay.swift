@@ -156,7 +156,8 @@ final class VoiceBars: NSView {
             let x = offset / 6
             let arch = pow(max(0, 1 - x * x * 0.93), 0.8)
             let motion =
-                reduced || mix == 1 ? 0.87 : 0.86 + 0.10 * sin(phase - offset * 0.75) + 0.08 * sin(phase * 1.5 + offset * 1.4)
+                reduced || mix == 1
+                ? 0.87 : 0.86 + 0.10 * sin(phase - offset * 0.75) + 0.08 * sin(phase * 1.5 + offset * 1.4)
             let voice = reduced ? 0.42 : meter
             let peak = working && !reduced ? pow(0.5 + 0.5 * cos(.pi * (x - position * 2)), 5) : 0
             let h = (1 - mix) * (3.4 + 2.2 * arch + 36 * voice * motion * arch) + mix * (3.8 + 8.5 * peak)
@@ -431,7 +432,7 @@ final class OverlayController {
         alert.setFrame(NSRect(origin: origin, size: size), display: true)
         speechPanel = alert
         alert.orderFrontRegardless()
-        announceError(text, in: alert, item: item)
+        announce(text, in: alert, item: item, error: true)
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self, weak alert] in
             guard let self, let alert, self.speechPanel === alert else { return }
             self.endSpeechAlert()
@@ -445,8 +446,8 @@ final class OverlayController {
         speechPanel = nil
     }
 
-    private func announceError(_ text: String, in window: NSWindow, item: NSView) {
-        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+    private func announce(_ text: String, in window: NSWindow, item: NSView, error: Bool) {
+        if error && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             let shake = CAKeyframeAnimation(keyPath: "transform.translation.x")
             shake.values = [0, -4, 4, -2, 2, 0]
             shake.duration = 0.26
@@ -454,7 +455,9 @@ final class OverlayController {
         }
         NSAccessibility.post(
             element: window, notification: .announcementRequested,
-            userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+            userInfo: [
+                .announcement: text, .priority: (error ? NSAccessibilityPriorityLevel.high : .medium).rawValue,
+            ])
     }
 
     func toast(_ text: String, error: Bool, copied: Bool = false) {
@@ -465,10 +468,10 @@ final class OverlayController {
         let size = item.fittingSize
         show(item, size: size, interactive: false)
         if let screen { position(size, on: screen) }
-        if error { announceError(text, in: panel, item: item) }
+        if error || copied { announce(text, in: panel, item: item, error: error) }
         let hideLater = DispatchWorkItem { [weak self] in self?.hide() }
         dismissal = hideLater
-        DispatchQueue.main.asyncAfter(deadline: .now() + (error ? 4.5 : 2.2), execute: hideLater)
+        DispatchQueue.main.asyncAfter(deadline: .now() + (error || copied ? 4.5 : 2.2), execute: hideLater)
     }
 
     // Replacing the panel for the same draft must invalidate the previous
@@ -534,7 +537,7 @@ private struct ToastView: View {
                 systemName: copied
                     ? "doc.on.clipboard.fill" : error ? "exclamationmark.circle.fill" : "checkmark.circle.fill"
             )
-            .font(.system(size: 17)).foregroundStyle(copied ? Color.orange : error ? Color.red : Color.primary)
+            .font(.system(size: 17)).foregroundStyle(error ? Color.red : Color.primary)
             Text(verbatim: text).font(.system(size: 13, weight: .medium))
                 .fixedSize(horizontal: false, vertical: true).frame(width: 246, alignment: .leading)
         }

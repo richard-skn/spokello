@@ -41,6 +41,12 @@ final class Taking {
         return target !== initialTarget && (target.hasSelection || contextInFlight)
     }
 
+    var handoffProblem: String {
+        guard let target else { return initialTarget == nil ? "field_missing" : "field_lost" }
+        if target.attempted { return target.confirmationProblem }
+        return needsConfirmation ? "confirmation_required" : "write_blocked"
+    }
+
     func stopTracking() {
         stopSpeechCheck()
         focusTimer?.invalidate()
@@ -272,11 +278,12 @@ extension AppModel {
 
     private func checkedRecipient(job: String, valid: Bool, input: EditorInput, released: UInt64) {
         guard let take = active, take.job == job, take.ending, take.focusRead != nil,
-            !isLocked, !closing else { return }
+            !isLocked, !closing
+        else { return }
         take.stopTracking()
         let foreground = NSWorkspace.shared.frontmostApplication
-        let background = take.keepInitialField && take.target?.isInBackground == true
-        if !valid || (!background && (take.displayedPID != foreground?.processIdentifier || input != EditorInput())) {
+        let changed = take.displayedPID != foreground?.processIdentifier || input != EditorInput()
+        if !valid || (changed && !(take.keepInitialField && take.target?.isInBackground == true)) {
             forgetRecipient(take)
         }
         finishTranscription(take, released: released)
@@ -458,7 +465,8 @@ extension AppModel {
                 "useDictionary": !excluded && !test && retry == nil && !privateMode && key.mode != "raw",
                 "learn": false, "test": test, "note": note, "automatic": key.destination == .fallbackNote,
                 "retry": retry != nil,
-                "originalOnWarning": (privateMode || !prefs.reviewCorrections) && (key.mode == "standard" || (!test && retry == nil)),
+                "originalOnWarning": (privateMode || !prefs.reviewCorrections)
+                    && (key.mode == "standard" || (!test && retry == nil)),
                 "allowOpenAIText": correction.map(SpeechCatalog.provider) == "openai",
                 "skipRewrite": correction == nil,
                 "profile": prefs.writingProfile(in: external ? bundle : nil, privateMode: privateMode),
@@ -595,7 +603,9 @@ extension AppModel {
         partialTimer = nil
         if !take.retry {
             do { try microphone.stop() } catch {
-                audioError(startFailure ?? error.spokelloMessage, providerFailed: startFailure != nil)
+                audioError(
+                    startFailure ?? error.spokelloMessage, providerFailed: startFailure != nil,
+                    beforeFirstPacket: error is MicPackets.StoppedBeforeAudio)
                 return
             }
         }
@@ -721,7 +731,7 @@ extension AppModel {
     }
 
     func discardLiveRecovery() {
-        if let id = liveRecovery { _ = try? Core.call("discardLiveRecovery", ["id":id]) }
+        if let id = liveRecovery { _ = try? Core.call("discardLiveRecovery", ["id": id]) }
         liveRecovery = nil
         liveRecoveryRequest = nil
         refreshMenu()
@@ -853,7 +863,8 @@ extension AppModel {
         func offer(_ hint: String?) {
             let switched =
                 take.keepInitialField
-                && take.displayedPID != NSWorkspace.shared.frontmostApplication?.processIdentifier
+                && (take.displayedPID != NSWorkspace.shared.frontmostApplication?.processIdentifier
+                    || take.initialTarget?.isInBackground == true)
             let showPanel = review.isEmpty ? prefs.showInsertionPanel : prefs.reviewCorrections
             let menuOnly = switched || (take.targetsField && !showPanel)
             let missed = take.targetsField && review.isEmpty
@@ -867,8 +878,7 @@ extension AppModel {
                 if denied, let bundle { insertionBlocked(in: bundle) }
                 let code = denied ? "SP-PASTE-03" : (attempted ? "SP-PASTE-02" : "SP-PASTE-01")
                 let result = copyDictation(reply, take: take, missed: true)
-                let check = attempted ? take.target?.confirmationProblem : nil
-                refreshIssue(code, check: check, clipboard: result.rawValue)
+                refreshIssue(code, check: denied ? nil : take.handoffProblem, clipboard: result.rawValue)
                 let reason: String
                 switch result {
                 case .copied:
@@ -892,7 +902,7 @@ extension AppModel {
                 } else {
                     problem = reason
                 }
-                if menuOnly { overlay.toast(reason, error: true, copied: result == .copied) }
+                if menuOnly { overlay.toast(reason, error: result != .copied, copied: result == .copied) }
             }
             let details = [storageError, problem].compactMap { $0 }.joined(separator: " ")
             queueDraft(

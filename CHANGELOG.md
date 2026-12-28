@@ -1,5 +1,14 @@
 # Release notes
 
+## [Spokello 0.1.5 · 29 December 2026](https://github.com/richard-skn/spokello/releases/tag/v0.1.5)
+
+- **macOS** · Dictation stays linked to the original text field when you switch windows or apps.
+- **macOS** · If insertion cannot be confirmed, a successful clipboard copy now appears without an error animation.
+- **macOS** · If you stop before the first audio arrives, Spokello tells you the recording was too short.
+- **macOS** · Spokello now uses Developer ID signing. macOS may ask for permissions again when you first switch to this signature.
+
+[Windows and Linux downloads](https://github.com/richard-skn/spokello/releases/tag/v0.1.3) remain at 0.1.3.
+
 ## [Spokello 0.1.4 · 24 December 2026](https://github.com/richard-skn/spokello/releases/tag/v0.1.4)
 
 - **macOS** · The three window buttons now sit farther from the rounded corner of the sidebar.

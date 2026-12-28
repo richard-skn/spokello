@@ -45,6 +45,7 @@ enum InstallerCopy {
         let filename: String
         let build: Int
         let codeHash: Data
+        let updateRequirement: SecRequirement?
     }
 
     struct Update {
@@ -65,13 +66,16 @@ enum InstallerCopy {
     // Keep this exact pair across the confirmation dialog, even if another copy has the same build.
     static func update(from installed: URL, to source: URL, allowMigration: Bool = false) -> Update? {
         let filename = allowMigration && installed.lastPathComponent == legacyName ? legacyName : name
-        guard let old = inspect(installed, named: filename), let new = inspect(source), old.build < new.build
+        guard let old = inspect(installed, named: filename),
+            let new = inspect(source, matching: old.updateRequirement), old.build < new.build
         else { return nil }
         return Update(installed: old, source: new)
     }
 
     // The caller supplies the embedded app. A valid ad-hoc signature alone does not identify a publisher.
-    private static func inspect(_ source: URL, named filename: String = name, payload: String? = nil) -> App? {
+    private static func inspect(
+        _ source: URL, named filename: String = name, payload: String? = nil, matching previous: SecRequirement? = nil
+    ) -> App? {
         guard source.isFileURL, source.lastPathComponent == filename else { return nil }
         // Only while the two directories are swapped can a payload have the other bundle's filename.
         let bundle = payload ?? filename
@@ -94,6 +98,7 @@ enum InstallerCopy {
             SecStaticCodeCheckValidity(code, flags, requirement) == errSecSuccess,
             SecCodeCopySigningInformation(code, [], &signing) == errSecSuccess,
             let signing = signing as? [String: Any],
+            let codeFlags = signing[kSecCodeInfoFlags as String] as? UInt32,
             let hash = signing[kSecCodeInfoUnique as String] as? Data,
             let info = signing[kSecCodeInfoPList as String] as? [String: Any],
             info["CFBundleIdentifier"] as? String == "app.whisperless.macos",
@@ -117,7 +122,16 @@ enum InstallerCopy {
                     options: .regularExpression) != nil
             else { return nil }
         } else if build < 10 { return nil }
-        return App(id: id, filename: bundle, build: build, codeHash: hash)
+        if let previous, SecStaticCodeCheckValidity(code, flags, previous) != errSecSuccess { return nil }
+        // Ad-hoc requirements contain the old code hash. Allow the first migration, then
+        // use the installed app's own requirement so a renewed Developer ID still works.
+        var updateRequirement: SecRequirement?
+        if codeFlags & SecCodeSignatureFlags.adhoc.rawValue == 0 {
+            guard SecCodeCopyDesignatedRequirement(code, [], &updateRequirement) == errSecSuccess,
+                updateRequirement != nil
+            else { return nil }
+        }
+        return App(id: id, filename: bundle, build: build, codeHash: hash, updateRequirement: updateRequirement)
     }
 
     private static func checkFiles(_ folder: URL) throws {
@@ -185,7 +199,8 @@ enum InstallerCopy {
         guard fcopyfile(from, to, nil, UInt32(COPYFILE_METADATA)) == 0 else {
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
-        guard let staged = inspect(copy), staged.id == disposable, staged.codeHash == original.codeHash,
+        guard let staged = inspect(copy, matching: update?.installed.updateRequirement),
+            staged.id == disposable, staged.codeHash == original.codeHash,
             files.contentsEqual(atPath: source.path, andPath: copy.path)
         else {
             throw CocoaError(.fileReadCorruptFile)
