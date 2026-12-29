@@ -2,7 +2,7 @@
 
 # Versionen und Freigaben
 
-[Spokello 0.1.5](https://github.com/richard-skn/spokello/releases/tag/v0.1.5) für macOS verwendet Build **15** und den Tag `v0.1.5`. Die [Windows- und Linux-Pakete](https://github.com/richard-skn/spokello/releases/tag/v0.1.3) bleiben auf **0.1.3 · Build 13**. Die Versionsfelder im Quellcode bleiben für alle Plattformen synchron.
+[Spokello 0.1.6](https://github.com/richard-skn/spokello/releases/tag/v0.1.6) für macOS verwendet Build **16** und den Tag `v0.1.6`. Die [Windows- und Linux-Pakete](https://github.com/richard-skn/spokello/releases/tag/v0.1.3) bleiben auf **0.1.3 · Build 13**. Die Versionsfelder im Quellcode bleiben für alle Plattformen synchron.
 
 ## Versionsnummern
 
@@ -11,7 +11,7 @@ Jede neue Auslieferung erhält eine höhere Versionsnummer und eine höhere nume
 | Angabe | Wo sie gepflegt wird |
 | --- | --- |
 | Version der Rust-Pakete | [Kern](../crates/core/Cargo.toml), [CLI](../crates/arch-cli/Cargo.toml), [GTK-App](../linux/Cargo.toml) und die zugehörigen Lockdateien |
-| macOS | Die [Info.plist](../macOS/Resources/Info.plist) enthält die Kurzversion und die numerische Buildnummer `CFBundleVersion`. Bei 0.1.5 lautet die Kurzversion `0.1.5`. |
+| macOS | Die [Info.plist](../macOS/Resources/Info.plist) enthält die Kurzversion und die numerische Buildnummer `CFBundleVersion`. Bei 0.1.6 lautet die Kurzversion `0.1.6`. |
 | Linux und Windows | Die [GTK-App](../linux/src/main.rs) verwendet dieselbe Buildnummer wie die Desktop-Ausgabe. Die Paketnamen folgen dem jeweiligen Paketformat. |
 | Android | Das [Buildskript](../android/build.py) übernimmt Version und Buildnummer aus den Metadaten von Rust-Kern und Mac-App. Eine neue APK wird separat freigegeben. |
 
@@ -34,7 +34,7 @@ gh release view "$TAG" -R richard-skn/spokello --json body --jq .body > "$ARBEIT
 python3 -IB scripts/sign-updates.py --macos-only --check-notes "$ARBEITSORDNER/entwurf.md"
 ```
 
-Verwende für 0.1.5 `--macos-only`. Für die fünf Desktop-Pakete von 0.1.3 gilt `--desktop-only`. Auf Linux gilt die [Paketumbenennung seit 0.1.2](LINUX.md#paketname-ab-012).
+Verwende für 0.1.6 `--macos-only`. Für die fünf Desktop-Pakete von 0.1.3 gilt `--desktop-only`. Auf Linux gilt die [Paketumbenennung seit 0.1.2](LINUX.md#paketname-ab-012).
 
 ## Von der Quelle zum Paket
 

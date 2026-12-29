@@ -2,11 +2,11 @@
 
 [Documentation](../README.md) · [Getting started](../GETTING-STARTED.md) · [Inside Spokello](../INSIDE.md) · [Project](../../README.md) · [Deutsch](../GITHUB-INSTALLATION.md)
 
-[macOS 0.1.5](https://github.com/richard-skn/spokello/releases/tag/v0.1.5) · [DMG checksum](https://github.com/richard-skn/spokello/releases/download/v0.1.5/Spokello-0.1.5.dmg.sha256) · [Windows and Linux 0.1.3](https://github.com/richard-skn/spokello/releases/tag/v0.1.3) · [Windows and Linux checksums](https://github.com/richard-skn/spokello/releases/download/v0.1.3/SHA256SUMS) · [Installation guide](INSTALLATION.md) · [Updates](UPDATES.md)
+[macOS 0.1.6](https://github.com/richard-skn/spokello/releases/tag/v0.1.6) · [DMG checksum](https://github.com/richard-skn/spokello/releases/download/v0.1.6/Spokello-0.1.6.dmg.sha256) · [Windows and Linux 0.1.3](https://github.com/richard-skn/spokello/releases/tag/v0.1.3) · [Windows and Linux checksums](https://github.com/richard-skn/spokello/releases/download/v0.1.3/SHA256SUMS) · [Installation guide](INSTALLATION.md) · [Updates](UPDATES.md)
 
 **Download directly in your browser without signing in.** Expand **Assets** on the release page to see the installers. The **Source code** archives are for building from source.
 
-**Upgrading from the alpha** · Back up important notes and quit your previous copy. Install [0.1.5 for macOS](https://github.com/richard-skn/spokello/releases/tag/v0.1.5) or [0.1.3 for Windows and Linux](https://github.com/richard-skn/spokello/releases/tag/v0.1.3) once by hand. The Alpha updater expects the old package names. Use the installer in the Mac disk image and confirm the replacement, run the Windows installer or upgrade the existing Linux package. Keep your existing data folders.
+**Upgrading from the alpha** · Back up important notes and quit your previous copy. Install [0.1.6 for macOS](https://github.com/richard-skn/spokello/releases/tag/v0.1.6) or [0.1.3 for Windows and Linux](https://github.com/richard-skn/spokello/releases/tag/v0.1.3) once by hand. The Alpha updater expects the old package names. Use the installer in the Mac disk image and confirm the replacement, run the Windows installer or upgrade the existing Linux package. Keep your existing data folders.
 
 **Linux 0.1.1 or earlier** · Install the [renamed desktop package](LINUX.md#package-names-in-012) once through your package manager. Keep the old package installed until the replacement is confirmed.
 
@@ -14,7 +14,7 @@
 
 | System | Download and install |
 | --- | --- |
-| [macOS](INSTALLATION.md#macos) 14 or later, Apple Silicon | Open the [DMG](https://github.com/richard-skn/spokello/releases/download/v0.1.5/Spokello-0.1.5.dmg) and launch **Install Spokello**. |
+| [macOS](INSTALLATION.md#macos) 14 or later, Apple Silicon | Open the [DMG](https://github.com/richard-skn/spokello/releases/download/v0.1.6/Spokello-0.1.6.dmg) and launch **Install Spokello**. |
 | [Windows](INSTALLATION.md#windows) 10 or 11, x64 | Run the [setup wizard](https://github.com/richard-skn/spokello/releases/download/v0.1.3/Spokello-0.1.3-windows-x86_64.exe) as your regular user. |
 | [Linux](INSTALLATION.md#linux) on Arch, Omarchy, Debian 13 or Fedora 44, x86_64 | Extract the complete [Linux ZIP](https://github.com/richard-skn/spokello/releases/download/v0.1.3/Spokello-0.1.3-Linux.zip) and run `bash install.sh` in the extracted directory. |
 
@@ -44,7 +44,7 @@ For a `404` response, check the tag for your system and the exact asset name. Ne
 
 ### macOS
 
-[Download and verify the disk image](INSTALLATION.md#macos) for 0.1.5.
+[Download and verify the disk image](INSTALLATION.md#macos) for 0.1.6.
 
 ### Linux
 

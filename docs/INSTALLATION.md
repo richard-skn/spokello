@@ -2,11 +2,11 @@
 
 # Spokello installieren
 
-**[macOS 0.1.5 · Build 15](https://github.com/richard-skn/spokello/releases/tag/v0.1.5) · [Windows und Linux 0.1.3 · Build 13](https://github.com/richard-skn/spokello/releases/tag/v0.1.3)**
+**[macOS 0.1.6 · Build 16](https://github.com/richard-skn/spokello/releases/tag/v0.1.6) · [Windows und Linux 0.1.3 · Build 13](https://github.com/richard-skn/spokello/releases/tag/v0.1.3)**
 
 Die Installationsdateien stehen unter **Assets**. Du brauchst im Browser kein GitHub-Konto. Die Desktop-App unterstützt acht Oberflächensprachen. Die Auswahl findest du unter **Allgemein**.
 
-**Umstieg von der Alpha-Version** · Sichere wichtige Notizen und beende die bisherige App. Installiere [0.1.5 für macOS](https://github.com/richard-skn/spokello/releases/tag/v0.1.5) oder [0.1.3 für Windows und Linux](https://github.com/richard-skn/spokello/releases/tag/v0.1.3) einmal von Hand über die vorhandene Installation. Die Alpha-Versionen kennen noch die alten Paketnamen. Auf dem Mac übernimmt der Installer im DMG den Wechsel nach deiner Bestätigung. Unter Windows und Linux nimmst du das Paket für dein bisheriges System. Lass die bisherigen Datenordner bestehen.
+**Umstieg von der Alpha-Version** · Sichere wichtige Notizen und beende die bisherige App. Installiere [0.1.6 für macOS](https://github.com/richard-skn/spokello/releases/tag/v0.1.6) oder [0.1.3 für Windows und Linux](https://github.com/richard-skn/spokello/releases/tag/v0.1.3) einmal von Hand über die vorhandene Installation. Die Alpha-Versionen kennen noch die alten Paketnamen. Auf dem Mac übernimmt der Installer im DMG den Wechsel nach deiner Bestätigung. Unter Windows und Linux nimmst du das Paket für dein bisheriges System. Lass die bisherigen Datenordner bestehen.
 
 **Linux bis 0.1.1** · Installiere das [umbenannte Desktop-Paket](LINUX.md#paketname-ab-012) einmal über die Paketverwaltung. Lass das bisherige Paket bis zum Wechsel installiert. Bei Arch und Omarchy fragt Pacman, ob es `whisperless` entfernen soll. Bestätige nur, wenn es dabei durch `spokello` ersetzt wird.
 
@@ -14,9 +14,9 @@ Die Installationsdateien stehen unter **Assets**. Du brauchst im Browser kein Gi
 | --- | --- | --- |
 | [Linux](#linux) · x86_64 | `Spokello-0.1.3-Linux.zip` → `bash install.sh` | Arch oder Omarchy **.pkg.tar.zst**, Debian 13 **.deb**, Fedora 44 **.rpm** |
 | [Windows](#windows) · 10 oder 11, x64 | `Spokello-0.1.3-Windows.zip` → `.\install.cmd` | **.exe** mit Setup-Fenster |
-| [macOS](#macos) · ab 14, Apple Silicon | Update direkt in der App | [Spokello-0.1.5.dmg](https://github.com/richard-skn/spokello/releases/download/v0.1.5/Spokello-0.1.5.dmg) |
+| [macOS](#macos) · ab 14, Apple Silicon | Update direkt in der App | [Spokello-0.1.6.dmg](https://github.com/richard-skn/spokello/releases/download/v0.1.6/Spokello-0.1.6.dmg) |
 
-**Vor der Installation** sichere wichtige Notizen und beende die laufende App vollständig. Wähle pro System einen Weg. Vergleiche vor dem Entpacken oder Öffnen den SHA-256-Wert der gewählten Datei mit der [Prüfsumme der DMG](https://github.com/richard-skn/spokello/releases/download/v0.1.5/Spokello-0.1.5.dmg.sha256) oder den [Prüfsummen für Windows und Linux](https://github.com/richard-skn/spokello/releases/download/v0.1.3/SHA256SUMS). Ein unabhängiger Vergleichswert gibt dir zusätzliche Sicherheit über die Herkunft. Bei einer Abweichung oder Systemsperre brich ab und lass die Schutzfunktionen aktiviert.
+**Vor der Installation** sichere wichtige Notizen und beende die laufende App vollständig. Wähle pro System einen Weg. Vergleiche vor dem Entpacken oder Öffnen den SHA-256-Wert der gewählten Datei mit der [Prüfsumme der DMG](https://github.com/richard-skn/spokello/releases/download/v0.1.6/Spokello-0.1.6.dmg.sha256) oder den [Prüfsummen für Windows und Linux](https://github.com/richard-skn/spokello/releases/download/v0.1.3/SHA256SUMS). Ein unabhängiger Vergleichswert gibt dir zusätzliche Sicherheit über die Herkunft. Bei einer Abweichung oder Systemsperre brich ab und lass die Schutzfunktionen aktiviert.
 
 Für Windows und Linux entpackst du bei Weg A das **gesamte System-ZIP** in einen neuen Ordner und öffnest dort ein Terminal. Lass die Dateien nebeneinander liegen. Das Skript prüft die enthaltene Programmdatei vor der Installation. Du brauchst dafür weder GitHub-Anmeldung noch Compiler. Unter Linux kann die Paketverwaltung Abhängigkeiten aus dem Netz laden. Bei Weg B reicht die passende einzelne Datei.
 
@@ -26,7 +26,7 @@ So zeigst du die Prüfsumme vor dem Entpacken an. Öffne das Terminal im Downloa
 | --- | --- |
 | Linux | `sha256sum Spokello-0.1.3-Linux.zip` |
 | Windows PowerShell | `Get-FileHash .\Spokello-0.1.3-Windows.zip -Algorithm SHA256` |
-| macOS | `shasum -a 256 Spokello-0.1.5.dmg` |
+| macOS | `shasum -a 256 Spokello-0.1.6.dmg` |
 
 ## Linux
 
@@ -122,7 +122,7 @@ Das Skript prüft die EXE mit [Get-FileHash](https://learn.microsoft.com/en-us/p
 
 **Manuell über den Finder** · Die Mac-App ist mit einer Developer ID signiert. Die Apple-Notarisierung steht aus. Beim Umstieg von 0.1.4 kann macOS erneut nach Berechtigungen fragen.
 
-1. Lade [Spokello-0.1.5.dmg](https://github.com/richard-skn/spokello/releases/download/v0.1.5/Spokello-0.1.5.dmg) und vergleiche die [Prüfsumme](https://github.com/richard-skn/spokello/releases/download/v0.1.5/Spokello-0.1.5.dmg.sha256) mit der Ausgabe von `shasum -a 256 Spokello-0.1.5.dmg`.
+1. Lade [Spokello-0.1.6.dmg](https://github.com/richard-skn/spokello/releases/download/v0.1.6/Spokello-0.1.6.dmg) und vergleiche die [Prüfsumme](https://github.com/richard-skn/spokello/releases/download/v0.1.6/Spokello-0.1.6.dmg.sha256) mit der Ausgabe von `shasum -a 256 Spokello-0.1.6.dmg`.
 2. Öffne die DMG und doppelklicke auf **Spokello installieren**. Ziehe das Symbol auf **Programme** oder klicke auf den Ordner. Bestätige bei einer älteren Installation den Austausch.
 3. Schließe den Installer, wirf die DMG aus und starte **Spokello** aus dem Programme-Ordner.
 

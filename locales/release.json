@@ -1,50 +1,28 @@
 {
-  "version": "0.1.5",
-  "build": 15,
+  "version": "0.1.6",
+  "build": 16,
   "changes": [
     {
       "platforms": ["macos"],
-      "de": "Beim Wechsel in ein anderes Fenster oder eine andere App bleibt das ursprüngliche Textfeld das Ziel deines Diktats.",
-      "en": "Dictation stays linked to the original text field when you switch windows or apps.",
-      "es": "El dictado conserva el campo de texto original al cambiar de ventana o de aplicación.",
-      "fr": "La dictée reste liée au champ de texte initial lorsque vous changez de fenêtre ou d’application.",
-      "it": "La dettatura resta associata al campo di testo iniziale quando cambi finestra o app.",
-      "pt": "O ditado continua vinculado ao campo de texto original quando você muda de janela ou de app.",
-      "ja": "ウインドウやアプリを切り替えても、音声入力の挿入先は元のテキスト欄のままです。",
-      "zh-Hans": "切换窗口或应用后，听写内容仍会插入原来的文本框。"
+      "de": "Nach einem Fensterwechsel kann Spokello kurz das ursprüngliche Chat- oder Browserfenster aktivieren und dein Diktat dort einfügen.",
+      "en": "After you switch windows, Spokello can briefly bring the original chat or browser window forward to paste your dictation.",
+      "es": "Si cambias de ventana, Spokello puede volver un momento al chat o navegador original para pegar el dictado.",
+      "fr": "Si vous changez de fenêtre, Spokello peut revenir brièvement à la fenêtre de discussion ou de navigation initiale pour coller la dictée.",
+      "it": "Se cambi finestra, Spokello può tornare brevemente alla finestra iniziale della chat o del browser per incollare il dettato.",
+      "pt": "Se você mudar de janela, o Spokello pode voltar por um instante à janela original do chat ou do navegador para colar o ditado.",
+      "ja": "ウインドウを切り替えても、Spokello は元のチャットやブラウザのウインドウを一時的に前面に出し、音声入力したテキストを貼り付けられます。",
+      "zh-Hans": "切换窗口后，Spokello 可以短暂切回原来的聊天或浏览器窗口，粘贴听写内容。"
     },
     {
       "platforms": ["macos"],
-      "de": "Wenn das Einfügen unbestätigt bleibt, zeigt Spokello eine erfolgreiche Kopie in die Zwischenablage ohne Fehleranimation an.",
-      "en": "If insertion cannot be confirmed, a successful clipboard copy now appears without an error animation.",
-      "es": "Si no se puede confirmar la inserción, la copia al portapapeles se indica sin animación de error cuando se completa.",
-      "fr": "Si l’insertion ne peut pas être confirmée, la copie réussie dans le presse-papiers est signalée sans animation d’erreur.",
-      "it": "Se non è possibile confermare l’inserimento, la copia riuscita negli appunti viene segnalata senza animazione di errore.",
-      "pt": "Se a inserção não puder ser confirmada, uma cópia bem-sucedida para a área de transferência aparece sem animação de erro.",
-      "ja": "挿入を確認できなくても、クリップボードへのコピーが成功した場合はエラーのアニメーションが表示されません。",
-      "zh-Hans": "无法确认是否已插入文本时，成功复制到剪贴板的提示不再显示错误动画。"
-    },
-    {
-      "platforms": ["macos"],
-      "de": "Endet eine Aufnahme vor dem ersten Audiosignal, weist Spokello auf die zu kurze Aufnahme hin.",
-      "en": "If you stop before the first audio arrives, Spokello tells you the recording was too short.",
-      "es": "Si paras antes de que llegue el primer audio, Spokello indica que la grabación fue demasiado corta.",
-      "fr": "Si vous arrêtez avant de recevoir le premier signal audio, Spokello indique que l’enregistrement était trop court.",
-      "it": "Se interrompi la registrazione prima che arrivi il primo segnale audio, Spokello ti avvisa che è stata troppo breve.",
-      "pt": "Se você parar antes de receber o primeiro sinal de áudio, o Spokello avisa que a gravação foi curta demais.",
-      "ja": "最初の音声データが届く前に録音を停止すると、録音時間が短すぎたことをお知らせします。",
-      "zh-Hans": "如果在收到首段音频前停止录音，Spokello 会提示录音时间过短。"
-    },
-    {
-      "platforms": ["macos"],
-      "de": "Spokello ist jetzt mit einer Developer ID signiert. Beim ersten Wechsel kann macOS erneut nach Berechtigungen fragen.",
-      "en": "Spokello now uses Developer ID signing. macOS may ask for permissions again when you first switch to this signature.",
-      "es": "Spokello ahora tiene una firma de Developer ID. Al cambiar a esta firma, macOS podría volver a pedir permisos.",
-      "fr": "Spokello utilise désormais une signature Developer ID. Lors de cette transition, macOS peut redemander des autorisations.",
-      "it": "Spokello ora usa una firma Developer ID. Al primo passaggio a questa firma, macOS potrebbe richiedere di nuovo le autorizzazioni.",
-      "pt": "O Spokello agora usa uma assinatura Developer ID. Ao mudar para essa assinatura, o macOS pode solicitar as permissões novamente.",
-      "ja": "Spokello は Developer ID で署名されるようになりました。初回の切り替え時に macOS が再び許可を求める場合があります。",
-      "zh-Hans": "Spokello 现已使用 Developer ID 签名。首次切换到此签名时，macOS 可能会再次请求权限。"
+      "de": "Spokello prüft Text und Auswahl vor dem Einfügen erneut. Tippen oder Klicken unterbricht den automatischen Fensterwechsel.",
+      "en": "Spokello checks the text and selection again before pasting. Typing or clicking interrupts automatic window switching.",
+      "es": "Spokello vuelve a comprobar el texto y la selección antes de pegar. Si escribes o haces clic, se detiene el cambio de ventana.",
+      "fr": "Spokello revérifie le texte et la sélection avant de coller. Une frappe ou un clic interrompt le changement de fenêtre automatique.",
+      "it": "Spokello ricontrolla il testo e la selezione prima di incollare. Se scrivi o fai clic, il cambio automatico di finestra si interrompe.",
+      "pt": "O Spokello confere o texto e a seleção antes de colar. Se você digitar ou clicar, a troca automática de janela será interrompida.",
+      "ja": "貼り付ける前にテキストと選択範囲を再確認します。キーを押すかクリックすると、ウインドウの自動切り替えが中断されます。",
+      "zh-Hans": "粘贴前，Spokello 会再次检查文本和选区。键入或点击会中断自动切换窗口。"
     }
   ]
 }

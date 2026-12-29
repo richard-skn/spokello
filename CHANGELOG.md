@@ -1,5 +1,12 @@
 # Release notes
 
+## [Spokello 0.1.6 · 29 December 2026](https://github.com/richard-skn/spokello/releases/tag/v0.1.6)
+
+- **macOS** · After you switch windows, Spokello can briefly bring the original chat or browser window forward to paste your dictation.
+- **macOS** · Spokello checks the text and selection again before pasting. Typing or clicking interrupts automatic window switching.
+
+[Windows and Linux downloads](https://github.com/richard-skn/spokello/releases/tag/v0.1.3) remain at 0.1.3.
+
 ## [Spokello 0.1.5 · 29 December 2026](https://github.com/richard-skn/spokello/releases/tag/v0.1.5)
 
 - **macOS** · Dictation stays linked to the original text field when you switch windows or apps.

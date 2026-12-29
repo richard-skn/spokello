@@ -2,15 +2,15 @@
 
 [Documentation](../README.md) · [Getting started](../GETTING-STARTED.md) · [Inside Spokello](../INSIDE.md) · [Project](../../README.md) · [Deutsch](../INSTALLATION.md)
 
-[macOS 0.1.5](https://github.com/richard-skn/spokello/releases/tag/v0.1.5) · [DMG checksum](https://github.com/richard-skn/spokello/releases/download/v0.1.5/Spokello-0.1.5.dmg.sha256) · [Windows and Linux 0.1.3](https://github.com/richard-skn/spokello/releases/tag/v0.1.3) · [Windows and Linux checksums](https://github.com/richard-skn/spokello/releases/download/v0.1.3/SHA256SUMS)
+[macOS 0.1.6](https://github.com/richard-skn/spokello/releases/tag/v0.1.6) · [DMG checksum](https://github.com/richard-skn/spokello/releases/download/v0.1.6/Spokello-0.1.6.dmg.sha256) · [Windows and Linux 0.1.3](https://github.com/richard-skn/spokello/releases/tag/v0.1.3) · [Windows and Linux checksums](https://github.com/richard-skn/spokello/releases/download/v0.1.3/SHA256SUMS)
 
-**Upgrading from the alpha** · Back up important notes and quit your previous copy. Install [0.1.5 for macOS](https://github.com/richard-skn/spokello/releases/tag/v0.1.5) or [0.1.3 for Windows and Linux](https://github.com/richard-skn/spokello/releases/tag/v0.1.3) once by hand. The Alpha updater expects the old package names. Use the installer in the Mac disk image and confirm the replacement, run the Windows installer or upgrade the existing Linux package. Keep your existing data folders.
+**Upgrading from the alpha** · Back up important notes and quit your previous copy. Install [0.1.6 for macOS](https://github.com/richard-skn/spokello/releases/tag/v0.1.6) or [0.1.3 for Windows and Linux](https://github.com/richard-skn/spokello/releases/tag/v0.1.3) once by hand. The Alpha updater expects the old package names. Use the installer in the Mac disk image and confirm the replacement, run the Windows installer or upgrade the existing Linux package. Keep your existing data folders.
 
 **Linux 0.1.1 or earlier** · Install the [renamed desktop package](LINUX.md#package-names-in-012) once through your package manager. Keep the old package installed until the replacement is confirmed. On Arch and Omarchy, Pacman asks whether to remove `whisperless`. Confirm only when the same transaction installs `spokello`.
 
 | System | Single installer or package | Other option |
 | --- | --- | --- |
-| [macOS](#macos) 14 or later on Apple silicon | [DMG](https://github.com/richard-skn/spokello/releases/download/v0.1.5/Spokello-0.1.5.dmg) | [In-app update](UPDATES.md) |
+| [macOS](#macos) 14 or later on Apple silicon | [DMG](https://github.com/richard-skn/spokello/releases/download/v0.1.6/Spokello-0.1.6.dmg) | [In-app update](UPDATES.md) |
 | [Windows](#windows) 10 or 11 on x64 | [Setup EXE](https://github.com/richard-skn/spokello/releases/download/v0.1.3/Spokello-0.1.3-windows-x86_64.exe) | [Windows ZIP](https://github.com/richard-skn/spokello/releases/download/v0.1.3/Spokello-0.1.3-Windows.zip) |
 | [Linux](#linux) on x86_64 | [Arch or Omarchy](#arch-linux-and-omarchy), [Debian 13](#debian-13), [Fedora 44](#fedora-44) | [Linux ZIP](https://github.com/richard-skn/spokello/releases/download/v0.1.3/Spokello-0.1.3-Linux.zip) |
 
@@ -22,7 +22,7 @@ To check the file, open a terminal in your download directory and use the comman
 
 | System | Command |
 | --- | --- |
-| macOS | `shasum -a 256 Spokello-0.1.5.dmg` |
+| macOS | `shasum -a 256 Spokello-0.1.6.dmg` |
 | Windows PowerShell | `Get-FileHash .\Spokello-0.1.3-Windows.zip -Algorithm SHA256` |
 | Linux | `sha256sum Spokello-0.1.3-Linux.zip` |
 
@@ -36,7 +36,7 @@ If Spokello is already installed, choose **General → Updates → Check now**. 
 
 The Mac app is signed with a Developer ID and has not been notarized by Apple. macOS may ask for permissions again when upgrading from 0.1.4.
 
-1. Download the [DMG](https://github.com/richard-skn/spokello/releases/download/v0.1.5/Spokello-0.1.5.dmg) and compare the [checksum](https://github.com/richard-skn/spokello/releases/download/v0.1.5/Spokello-0.1.5.dmg.sha256) with the output of `shasum -a 256 Spokello-0.1.5.dmg`.
+1. Download the [DMG](https://github.com/richard-skn/spokello/releases/download/v0.1.6/Spokello-0.1.6.dmg) and compare the [checksum](https://github.com/richard-skn/spokello/releases/download/v0.1.6/Spokello-0.1.6.dmg.sha256) with the output of `shasum -a 256 Spokello-0.1.6.dmg`.
 2. Open the disk image and double-click **Install Spokello**. Drag the app icon onto **Applications** or click the folder. Confirm replacement if updating an older copy.
 3. Close the installer, eject the disk image and open **Spokello** from Applications.
 

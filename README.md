@@ -8,13 +8,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/richard-skn/spokello/releases/download/v0.1.5/Spokello-0.1.5.dmg"><picture><source media="(max-width: 528px)" width="286" srcset="docs/readme/macos.svg"><img src="docs/readme/macos.svg" width="32%" alt="Download for macOS 14 or later on Apple silicon · DMG"></picture></a>
+  <a href="https://github.com/richard-skn/spokello/releases/download/v0.1.6/Spokello-0.1.6.dmg"><picture><source media="(max-width: 528px)" width="286" srcset="docs/readme/macos.svg"><img src="docs/readme/macos.svg" width="32%" alt="Download for macOS 14 or later on Apple silicon · DMG"></picture></a>
   <a href="https://github.com/richard-skn/spokello/releases/download/v0.1.3/Spokello-0.1.3-windows-x86_64.exe"><picture><source media="(max-width: 528px)" width="286" srcset="docs/readme/windows.svg"><img src="docs/readme/windows.svg" width="32%" alt="Download for Windows 10 or 11 on x64 · EXE"></picture></a>
   <a href="https://github.com/richard-skn/spokello/releases/download/v0.1.3/Spokello-0.1.3-Linux.zip"><picture><source media="(max-width: 528px)" width="286" srcset="docs/readme/linux.svg"><img src="docs/readme/linux.svg" width="32%" alt="Download for Linux on x86_64 · ZIP for Arch, Omarchy, Debian 13 and Fedora 44"></picture></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/richard-skn/spokello/releases/tag/v0.1.5"><strong>macOS · v0.1.5</strong></a> ·
+  <a href="https://github.com/richard-skn/spokello/releases/tag/v0.1.6"><strong>macOS · v0.1.6</strong></a> ·
   <a href="https://github.com/richard-skn/spokello/releases/tag/v0.1.3"><strong>Windows &amp; Linux · v0.1.3</strong></a> ·
   <a href="docs/GETTING-STARTED.md">Setup</a> ·
   <a href="docs/INSTALLATION.md" lang="de">Deutsch</a>

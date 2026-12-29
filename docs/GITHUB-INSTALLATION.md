@@ -2,11 +2,11 @@
 
 # Spokello direkt von GitHub installieren
 
-[macOS 0.1.5](https://github.com/richard-skn/spokello/releases/tag/v0.1.5) · [Windows und Linux 0.1.3](https://github.com/richard-skn/spokello/releases/tag/v0.1.3)
+[macOS 0.1.6](https://github.com/richard-skn/spokello/releases/tag/v0.1.6) · [Windows und Linux 0.1.3](https://github.com/richard-skn/spokello/releases/tag/v0.1.3)
 
 Die Dateien sind öffentlich. Für den Download im Browser und für [Updates in der Desktop-App](UPDATES.md) brauchst du weder ein GitHub-Konto noch die GitHub CLI.
 
-**Umstieg von der Alpha-Version** · Sichere wichtige Notizen und beende die bisherige App. Installiere [0.1.5 für macOS](https://github.com/richard-skn/spokello/releases/tag/v0.1.5) oder [0.1.3 für Windows und Linux](https://github.com/richard-skn/spokello/releases/tag/v0.1.3) einmal von Hand über die vorhandene Installation. Die Alpha-Versionen kennen noch die alten Paketnamen. Auf dem Mac übernimmt der Installer im DMG den Wechsel nach deiner Bestätigung. Unter Windows und Linux nimmst du das Paket für dein bisheriges System. Lass die bisherigen Datenordner bestehen.
+**Umstieg von der Alpha-Version** · Sichere wichtige Notizen und beende die bisherige App. Installiere [0.1.6 für macOS](https://github.com/richard-skn/spokello/releases/tag/v0.1.6) oder [0.1.3 für Windows und Linux](https://github.com/richard-skn/spokello/releases/tag/v0.1.3) einmal von Hand über die vorhandene Installation. Die Alpha-Versionen kennen noch die alten Paketnamen. Auf dem Mac übernimmt der Installer im DMG den Wechsel nach deiner Bestätigung. Unter Windows und Linux nimmst du das Paket für dein bisheriges System. Lass die bisherigen Datenordner bestehen.
 
 **Linux bis 0.1.1** · Installiere das [umbenannte Desktop-Paket](LINUX.md#paketname-ab-012) einmal über die Paketverwaltung. Lass das bisherige Paket bis zum Wechsel installiert.
 
@@ -15,10 +15,10 @@ Die Dateien sind öffentlich. Für den Download im Browser und für [Updates in 
 | System | Für die Installation |
 | --- | --- |
 | Arch, Omarchy, Debian 13 oder Fedora 44 · x86_64 | [Linux-ZIP](https://github.com/richard-skn/spokello/releases/download/v0.1.3/Spokello-0.1.3-Linux.zip) entpacken, im entpackten Ordner `bash install.sh` ausführen |
-| macOS ab 14 · Apple Silicon | [DMG](https://github.com/richard-skn/spokello/releases/download/v0.1.5/Spokello-0.1.5.dmg) öffnen und **Spokello installieren** starten |
+| macOS ab 14 · Apple Silicon | [DMG](https://github.com/richard-skn/spokello/releases/download/v0.1.6/Spokello-0.1.6.dmg) öffnen und **Spokello installieren** starten |
 | Windows 10 oder 11 · x64 | [Setup](https://github.com/richard-skn/spokello/releases/download/v0.1.3/Spokello-0.1.3-windows-x86_64.exe) starten |
 
-[Installationsanleitung](INSTALLATION.md) · [Prüfsumme der DMG](https://github.com/richard-skn/spokello/releases/download/v0.1.5/Spokello-0.1.5.dmg.sha256) · [Prüfsummen für Windows und Linux](https://github.com/richard-skn/spokello/releases/download/v0.1.3/SHA256SUMS) · [Updates](UPDATES.md)
+[Installationsanleitung](INSTALLATION.md) · [Prüfsumme der DMG](https://github.com/richard-skn/spokello/releases/download/v0.1.6/Spokello-0.1.6.dmg.sha256) · [Prüfsummen für Windows und Linux](https://github.com/richard-skn/spokello/releases/download/v0.1.3/SHA256SUMS) · [Updates](UPDATES.md)
 
 Die Mac-App ist mit einer Developer ID signiert. Die Apple-Notarisierung steht aus. Das Windows-Setup hat keine Authenticode-Signatur, die Linux-Pakete haben keine eigene Distributionssignatur. Prüfe den Download vor der Installation und lass die Schutzfunktionen deines Systems aktiv.
 
