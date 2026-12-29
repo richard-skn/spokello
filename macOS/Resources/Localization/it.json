@@ -821,7 +821,7 @@
   "Einrichtung öffnen": "Apri configurazione",
   "Berechtigungen": "Autorizzazioni",
   "Im ursprünglichen Textfeld einfügen": "Inserisci nel campo di testo iniziale",
-  "Du kannst die App wechseln. Hat sich das Feld geändert, bleibt dein Diktat als Entwurf erhalten.": "Puoi cambiare app. Se il campo cambia, la dettatura resta disponibile come bozza.",
+  "Beim Einsetzen über das App-Menü kann Spokello kurz zum ursprünglichen Fenster wechseln. Ändert sich das Feld, bleibt dein Diktat als Entwurf erhalten.": "Quando incolla dal menu dell’app, Spokello può tornare brevemente alla finestra originale. Se il campo cambia, la dettatura resta disponibile come bozza.",
   "Ersetzt nach einem Diktat den Inhalt der Zwischenablage. Im Privatmodus aus.": "Sostituisce il contenuto degli appunti dopo ogni dettatura. Non attivo in modalità privata.",
   "Einfügefenster anzeigen": "Mostra finestra di inserimento",
   "Öffnet die Zielauswahl, wenn das Textfeld fehlt oder das Einfügen unklar bleibt.": "Apre la scelta della destinazione se manca il campo di testo o se l’inserimento non è confermato.",

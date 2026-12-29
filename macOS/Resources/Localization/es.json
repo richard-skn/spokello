@@ -821,7 +821,7 @@
   "Einrichtung öffnen": "Abrir configuración",
   "Berechtigungen": "Permisos",
   "Im ursprünglichen Textfeld einfügen": "Insertar en el campo de texto original",
-  "Du kannst die App wechseln. Hat sich das Feld geändert, bleibt dein Diktat als Entwurf erhalten.": "Puedes cambiar de aplicación. Si el campo cambia, el dictado se conserva como borrador.",
+  "Beim Einsetzen über das App-Menü kann Spokello kurz zum ursprünglichen Fenster wechseln. Ändert sich das Feld, bleibt dein Diktat als Entwurf erhalten.": "Al pegar desde el menú de la aplicación, Spokello puede volver brevemente a la ventana original. Si el campo cambia, el dictado se conserva como borrador.",
   "Ersetzt nach einem Diktat den Inhalt der Zwischenablage. Im Privatmodus aus.": "Reemplaza el contenido del portapapeles tras cada dictado. Se desactiva en modo privado.",
   "Einfügefenster anzeigen": "Mostrar ventana de inserción",
   "Öffnet die Zielauswahl, wenn das Textfeld fehlt oder das Einfügen unklar bleibt.": "Abre el selector de destino si falta el campo de texto o no se puede confirmar la inserción.",

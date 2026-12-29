@@ -821,7 +821,7 @@
   "Einrichtung öffnen": "Ouvrir la configuration",
   "Berechtigungen": "Autorisations",
   "Im ursprünglichen Textfeld einfügen": "Insérer dans le champ de texte initial",
-  "Du kannst die App wechseln. Hat sich das Feld geändert, bleibt dein Diktat als Entwurf erhalten.": "Vous pouvez changer d’application. Si le champ est modifié, la dictée reste disponible en brouillon.",
+  "Beim Einsetzen über das App-Menü kann Spokello kurz zum ursprünglichen Fenster wechseln. Ändert sich das Feld, bleibt dein Diktat als Entwurf erhalten.": "Pour coller via le menu de l’application, Spokello peut revenir brièvement à la fenêtre d’origine. Si le champ change, la dictée reste disponible en brouillon.",
   "Ersetzt nach einem Diktat den Inhalt der Zwischenablage. Im Privatmodus aus.": "Remplace le contenu du presse-papiers après chaque dictée. Désactivé en mode privé.",
   "Einfügefenster anzeigen": "Afficher la fenêtre d’insertion",
   "Öffnet die Zielauswahl, wenn das Textfeld fehlt oder das Einfügen unklar bleibt.": "Ouvre le sélecteur de destination si le champ de texte est absent ou si l’insertion n’est pas confirmée.",

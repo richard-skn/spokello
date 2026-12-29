@@ -44,7 +44,7 @@ final class Taking {
     var handoffProblem: String {
         guard let target else { return initialTarget == nil ? "field_missing" : "field_lost" }
         if target.attempted { return target.confirmationProblem }
-        return needsConfirmation ? "confirmation_required" : "write_blocked"
+        return needsConfirmation ? "confirmation_required" : target.writeProblem
     }
 
     func stopTracking() {

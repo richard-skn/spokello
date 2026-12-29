@@ -1301,6 +1301,8 @@ impl Engine {
                                     | "field_lost"
                                     | "confirmation_required"
                                     | "write_blocked"
+                                    | "window_unverified"
+                                    | "input_changed"
                             ) | (
                                 "SP-PASTE-02",
                                 "no_reply"
@@ -1308,6 +1310,7 @@ impl Engine {
                                     | "target_unverified"
                                     | "unreadable"
                                     | "text_unchanged"
+                                    | "menu_unchanged"
                                     | "text_mismatch"
                                     | "cursor_unverified"
                             )

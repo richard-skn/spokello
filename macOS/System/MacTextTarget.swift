@@ -63,6 +63,23 @@ final class MacTextTarget {
         return trusted
     }
 
+    @MainActor private static var canSwitchWindows: Bool {
+        NSEvent.pressedMouseButtons == 0
+            && NSEvent.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty
+            && CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown) >= 0.25
+    }
+
+    @MainActor private static func bringForward(_ app: NSRunningApplication, window: AXUIElement?) -> Bool {
+        guard !app.isTerminated, !app.isHidden else { return false }
+        if let window {
+            guard window.belongs(to: app.processIdentifier),
+                window.attribute(kAXMinimizedAttribute) as? Bool != true
+            else { return false }
+            return AXUIElementPerformAction(window, kAXRaiseAction as CFString) == .success
+        }
+        return app.activate()
+    }
+
     let bundleID: String
     let appName: String
     let context: String
@@ -79,6 +96,7 @@ final class MacTextTarget {
     }
     private let preferMenu: Bool
     private(set) var attempted = false
+    private(set) var writeProblem = "write_blocked"
     // The timer may finish while a read is still blocked inside another app.
     private let readback = OSAllocatedUnfairLock(initialState: "no_reply")
     var confirmationProblem: String { readback.withLock { $0 } }
@@ -188,7 +206,8 @@ final class MacTextTarget {
     {
         self.focus = focus
         self.original = original
-        self.preferMenu = retry || focus.chatComposer || focus.browserControl || focus.webArea != nil
+        self.preferMenu =
+            retry || focus.menuOnly || focus.chatComposer || focus.browserControl || focus.webArea != nil
         self.context = context
         self.windowIdentity = useIdentity ? focus.documentID : nil
         self.bundleID = focus.bundleID
@@ -202,13 +221,22 @@ final class MacTextTarget {
         guard !Task.isCancelled, Self.canAccess(bundleID), !IsSecureEventInputEnabled() else { return false }
         if keepInitialField {
             let startedInFront = frontmostApp != nil
-            if isCurrent(allowBackground: true) { return true }
+            if matchesPinnedField() { return true }
             // A switch during the foreground query can invalidate that query.
             // Revalidate the retained field once, never against the new app.
-            return startedInFront && isInBackground && !Task.isCancelled && isCurrent(allowBackground: true)
+            return startedInFront && isInBackground && !Task.isCancelled && matchesPinnedField()
         }
         guard frontmostApp != nil else { return false }
         return context.isEmpty ? focus.sameEditor : isCurrent()
+    }
+
+    private func matchesPinnedField() -> Bool {
+        guard preferMenu, focus.menuPaste, focus.isInBackground else { return isCurrent(allowBackground: true) }
+        // An inactive editor may hide its selection. Only a return is eligible,
+        // never a write until the exact original selection is visible again.
+        return !attempted && original.complete && focus.matchesCurrent(allowBackground: true)
+            && focus.field.confirms(original, inactive: true, beforeReturn: true)
+            && focus.matchesCurrent(allowBackground: true)
     }
 
     func isCurrent(allowBackground: Bool = false) -> Bool {
@@ -220,26 +248,98 @@ final class MacTextTarget {
             && focus.field.confirms(original, inactive: inactive)
     }
 
+    // Web editors can acknowledge a direct background edit and discard it.
+    // Choose the verified foreground menu before sending any text.
+    @MainActor var needsWindowPaste: Bool {
+        keepInitialField && inputAtRelease != nil && focus.menuPaste && preferMenu && focus.isInBackground
+    }
+
+    // Keep cross-process reads off the main thread while deciding whether to switch.
+    // Only the main actor can request activation or deliver the text.
+    private func verifyWindow(active: Bool) async -> Bool {
+        let read = Task.detached(priority: .userInitiated) {
+            guard !Task.isCancelled else { return false }
+            return active ? self.isCurrent() : self.matchesPinnedField()
+        }
+        return await withTaskCancellationHandler {
+            await read.value
+        } onCancel: {
+            read.cancel()
+        }
+    }
+
+    @MainActor func prepareWindowPaste(input: EditorInput) async -> (() -> Void)? {
+        let unchanged = { !Task.isCancelled && !IsSecureEventInputEnabled() && input == EditorInput() }
+        writeProblem = "window_unverified"
+        defer {
+            if !unchanged() || !Self.canSwitchWindows { writeProblem = "input_changed" }
+        }
+        guard unchanged(), needsWindowPaste, !attempted, !requiresConfirmation,
+            let previous = NSWorkspace.shared.frontmostApplication, !previous.isTerminated, !previous.isHidden
+        else { return nil }
+        let sameApp = previous.processIdentifier == focus.pid
+        let previousWindow = sameApp ? focus.focusedWindow : nil
+        if sameApp && (previousWindow == nil || CFEqual(previousWindow, focus.window)) { return nil }
+        // Let the last shortcut release settle, never outwait a new click or keystroke.
+        do {
+            try await Task.sleep(for: .milliseconds(130))
+            for _ in 0..<7 {
+                if Self.canSwitchWindows { break }
+                guard unchanged() else { return nil }
+                try await Task.sleep(for: .milliseconds(25))
+            }
+        } catch { return nil }
+        let uninterrupted = { unchanged() && Self.canSwitchWindows }
+        guard uninterrupted(), await verifyWindow(active: false), uninterrupted(),
+            let current = focus.focusedWindow, CFEqual(current, previousWindow ?? focus.window),
+            NSWorkspace.shared.frontmostApplication == previous, uninterrupted()
+        else { return nil }
+        let restore: () -> Void = { [focus] in
+            guard uninterrupted(), NSWorkspace.shared.frontmostApplication == focus.app,
+                let window = focus.focusedWindow, CFEqual(window, focus.window),
+                NSWorkspace.shared.frontmostApplication == focus.app, uninterrupted()
+            else { return }
+            _ = Self.bringForward(previous, window: previousWindow)
+        }
+        guard Self.bringForward(focus.app, window: sameApp ? focus.window : nil) else { return nil }
+        let deadline = ContinuousClock.now + .milliseconds(550)
+        while uninterrupted(), ContinuousClock.now < deadline {
+            let active = NSWorkspace.shared.frontmostApplication
+            guard active == previous || active == focus.app else { break }
+            if active == focus.app, let window = focus.focusedWindow, CFEqual(window, focus.window),
+                await verifyWindow(active: true), uninterrupted(), frontmostApp != nil, ContinuousClock.now < deadline
+            {
+                inputAtRelease = input
+                writeProblem = "write_blocked"
+                return restore
+            }
+            do { try await Task.sleep(for: .milliseconds(20)) } catch { break }
+        }
+        restore()
+        return nil
+    }
+
     @MainActor func insert(
         _ input: String, confirmed: Bool = false, allowMenuPaste: Bool = false, joinWords: Bool = false,
-        board: NSPasteboard? = nil,
+        board: NSPasteboard? = nil, requireForeground: Bool = false,
         checkLater: ((@escaping () -> Bool) -> Void)? = nil
     ) throws {
         let presses = inputAtRelease ?? EditorInput()
         // Global input belongs to the foreground app. Only the original AX
         // element can receive a background write. A menu action never can.
         let keep = keepInitialField
+        let allowBackgroundWrite = keep && !requireForeground
         let inputValid = { [focus] in
-            presses == EditorInput() || (keep && focus.isInBackground)
+            presses == EditorInput() || (allowBackgroundWrite && focus.isInBackground)
         }
         guard !attempted, !input.isEmpty, !input.utf8.contains(0),
             inputAtRelease == nil || inputValid(),
-            confirmed || !requiresConfirmation, focus.matchesCurrent(allowBackground: keep)
+            confirmed || !requiresConfirmation, focus.matchesCurrent(allowBackground: allowBackgroundWrite)
         else {
             throw InsertionError(tr("Wähle das gewünschte Eingabefeld und bestätige das Einfügen."))
         }
         let field = focus.field
-        let inactive = keep && focus.isInBackground
+        let inactive = allowBackgroundWrite && focus.isInBackground
         guard let state = field.editorState(allowIncomplete: !original.complete, inactive: inactive),
             state.stamp == original
         else {
@@ -283,6 +383,7 @@ final class MacTextTarget {
             throw InsertionError(tr("Hier ist kein sicheres Einfügen möglich. Bitte kopiere den Text."))
         }
         let expected = placeholder ? text : (draft.text as NSString).replacingCharacters(in: draft.range, with: text)
+        let noChange = attempted ? "menu_unchanged" : "text_unchanged"
         let restore = attempted ? MacMenuPaste.restoration() : nil
         if !attempted {
             guard let attribute = direct else {
@@ -293,9 +394,10 @@ final class MacTextTarget {
             guard (try? field.selection(inactive: inactive)) == draft.range,
                 let current = (field.attribute(kAXValueAttribute) as? String)
                     ?? (wholeValue ? nil : field.editorText(limit: draft.text.utf16.count)),
-                current.utf8.elementsEqual(draft.text.utf8), focus.matchesCurrent(allowBackground: keep),
+                current.utf8.elementsEqual(draft.text.utf8),
+                focus.matchesCurrent(allowBackground: allowBackgroundWrite),
                 field.confirms(original, requireValue: wholeValue, inactive: inactive),
-                frontmostApp != nil || (keep && focus.isInBackground),
+                frontmostApp != nil || (allowBackgroundWrite && focus.isInBackground),
                 !IsSecureEventInputEnabled(), inputValid()
             else { throw InsertionError(tr("Die aktive Eingabe hat sich geändert.")) }
             attempted = true
@@ -349,7 +451,7 @@ final class MacTextTarget {
                 guard !Task.isCancelled else { return false }
                 guard mayReadBack() else { return failed("input_changed") }
                 guard ActiveDraft.equalText(actual, expected) else {
-                    return failed(ActiveDraft.equalText(actual, draft.text) ? "text_unchanged" : "text_mismatch")
+                    return failed(ActiveDraft.equalText(actual, draft.text) ? noChange : "text_mismatch")
                 }
                 if unchanged {
                     // A preselected phrase can already match an ignored write.
@@ -746,13 +848,17 @@ private struct TargetFocus {
     var isInBackground: Bool {
         guard !app.isTerminated, let active = NSWorkspace.shared.frontmostApplication else { return false }
         if active.processIdentifier != pid { return true }
-        guard !IsSecureEventInputEnabled(), MacTextTarget.canAccess(bundleID) else { return false }
+        guard let current = focusedWindow else { return false }
+        return !CFEqual(current, window)
+    }
+    var focusedWindow: AXUIElement? {
+        guard !app.isTerminated, !IsSecureEventInputEnabled(), MacTextTarget.canAccess(bundleID) else { return nil }
         let application = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(application, 0.15)
         guard let current = application.element(kAXFocusedWindowAttribute), current.belongs(to: pid) else {
-            return false
+            return nil
         }
-        return !CFEqual(current, window)
+        return current
     }
     let bundleID: String
     let appName: String
@@ -764,6 +870,7 @@ private struct TargetFocus {
     let chatComposer: Bool
     let webService: String?
     let menuPaste: Bool
+    let menuOnly: Bool
     let browserControl: Bool
     let documentID: String?
     let needsConfirmation: Bool
@@ -782,9 +889,12 @@ private struct TargetFocus {
         // A menu action targets the app's first responder, not an AX object.
         // Require the editor to confirm its own focus, even when AX is writable.
         let menuPaste = allowMenuPaste && field.attribute(kAXFocusedAttribute) as? Bool == true
+        let direct = field.canWrite(kAXSelectedTextAttribute) || field.canWrite(kAXValueAttribute)
+        // Only a previously verified menu-only field can retain that eligibility while inactive.
+        let canReturn = inactive != nil && allowMenuPaste
         guard
-            field.canWrite(kAXSelectedTextAttribute) || field.canWrite(kAXValueAttribute)
-                || (menuPaste && field.attribute(kAXEnabledAttribute) as? Bool == true
+            direct
+                || ((menuPaste || canReturn) && field.attribute(kAXEnabledAttribute) as? Bool == true
                     && (field.attribute(kAXIsEditableAttribute) as? Bool == true
                         || field.element(kAXEditableAncestorAttribute).map { CFEqual($0, field) } == true))
         else { return nil }
@@ -808,7 +918,7 @@ private struct TargetFocus {
             app: app, bundleID: bundle, appName: name, window: window,
             field: field, webArea: web, stamp: page.stamp, editor: editor,
             chatComposer: chatComposer || webService != nil, webService: webService,
-            menuPaste: menuPaste, browserControl: browserControl, documentID: identifier,
+            menuPaste: menuPaste, menuOnly: !direct, browserControl: browserControl, documentID: identifier,
             needsConfirmation: multi && identifier == nil && generic && !chatComposer && !search)
     }
 
@@ -826,7 +936,9 @@ private struct TargetFocus {
         guard !app.isTerminated else { return false }
         if allowBackground && isInBackground {
             let original = FrontFocus(app: app, bundle: bundleID, window: window, field: field)
-            guard let current = Self.read(expectedPID: pid, inactive: original), isInBackground else { return false }
+            guard let current = Self.read(expectedPID: pid, allowMenuPaste: menuOnly, inactive: original),
+                isInBackground
+            else { return false }
             return matches(current, afterWrite: afterWrite)
         }
         guard let current = Self.read(expectedPID: pid, allowMenuPaste: menuPaste) else { return false }
@@ -1240,7 +1352,9 @@ extension AXUIElement {
 
     // Resolving the recipient involves several calls to the other app. Read the
     // text and both selection representations together *after* those calls.
-    fileprivate func confirms(_ expected: EditorStamp, requireValue: Bool = false, inactive: Bool = false) -> Bool {
+    fileprivate func confirms(
+        _ expected: EditorStamp, requireValue: Bool = false, inactive: Bool = false, beforeReturn: Bool = false
+    ) -> Bool {
         guard case .readable(let draft) = expected else {
             return !requireValue && editorState(allowIncomplete: true)?.stamp == expected
         }
@@ -1259,6 +1373,7 @@ extension AXUIElement {
                 fingerprint(text) == draft.digest
             else { return false }
             if fields[2] == nil && fields[3] == nil {
+                if inactive && beforeReturn { return fields[0] as? Int == text.utf16.count }
                 return text.isEmpty && fields[0] as? Int == 0 && draft.range == NSRange(location: 0, length: 0)
                     && (inactive || attribute(kAXFocusedAttribute) as? Bool == true)
             }

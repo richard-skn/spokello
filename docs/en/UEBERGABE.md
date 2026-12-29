@@ -6,7 +6,7 @@ In Spokello 0.1.3, History shows what happened during insertion. You can recover
 
 ## Insert or copy
 
-Place the caret in the intended field before starting. On Mac and Windows, **General → Insert in the original text field** is on by default for external dictation. You can work in a different app during recording or processing. If the original field is unchanged and supports direct editing, Spokello writes there while your other app stays in front. An uncertain destination leaves a draft. Windows also requires **Insert directly**.
+Place the caret in the intended field before starting. On Mac and Windows, **General → Insert in the original text field** is on by default for external dictation. You can work in a different app during recording or processing. A direct write to the unchanged field leaves the other app in front. On Mac, Spokello may briefly switch to the original window to [paste via the app menu](MAC-SYSTEM.md#menu-paste-and-clipboard-behavior). Typing or clicking interrupts automatic window switching. An uncertain destination leaves a draft. Windows also requires **Insert directly**.
 
 With the option off, the Mac follows focus until release. Switching apps on Windows can then prevent automatic insertion. Linux keeps its existing targeting behavior.
 
@@ -36,8 +36,8 @@ Times prefixed with `+` count from the start of the dictation. Compare a failed 
 - `ws.open`, `ws.opened`, `ws.retry` and `ws.timeout` show the connection attempt, success, retry and timeout. If `session.wait` has no matching `session.ready`, the provider has not confirmed the session. Audio stays on the device until then.
 - `commit` marks the request to finish and `final` the result. For file recognition, `model.check` and `transcribe` identify the check and upload. `http` gives the response status. A known error category or parameter may follow.
 - `audio` is the duration captured so far. `start` measures a failed start, `recognize` processing after release and `rewrite` any optional text processing. Live recognition already does some work while you speak. `warning` records an early signal hint. `OK` means processing succeeded. Look at delivery status to check insertion.
-- Before writing, the Mac distinguishes a missing field (`field_missing`), a lost destination (`field_lost`), required confirmation (`confirmation_required`) and a blocked write (`write_blocked`).
-- After a write, `check` records the last observation. `input_changed` indicates new input, `target_unverified` an unverified destination, `unreadable` an unavailable field value, `text_unchanged` the previous value, `text_mismatch` an unexpected value, `cursor_unverified` an uncertain selection and `no_reply` no confirmation. The text may already be there.
+- Before writing, the Mac distinguishes a missing field (`field_missing`), a lost destination (`field_lost`), required confirmation (`confirmation_required`) and a blocked write (`write_blocked`). `window_unverified` means that Spokello could not activate and verify the original window and field. `input_changed` indicates an interruption by user input.
+- After a write, `check` records the last observation. `input_changed` indicates new input, `target_unverified` an unverified destination, `unreadable` an unavailable field value, `text_unchanged` the previous value after a direct write, `menu_unchanged` the previous value after the Paste command, `text_mismatch` an unexpected value, `cursor_unverified` an uncertain selection and `no_reply` no confirmation. The text may already be there.
 - `clipboard` records success (`copied`), a newer copy (`changed`), a failed write (`failed`) or no attempt (`skipped`). The log excludes both field and clipboard contents.
 
 See [help by error code](#help-by-error-code) for a suggested next step for each code.

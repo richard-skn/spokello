@@ -274,16 +274,49 @@ extension AppModel {
         completion: @escaping (String?) -> Void
     ) {
         guard !busy, !isLocked, !closing else { return }
-        do {
-            let paste = allowClipboard && allowsMenuPaste(in: target.bundleID)
-            try target.insert(text, confirmed: confirmed, allowMenuPaste: paste, joinWords: joinWords) { read in
-                self.checkInsertion(read) { error in
-                    if error == nil { target.didVerify() }
-                    completion(error)
-                }
+        let paste = allowClipboard && allowsMenuPaste(in: target.bundleID)
+        func write(restore: (() -> Void)? = nil) {
+            func finish(_ error: String?) {
+                restore?()
+                completion(error)
             }
-            if insertionCheck == nil { completion(nil) }
-        } catch { completion(error.spokelloMessage) }
+            do {
+                try target.insert(
+                    text, confirmed: confirmed, allowMenuPaste: paste, joinWords: joinWords,
+                    requireForeground: restore != nil
+                ) { read in
+                    self.checkInsertion(read) { error in
+                        if error == nil { target.didVerify() }
+                        finish(error)
+                    }
+                }
+                if insertionCheck == nil { finish(nil) }
+            } catch { finish(error.spokelloMessage) }
+        }
+        guard !confirmed, paste, target.needsWindowPaste else {
+            write()
+            return
+        }
+        let input = EditorInput()
+        insertionCheck = Task { @MainActor in
+            let restore = await target.prepareWindowPaste(input: input)
+            guard !Task.isCancelled, !isLocked, !closing else { return }
+            insertionCheck = nil
+            guard let restore, allowsMenuPaste(in: target.bundleID) else {
+                restore?()
+                overlay.finishProcessing()
+                completion(tr("Wähle das gewünschte Eingabefeld und bestätige das Einfügen."))
+                refreshMenu()
+                return
+            }
+            write(restore: restore)
+            if let check = insertionCheck {
+                await check.value
+            } else {
+                overlay.finishProcessing()
+                refreshMenu()
+            }
+        }
     }
 
     func checkInsertion(_ read: @escaping () -> Bool, completion: @escaping (String?) -> Void) {

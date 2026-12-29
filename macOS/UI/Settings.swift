@@ -88,7 +88,7 @@ struct GeneralPage: View {
                         .disabled(model.busy)
                         .help(
                             tr(
-                                "Du kannst die App wechseln. Hat sich das Feld geändert, bleibt dein Diktat als Entwurf erhalten."
+                                "Beim Einsetzen über das App-Menü kann Spokello kurz zum ursprünglichen Fenster wechseln. Ändert sich das Feld, bleibt dein Diktat als Entwurf erhalten."
                             ))
                 }
                 FineLine()

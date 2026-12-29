@@ -821,7 +821,7 @@
   "Einrichtung öffnen": "初期設定を開く",
   "Berechtigungen": "アクセス権",
   "Im ursprünglichen Textfeld einfügen": "元の入力欄に挿入",
-  "Du kannst die App wechseln. Hat sich das Feld geändert, bleibt dein Diktat als Entwurf erhalten.": "ほかのアプリに切り替えても、元の入力欄に挿入します。入力欄に変更があった場合、音声入力の結果は下書きとして残ります。",
+  "Beim Einsetzen über das App-Menü kann Spokello kurz zum ursprünglichen Fenster wechseln. Ändert sich das Feld, bleibt dein Diktat als Entwurf erhalten.": "アプリのメニューからペーストする際、Spokello が一時的に元のウインドウに戻ることがあります。入力欄に変更があった場合、音声入力の結果は下書きとして残ります。",
   "Ersetzt nach einem Diktat den Inhalt der Zwischenablage. Im Privatmodus aus.": "音声入力後にクリップボードの内容を置き換えます。プライベートモードではオフです。",
   "Einfügefenster anzeigen": "挿入ウインドウを表示",
   "Öffnet die Zielauswahl, wenn das Textfeld fehlt oder das Einfügen unklar bleibt.": "入力欄がない場合や挿入を確認できない場合に、挿入先の選択画面を開きます。",

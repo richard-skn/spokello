@@ -821,7 +821,7 @@
   "Einrichtung öffnen": "打开设置向导",
   "Berechtigungen": "权限",
   "Im ursprünglichen Textfeld einfügen": "插入到原来的文本框",
-  "Du kannst die App wechseln. Hat sich das Feld geändert, bleibt dein Diktat als Entwurf erhalten.": "你可以切换应用。如果原来的文本框发生变化，听写内容会保留为草稿。",
+  "Beim Einsetzen über das App-Menü kann Spokello kurz zum ursprünglichen Fenster wechseln. Ändert sich das Feld, bleibt dein Diktat als Entwurf erhalten.": "通过应用菜单粘贴时，Spokello 可能会短暂切回原来的窗口。如果输入框内容发生变化，听写结果会保留为草稿。",
   "Ersetzt nach einem Diktat den Inhalt der Zwischenablage. Im Privatmodus aus.": "听写后替换剪贴板内容。隐私模式下关闭。",
   "Einfügefenster anzeigen": "显示插入窗口",
   "Öffnet die Zielauswahl, wenn das Textfeld fehlt oder das Einfügen unklar bleibt.": "没有输入框或无法确定是否已插入时，打开目标选择器。",
